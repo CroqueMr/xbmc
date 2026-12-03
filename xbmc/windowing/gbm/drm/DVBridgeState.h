@@ -25,6 +25,7 @@ public:
   bool CapturePlayerLed(CDRMAtomic&);
   bool StagePlayerLed(CDRMAtomic&, uint64_t format, uint64_t bpc);
   void Restored() { m_changes.clear(); m_owner = nullptr; m_backend = Backend::NONE; }
+  void ClearCapturedHDRMetadata();
   bool Captured() const { return !m_changes.empty(); }
   Backend CapturedBackend() const { return m_backend; }
   const char* CaptureFailure() const { return m_failure; }
