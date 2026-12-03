@@ -3100,8 +3100,9 @@ bool CWinSystemGbmGLContext::StageCB1ConnectorPreferences(bool restore)
   m_cb1RestoringPreferences = restore;
   m_convertedSDRYuv422 = false;
   // A quick switch may have captured the movie's native HDR metadata.
-  // Stage GUI signaling on each stop restore, including an NVIDIA head restart.
-  if (restore && m_dvStopPending)
+  // Stage GUI signaling on each stop restore (including an NVIDIA head restart),
+  // and clear synthetic HDR10 metadata when tearing down CB1 HDR10 conversion.
+  if (restore && (m_dvStopPending || (m_hdrConversion && !m_sdrConversion)))
     SetHDR(nullptr);
   if (!m_cb1ConnectorState.Captured()) return true;
   auto drm = std::dynamic_pointer_cast<CDRMAtomic>(m_DRM);
@@ -3234,6 +3235,8 @@ bool CWinSystemGbmGLContext::BeginDVBridge()
       if (!hadConnectorState) CompleteCB1ConnectorRestore();
       return failure("drm-state-capture", m_dvState.CaptureFailure());
     }
+    if (m_dvPriorHDRConversion && !m_dvPriorSDRConversion)
+      m_dvState.ClearCapturedHDRMetadata();
     m_presentStall.Reset();
     if (DVBRIDGE::DiagnosticsEnabled())
       DVBRIDGE::DiagnosticLog(LOGINFO, "DVBridge {} state captured: hdr_static_metadata={}",

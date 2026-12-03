@@ -228,6 +228,18 @@ std::optional<uint64_t> CDVBridgeState::Before(const char* name) const
   return std::nullopt;
 }
 
+void CDVBridgeState::ClearCapturedHDRMetadata()
+{
+  for (auto& change : m_changes)
+  {
+    if (change.name == "HDR_OUTPUT_METADATA")
+    {
+      change.before = 0;
+      change.beforeBlob = {};
+    }
+  }
+}
+
 bool CDVBridgeState::Stage(CDRMAtomic& drm,
                           bool restore,
                           std::optional<uint64_t> broadcastRange,
