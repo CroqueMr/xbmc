@@ -453,6 +453,11 @@ void CWinSystemGbmGLContext::PresentRender(bool rendered, bool videoLayer)
   PresentFrame(rendered, videoLayer);
 #ifdef HAVE_DVBRIDGE
   RefreshHDR10LinkDepth();
+  if (const bool nativeDV = SupportsNativeDVOutput(); nativeDV != m_dvCapabilities.nativeDV)
+  {
+    std::lock_guard lock(m_dvCapabilityMutex);
+    m_dvCapabilities.nativeDV = nativeDV;
+  }
   if (m_lldvEdidRefresh.IsTimePast())
   {
     const bool startupEdid = PendingDVStartupEdid();
@@ -3281,6 +3286,11 @@ bool CWinSystemGbmGLContext::SetVideoOutput(const VideoPicture* picture)
   const auto preferences = DVBRIDGE::FrameOutputSettings();
   if (!RecoverDVActivation()) return false;
   ResetDVActivation(picture);
+  if (const bool nativeDV = SupportsNativeDVOutput(); nativeDV != m_dvCapabilities.nativeDV)
+  {
+    std::lock_guard lock(m_dvCapabilityMutex);
+    m_dvCapabilities.nativeDV = nativeDV;
+  }
   const auto capabilities = GetDVOutputCapabilities(picture);
   if (picture && ((capabilities.isDV && preferences.output != DVBRIDGE::OutputMode::Disabled &&
       (!capabilities.processingKnown || (picture->strDVELType == "FEL" && !picture->doviEnhancement))) ||
