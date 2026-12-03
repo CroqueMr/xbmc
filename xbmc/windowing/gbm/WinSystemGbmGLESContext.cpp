@@ -3689,7 +3689,7 @@ bool CWinSystemGbmGLESContext::PrepareOrdinaryDVOutput(const VideoPicture* pictu
     SetGuiCompositing(0);
     CServiceBroker::GetGUI()->GetWindowManager().MarkDirty();
   }
-  SetColorimetry(picture);
+  SetColorimetry(picture, picture != nullptr);
   const bool hdr = SetHDR(picture);
   SetGuiCompositing(hdr && picture ? picture->color_transfer : 0);
   m_dvOrdinaryFrame = true;
