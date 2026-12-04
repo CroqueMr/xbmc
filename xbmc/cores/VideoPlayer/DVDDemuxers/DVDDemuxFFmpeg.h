@@ -178,6 +178,9 @@ protected:
   std::map<int, int64_t> m_blurayPacketPositions;
   int64_t m_blurayBytes{0};
   std::optional<int64_t> m_blurayNavigationIn;
+  /*! The playlist time in ms of the packet just read (navigation playback), from its own clip:
+      the clip's place in the playlist plus the packet's time in the clip. */
+  std::optional<int> m_blurayTitleTime;
 #endif
   bool IsProgramChange();
   unsigned int HLSSelectProgram();
