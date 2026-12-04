@@ -1177,6 +1177,14 @@ double DVOutputTimingRate(const drmModeModeInfo* mode)
                           : 0.0;
   return CResolutionUtils::IsCB1RefreshRate(rate) ? rate : 0.0;
 }
+
+bool IsKernelNativeDVMode(const drmModeModeInfo* mode)
+{
+  return mode &&
+         ((mode->hdisplay == 1920 && mode->vdisplay == 1080) ||
+          (mode->hdisplay == 3840 && mode->vdisplay == 2160)) &&
+         DVOutputTimingRate(mode) > 0.0;
+}
 } // namespace
 
 bool CWinSystemGbm::SupportsDVOutputMode(bool requireCurrentMode) const
@@ -1214,11 +1222,23 @@ bool CWinSystemGbm::SupportsNativeDVOutput(bool requireCurrentMode) const
       !std::dynamic_pointer_cast<CDRMAtomic>(m_DRM))
     return false;
   auto* connector = m_DRM->GetConnector();
-  if (!connector || !connector->IsConnected() || !SupportsDVOutputMode(requireCurrentMode))
+  if (!connector || !connector->IsConnected())
     return false;
   const auto backend = CDVBridgeState::GetBackend(*connector);
-  return backend == CDVBridgeState::Backend::KERNEL ||
-      (backend == CDVBridgeState::Backend::NVIDIA && m_info->SupportsRGBQuantizationSelection());
+  if (backend == CDVBridgeState::Backend::KERNEL)
+  {
+    if (IsKernelNativeDVMode(m_DRM->GetSelectedMode()))
+      return true;
+    if (requireCurrentMode)
+      return false;
+    for (int i = 0; i < connector->GetModesCount(); ++i)
+      if (IsKernelNativeDVMode(connector->GetModeForIndex(i)))
+        return true;
+    return false;
+  }
+  return backend == CDVBridgeState::Backend::NVIDIA &&
+         SupportsDVOutputMode(requireCurrentMode) &&
+         m_info->SupportsRGBQuantizationSelection();
 }
 
 bool CWinSystemGbm::CompleteDVBridgePage(int timeoutMs)
