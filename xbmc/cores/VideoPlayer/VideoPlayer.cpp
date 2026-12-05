@@ -1675,14 +1675,16 @@ void CVideoPlayer::CheckBetterStream(CCurrentStream& current, CDemuxStream* stre
 }
 
 #ifdef HAVE_DVBRIDGE
-static void SelectDVStartupOutput(const KODI::WINDOWING::GBM::CWinSystemGbmDVContext* window)
+static void SelectDVStartupOutput(const KODI::WINDOWING::GBM::CWinSystemGbmDVContext* window,
+                                  bool retryStartup = false)
 {
   const auto caps = window ? window->GetDVOutputCapabilities(nullptr, true) :
                              DVBRIDGE::OutputCapabilities{};
   const bool canFallback = caps.hdr10 && !caps.HDR10DepthLimited();
   const auto profile = CB1::ToneCurves::RunningCurves::Get().ProfileDefaults();
   DVBRIDGE::SelectOutputSettings(!canFallback || caps.nativeDV, !canFallback || caps.playerLed,
-                                 profile.ids, profile.authored, profile.generated);
+                                 profile.ids, profile.authored, profile.generated,
+                                 DVBRIDGE::OutputEdid(caps.lldvDisplay.sink), retryStartup);
 }
 #endif
 
@@ -5310,7 +5312,7 @@ bool CVideoPlayer::OpenVideoStream(CDVDStreamInfo& hint, bool reset)
       if (m_bStop || m_activeOpen != m_requestedOpen.load())
         return false;
       // The EDID can return while the demuxer is still opening the file.
-      SelectDVStartupOutput(window);
+      SelectDVStartupOutput(window, true);
       if (m_bStop || m_activeOpen != m_requestedOpen.load())
         return false;
       preferences = DVBRIDGE::FrameOutputSettings();
@@ -5474,7 +5476,7 @@ bool CVideoPlayer::OpenVideoStream(CDVDStreamInfo& hint, bool reset)
       {
         // A different track may still open. Give it the original default and toast state.
         SelectDVStartupOutput(dynamic_cast<KODI::WINDOWING::GBM::CWinSystemGbmDVContext*>(
-            CServiceBroker::GetWinSystem()));
+            CServiceBroker::GetWinSystem()), true);
         DVBRIDGE::PlaybackNotification::StartVideo();
       }
 #endif

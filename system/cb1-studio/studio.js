@@ -554,9 +554,10 @@ function startStudio() {
   }
   function renderAssignments(){
     const root=$('assignment-list'),open=new Set([...root.querySelectorAll('details[open]')].map(d=>d.dataset.source)),first=!root.children.length||!root.querySelector('details');
-    const sources=[...new Set(['Dolby Vision','HDR10','HDR10+','HLG','SDR',...catalogue.circuits.map(c=>c.source||'Other')])].filter(source=>catalogue.circuits.some(c=>(c.source||'Other')===source));
+    const circuits=catalogue.circuits.filter(c=>c.selectable!==false);
+    const sources=[...new Set(['Dolby Vision','HDR10','HDR10+','HLG','SDR',...circuits.map(c=>c.source||'Other')])].filter(source=>circuits.some(c=>(c.source||'Other')===source));
     const groups=sources.map((source,i)=>'<details class="panel settings-group" data-source="'+esc(source)+'"'+((first?i===0:open.has(source))?' open':'')+'><summary>'+esc(source)+'</summary>'+
-      catalogue.circuits.filter(c=>(c.source||'Other')===source).map(assignmentRow).join('')+'</details>').join('');
+      circuits.filter(c=>(c.source||'Other')===source).map(assignmentRow).join('')+'</details>').join('');
     root.innerHTML=(catalogue.profileRulesError?'<p class="bad" role="status">'+esc(t('Mastering peak rules unavailable. You can still change fixed profiles.'))+'</p>':'')+
       (groups||'<p class="muted">No playback circuits reported by Kodi.</p>');
   }
@@ -2796,6 +2797,8 @@ function startStudio() {
       'stale-display':'The connected display changed. Review the refreshed settings.',
       'rollback-conflict':'A preference changed elsewhere while Kodi was saving. Review the refreshed values.',
       'dependency-not-met':'Unavailable with the current playback configuration.',
+      'stop-playback-to-change-display':'Stop playback to change the video output.',
+      'no-output-options':'No compatible output found.',
       'live-edit-active':'Restore the active Live Edit session before changing playback settings.',
       'playback-switch-pending':'Wait for the current playback switch to finish.',
       'active-lldv-use-kodi':'Stop playback before changing the LLDV format, or use Kodi.',
@@ -2851,13 +2854,16 @@ function startStudio() {
       const attr=' data-setting="'+esc(item.id)+'" id="setting-'+esc(item.id)+'"'+(item.enabled===false||settingsWriting?' disabled':'');
       if(item.kind==='boolean')return '<input type="checkbox" class="switch"'+attr+(item.value?' checked':'')+'>';
       if(item.kind==='path')return '<input type="text"'+attr+' value="'+esc(item.value??'')+'" maxlength="4096" spellcheck="false" autocomplete="off">';
-      if(item.kind==='choice')return '<select'+attr+'>'+(!item.options?.some(o=>same(o.value,item.value))?option('','Unavailable',true,true):'')+(item.options||[]).map((o,i)=>option(i,o.label+(o.forced?' · Forced':'')+(o.experimental?' · Experimental':''),same(o.value,item.value),o.enabled===false)).join('')+'</select>';
+      if(item.kind==='choice'){
+        const current=item.displayValue??item.value;
+        return '<select'+attr+'>'+(!item.options?.some(o=>same(o.value,current))?option('','Unavailable',true,true):'')+(item.options||[]).map((o,i)=>option(i,o.label+(o.forced?' · Forced':'')+(o.experimental?' · Experimental':''),same(o.value,current),o.enabled===false)).join('')+'</select>';
+      }
       if(item.kind==='number')return '<input type="number"'+attr+' value="'+esc(item.value??'')+'"'+['minimum','maximum','step'].map((k,i)=>Number.isFinite(item[k])?' '+['min','max','step'][i]+'="'+esc(item[k])+'"':'').join('')+'>';
       return '<span class="muted">Unavailable</span>';
     }
     function settingRow(item){
       const defaultLabel=playbackDefaultLabel(item),label=t(playbackSettingLabel(item));
-      const selected=item.options?.find(o=>same(o.value,item.value)),key=selected&&Object.hasOwn(selected,'circuit')?selected.circuit:(item.family&&state.defaults?.[item.family]);
+      const selected=item.options?.find(o=>same(o.value,item.displayValue??item.value)),key=selected&&Object.hasOwn(selected,'circuit')?selected.circuit:(item.family&&state.defaults?.[item.family]);
       const profileName=assignedProfileLabel(catalogue,key);
       const assignment=item.family?'<div class="profile-assignment"><span>'+esc(profileName==='Not supported'?t(profileName):t('Default')+': '+profileName)+'</span></div>':'';
       const reason=selected?.enabled===false&&selected.reason||(!['live-edit-active','playback-switch-pending'].includes(item.reason)?item.reason:'');
@@ -2901,10 +2907,10 @@ function startStudio() {
     if(settingsWriting||page!=='playback-settings')return;
     try{
       settingsWriting=true;all('#settings-groups [data-setting]').forEach(e=>e.disabled=true);
-      playbackSettingsStatus('Saving in Kodi…');
+      playbackSettingsStatus(item.scope==='display'?'Confirm the display change in Kodi.':'Saving in Kodi…');
       const next=await api('settingsApply',{id:item.id,value,expected:item.value,context:snapshot.context});
       playbackSettings=next;playbackSettingsStatus(next.result==='next-playback'?'Saved · next playback':'Saved in Kodi',true);
-      await refreshState();if(item.family)await refreshCatalogue();
+      await refreshState();if(item.family||item.id==='dvbridge.outputtransport')await refreshCatalogue();
     }catch(e){playbackSettingsStatus(playbackSettingsError(e.message),false,true);}
     finally{settingsWriting=false;renderPlaybackSettings();await loadPlaybackSettings();}
   }
@@ -2979,6 +2985,7 @@ function startStudio() {
       $('build-name').textContent=data.buildName||t('Unavailable');
       const fields=[['System',[data.system,data.systemVersion].filter(Boolean).join(' ')],
         ['Revision',data.revision],['Kodi',data.kodiVersion],['Kernel',data.kernel],['Platform',data.platform],
+        ['CPU',data.cpu],['GPU',data.gpu],['Graphics driver',data.graphicsDriver],['Graphics API',data.graphicsApi],
         ['CB1 engine',data.cb1Engine],['CB1 NScale',data.nscale],['CB1 NScale Fast',data.nscaleFast]];
       $('build-details').innerHTML=fields.map(([label,value])=>
         '<div><dt>'+esc(t(label))+'</dt><dd>'+esc(value||t('Unavailable'))+'</dd></div>').join('');

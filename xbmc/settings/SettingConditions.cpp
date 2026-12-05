@@ -490,6 +490,12 @@ void CSettingConditions::Initialize()
 
 #ifdef HAVE_DVBRIDGE
   m_complexConditions.try_emplace("cb1usesadaptiveprofile", UsesAdaptiveProfile);
+#ifdef HAVE_DVBRIDGE
+  m_complexConditions.try_emplace("cb1useslldvoutput",
+      [](const std::string&, const std::string&, const SettingConstPtr&) {
+        return CDVPlaybackModes::UsesLldvDefault();
+      });
+#endif
 #endif
   // add complex conditions
 

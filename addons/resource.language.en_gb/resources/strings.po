@@ -29065,3 +29065,23 @@ msgstr ""
 msgctxt "#43801"
 msgid "CB1 Profiles & Studio"
 msgstr ""
+
+msgctxt "#43840"
+msgid "Dolby Vision output"
+msgstr ""
+
+msgctxt "#43841"
+msgid "Auto prefers TV-Led when the display supports it, or uses LLDV for an LLDV-only display. Changes apply to the next playback."
+msgstr ""
+
+msgctxt "#43842"
+msgid "TV-Led"
+msgstr ""
+
+msgctxt "#43843"
+msgid "LLDV"
+msgstr ""
+
+msgctxt "#43844"
+msgid "Circuit defaults"
+msgstr ""

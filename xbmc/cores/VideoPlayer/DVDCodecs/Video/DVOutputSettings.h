@@ -8,6 +8,8 @@
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
 #include "DVMetadataBuffer.h"
+#include "DVOutputTransport.h"
+#include "utils/DVBridgeEdid.h"
 #include <array>
 #include <atomic>
 #include <bit>
@@ -23,7 +25,6 @@
 
 namespace DVBRIDGE
 {
-enum class OutputMode : int { Standard = 0, HDR10 = 1, Disabled = 2, EnhancedDV = 3, MasterReference = 4, AdaptiveB = 5, SDR = 6, PlayerLed = 7 };
 enum class HDR10SourceMode : int
 {
   Native = 0, ReferenceDV = 1, EnhancedDV = 2, HDR10PlusDV = 3, SDR = 4, HDR10PlusPassthrough = 5,
@@ -69,6 +70,7 @@ struct OutputPreferences
   CB1::Studio::FrameDraft studioDraft;
   bool processingTweaks{true};
   OutputMode output{OutputMode::Standard};
+  OutputTransport transport{OutputTransport::Auto};
   HDR10SourceMode hdr10Source{HDR10SourceMode::Native};
   HDR10SourceMode hdr10PlusSource{HDR10SourceMode::Native};
   HLGSourceMode hlgSource{HLGSourceMode::Native};
@@ -127,7 +129,7 @@ struct OutputPreferences
 
   bool SameValues(const OutputPreferences& other) const
   {
-    return output == other.output && hdr10TransportFallback == other.hdr10TransportFallback &&
+    return output == other.output && transport == other.transport && hdr10TransportFallback == other.hdr10TransportFallback &&
         hdr10Source == other.hdr10Source &&
         hdr10PlusSource == other.hdr10PlusSource && hlgSource == other.hlgSource &&
         processingTweaks == other.processingTweaks && curveHdrPeak == other.curveHdrPeak && curveChoices == other.curveChoices &&
@@ -253,6 +255,8 @@ struct OutputSelectors
   bool& AdaptiveFor(bool authored) { return authored ? authoredAdaptive : generatedAdaptive; }
   CurveChoices curveChoices{};
   OutputMode output{OutputMode::Standard};
+  OutputTransport transport{OutputTransport::Auto};
+  int requestedTransport{};
   HDR10SourceMode hdr10Source{HDR10SourceMode::Native}, hdr10PlusSource{HDR10SourceMode::Native};
   HLGSourceMode hlgSource{HLGSourceMode::Native};
   SDRSourceMode sdrSource{SDRSourceMode::Native};
@@ -263,6 +267,7 @@ struct OutputSelectors
   void Apply(OutputPreferences& preferences) const
   {
     preferences.output=output;
+    preferences.transport=transport;
     preferences.hdr10TransportFallback=hdr10TransportFallback;
     preferences.method=method;
     preferences.hdr10Source=hdr10Source;
@@ -863,6 +868,7 @@ inline OutputSelectors ReadDefaultOutputSelectors()
   const auto component=CServiceBroker::GetSettingsComponent();
   const auto settings=component ? component->GetSettings() : nullptr;
   if (!settings) return result;
+  result.requestedTransport=settings->GetInt("dvbridge.outputtransport");
   const bool legacyEnabled=settings->GetBool("dvbridge.legacycircuits");
   const int output=CB1::NormalizeLegacySelector("dvbridge.outputmode",
       settings->GetInt("dvbridge.outputmode"),legacyEnabled);
@@ -891,6 +897,31 @@ inline OutputSelectors ReadDefaultOutputSelectors()
   if (hlg==1) result.hlgSource=HLGSourceMode::ReferenceDV;
   if (hlg==2 || hlg==static_cast<int>(HLGSourceMode::CurveSDR)) result.hlgSource=HLGSourceMode::SDR;
   return result;
+}
+
+inline DolbyVisionEdid OutputEdid(const dvbridge_sink_caps& sink)
+{
+  return {sink.status == DV_EDID_STANDARD, sink.status == DV_EDID_LLDV_ONLY};
+}
+
+inline void ResolveStartupTransport(OutputSelectors& selectors, DolbyVisionEdid edid)
+{
+  selectors.transport = ResolveOutputTransport(selectors.requestedTransport, edid.tvLed, edid.lldv);
+  selectors.output = ResolveDolbyVisionDefault(selectors.output, selectors.transport);
+  if (selectors.transport != OutputTransport::LLDV)
+    return;
+
+  // There is no Player-Led conversion for these source families. Keep their
+  // native circuit available and leave the saved TV-Led defaults in Kodi.
+  if (selectors.hdr10Source == HDR10SourceMode::ReferenceDV ||
+      selectors.hdr10Source == HDR10SourceMode::EnhancedDV)
+    selectors.hdr10Source = HDR10SourceMode::Native;
+  if (selectors.hdr10PlusSource == HDR10SourceMode::HDR10PlusDV)
+    selectors.hdr10PlusSource = HDR10SourceMode::Native;
+  if (selectors.hlgSource == HLGSourceMode::ReferenceDV)
+    selectors.hlgSource = HLGSourceMode::Native;
+  if (selectors.sdrSource == SDRSourceMode::DolbyVision)
+    selectors.sdrSource = SDRSourceMode::Native;
 }
 
 inline uint64_t RememberedCurveChoice(size_t slot)
@@ -1066,7 +1097,8 @@ inline std::optional<bool> AdaptiveDefault(bool authored,int selector,std::optio
 inline void SelectOutputSettings(bool nativeDV = true,
                                  bool playerLed = true,
                                  const CurveChoices& curves = {},
-                                 std::optional<bool> authoredPreset = {}, std::optional<bool> generatedPreset = {})
+                                 std::optional<bool> authoredPreset = {}, std::optional<bool> generatedPreset = {},
+                                 DolbyVisionEdid edid = {}, bool retryStartup = false)
 {
   {
     std::lock_guard lock(OutputSettingsMutex());
@@ -1079,6 +1111,9 @@ inline void SelectOutputSettings(bool nativeDV = true,
       defaults.output = *preset ? OutputMode::AdaptiveB : OutputMode::Standard;
     if (const auto preset=AdaptiveDefault(false,int(defaults.hdr10Source),generatedPreset); generatedPreset && preset)
       defaults.hdr10Source = *preset ? HDR10SourceMode::EnhancedDV : HDR10SourceMode::ReferenceDV;
+    if (retryStartup && activeOutputSelectors)
+      defaults.requestedTransport = activeOutputSelectors->requestedTransport;
+    ResolveStartupTransport(defaults, edid);
     // Snapshot transport availability for the file before opening the decoder.
     switch (defaults.output)
     {

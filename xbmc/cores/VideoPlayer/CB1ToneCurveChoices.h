@@ -2,6 +2,7 @@
 #pragma once
 
 #include "CB1ToneCurveLibrary.h"
+#include "DVDCodecs/Video/DVOutputTransport.h"
 #include "CB1ToneCurveRoute.h"
 
 #include <cstdlib>
@@ -132,12 +133,27 @@ constexpr bool LegacyChoiceAllowed(const PlaybackChoice& choice, bool enabled)
   return enabled || !choice.adaptive;
 }
 
-inline std::vector<int> VisiblePlaybackChoiceIndices(const std::vector<PlaybackChoice>& choices,
-                                                    bool legacyEnabled)
+constexpr DVBRIDGE::OutputTransport ChoiceTransport(const PlaybackChoice& choice)
+{
+  using namespace DVBRIDGE;
+  if (choice.source == CurveSource::Dv)
+    return TransportForMode(static_cast<OutputMode>(choice.output));
+  const bool tvLed = (choice.source == CurveSource::Sdr && choice.output == 2) ||
+                     (choice.source == CurveSource::Hdr10 && (choice.output == 1 || choice.output == 2)) ||
+                     (choice.source == CurveSource::Hdr10Plus && choice.output == 3) ||
+                     (choice.source == CurveSource::Hlg && choice.output == 1);
+  return tvLed ? OutputTransport::TVLed : OutputTransport::Auto;
+}
+
+inline std::vector<int> VisiblePlaybackChoiceIndices(
+    const std::vector<PlaybackChoice>& choices,
+    bool legacyEnabled,
+    DVBRIDGE::OutputTransport transport = DVBRIDGE::OutputTransport::Auto)
 {
   std::vector<int> visible;
   for (size_t i = 0; i < choices.size(); ++i)
-    if (LegacyChoiceAllowed(choices[i], legacyEnabled))
+    if (LegacyChoiceAllowed(choices[i], legacyEnabled) &&
+        DVBRIDGE::AllowsTransport(transport, ChoiceTransport(choices[i])))
       visible.push_back(static_cast<int>(i));
   return visible;
 }
