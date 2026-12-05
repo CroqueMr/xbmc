@@ -98,28 +98,32 @@
         <div class="tone-editors">
           <div id="quick-output-slot">
             <div class="recipe-row" id="output-controls">
-              <div class="recipe-toolbar">
-                <div class="base-mapping-group">
-                  <h2 id="base-mapping-heading" hidden>Base mapping</h2>
-                  <label class="compact" id="base-curve-control" hidden><span id="base-compressor-icon" aria-hidden="true" hidden></span><select id="base-curve" aria-label="Base mapping" aria-describedby="base-curve-status"></select></label>
+              <div class="recipe-line">
+                <div class="base-mapping-group" id="base-curve-control" hidden>
+                  <span id="base-compressor-icon" aria-hidden="true"></span>
+                  <h2 id="base-mapping-heading">Base mapping</h2>
+                  <div class="base-picker">
+                    <button id="base-curve" type="button" class="filter-toggle" data-filter-toggle aria-haspopup="listbox" aria-expanded="false" aria-controls="base-curve-options" aria-describedby="base-curve-status"><span></span></button>
+                    <div id="base-curve-options" popover="auto" class="filter-options" role="listbox" aria-label="Base mapping"></div>
+                  </div>
                 </div>
-              </div>
-              <div class="recipe-fields">
-                <div id="compressor-controls" class="compressor-fields" hidden></div>
-                <div id="dynamic-compression-controls" class="compressor-fields" hidden></div>
-                <div class="output-peak-fields">
-                  <label class="compact" for="output-peak-nits">Target peak</label>
-                  <div class="recipe-adjust"><span class="recipe-value"><input type="number" id="output-peak-nits" min="20" max="10000" step="any" aria-label="Target peak in nits" aria-describedby="output-peak-source output-peak-status"><span>nits</span></span></div>
-                  <span id="output-peak-source" class="muted"></span>
-                </div>
-                <div class="expansion-start-fields" id="sdr-output-gamma-control" hidden>
-                  <label class="compact" for="sdr-output-gamma">SDR Output Gamma</label>
-                  <div class="recipe-adjust"><span class="recipe-value"><input type="number" id="sdr-output-gamma" min="1.8" max="2.8" step="any" placeholder="Circuit" aria-describedby="sdr-output-gamma-help"></span></div>
-                  <span id="sdr-output-gamma-help" class="muted" hidden>Blank follows the circuit.</span>
-                </div>
-                <div class="expansion-start-fields" id="expansion-start-control" hidden>
-                  <label class="compact" for="expansion-start-nits">Expansion starts at</label>
-                  <div class="recipe-adjust"><span class="recipe-value"><input type="number" id="expansion-start-nits" min="0" max="10000" step="any" aria-label="Expansion start in nits" aria-describedby="expansion-status"><span>nits</span></span></div>
+                <button id="base-fields-toggle" type="button" aria-controls="base-fields" aria-expanded="false" aria-label="Adjust base mapping" hidden>Adjust</button>
+                <div class="recipe-fields" id="base-fields">
+                  <div class="output-peak-fields">
+                    <label class="compact" for="output-peak-nits">Target peak</label>
+                    <div class="recipe-adjust"><span class="recipe-value"><input type="number" id="output-peak-nits" min="20" max="10000" step="any" aria-label="Target peak in nits" aria-describedby="output-peak-source output-peak-status"><span>nits</span></span></div>
+                    <span id="output-peak-source" class="muted"></span>
+                  </div>
+                  <div id="compressor-controls" class="compressor-fields" hidden></div>
+                  <div id="dynamic-compression-controls" class="compressor-fields" hidden></div>
+                  <div class="expansion-start-fields" id="sdr-output-gamma-control" hidden>
+                    <label class="compact" for="sdr-output-gamma">SDR Output Gamma</label>
+                    <div class="recipe-adjust"><span class="recipe-value"><select id="sdr-output-gamma"></select></span></div>
+                  </div>
+                  <div class="expansion-start-fields" id="expansion-start-control" hidden>
+                    <label class="compact" for="expansion-start-nits">Expansion start</label>
+                    <div class="recipe-adjust"><span class="recipe-value"><input type="number" id="expansion-start-nits" min="0" max="10000" step="any" aria-label="Expansion start in nits" aria-describedby="expansion-status"><span>nits</span></span></div>
+                  </div>
                 </div>
               </div>
               <p id="output-peak-status" class="muted" role="status"></p><p id="base-curve-status" class="muted" role="status"></p>
