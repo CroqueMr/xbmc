@@ -344,7 +344,7 @@ private:
     if (op == "previewQuick")
     {
       if (!Fields(request, {"op","version","profile","blackNits","inheritedWhiteNits","samples"},
-                         {"domainNits", "circuit", "sourcePeakNits"}) ||
+                         {"domainNits", "circuit", "sourcePeakNits", "dynamicPeakNits"}) ||
           (request.contains("domainNits") && !request["domainNits"].is_number()) ||
           (request.contains("circuit") && !request["circuit"].is_string()) ||
           (request.contains("sourcePeakNits") && !request["sourcePeakNits"].is_number()) ||
@@ -370,7 +370,21 @@ private:
           return Error("target-mismatch");
         circuit = signature->circuit;
       }
-      if (request.contains("sourcePeakNits") &&
+      if (request.contains("dynamicPeakNits"))
+      {
+        const auto& peaks = request["dynamicPeakNits"];
+        if (!ToneCurves::HasDynamicCompression(draft) || !peaks.is_array() || peaks.size() != 2 ||
+            !peaks[0].is_number() || !peaks[1].is_number())
+          return Error("invalid-source-peak");
+        const auto scene = peaks[0].get<float>();
+        const auto fallback = peaks[1].get<float>();
+        if (!std::isfinite(scene) || scene < -1 || scene > 10000 ||
+            !std::isfinite(fallback) || fallback <= 0 || fallback > 10000)
+          return Error("invalid-source-peak");
+        draft.advanced->sourcePeakNits = std::clamp(scene, 0.0f, ToneCurves::SourcePeak(draft.route));
+        draft.advanced->previewDynamicFallbackNits = fallback;
+      }
+      else if (request.contains("sourcePeakNits") && !ToneCurves::HasDynamicCompression(draft) &&
           (draft.route == ToneCurves::Route::HdrToSdr || draft.route == ToneCurves::Route::HdrToHdr10))
       {
         const auto nits = request["sourcePeakNits"].get<float>();
@@ -419,6 +433,8 @@ private:
           response["bases"].push_back({{"key", "hdr-compressor"}, {"label", "Highlight Compression"},
               {"enabled", supported}, {"reason", reason}});
         }
+        if (draft.route != ToneCurves::Route::SdrToHdr10)
+          addBase("dynamic-compression", "Dynamic Highlight Compression");
         if (!preview->sourcePoints.empty())
         {
           if (draft.advanced->baseCurve != ToneCurves::BaseCurve::Neutral)

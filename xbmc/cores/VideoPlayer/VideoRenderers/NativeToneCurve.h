@@ -28,6 +28,6 @@ private:
     float m_stages[4]{}, m_values[16]{};
     float m_calibration[9]{};
     float m_importedMin[3]{}, m_importedMax[3]{}, m_importedSize{};
-    float m_peakNorm{}, m_inversePeakPQ{};
+    float m_peakNorm{}, m_inversePeakPQ{}, m_dynamicCap{};
     float m_luma[3]{};
 };

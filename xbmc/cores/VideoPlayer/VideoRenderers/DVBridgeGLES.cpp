@@ -3811,6 +3811,14 @@ float CDVBridgeGLES::StudioSourcePeak() const
   return dvbridge_renderer_read_studio_source_peak(m_renderer, &m_pendingIdentity, &peak) ? peak : -1.0f;
 }
 
+std::array<float, 2> CDVBridgeGLES::StudioDynamicPeak() const
+{
+  std::array<float, 2> result{};
+  if (m_pendingCurveRevision)
+    dvbridge_renderer_studio_dynamic_peak(m_renderer,&result[0],&result[1]);
+  return result;
+}
+
 float CDVBridgeGLES::StudioOutputPeak() const
 {
   // Dolby TV-led presentation can apply another mapping after this output.

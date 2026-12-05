@@ -96,6 +96,8 @@ StudioCaptureStatus CCaptureService::CaptureStudio(CaptureResult& sdr, bool fram
   sdr.frameInputPeakNits = framePeak ? result.frameInputPeakNits : -1.0f;
   sdr.frameSourcePeakNits = framePeak ? result.frameSourcePeakNits : -1.0f;
   sdr.frameOutputPeakNits = framePeak ? result.frameOutputPeakNits : -1.0f;
+  if (framePeak)
+    sdr.dynamicPeak = result.dynamicPeak;
   return StudioCaptureStatus::OK;
 }
 

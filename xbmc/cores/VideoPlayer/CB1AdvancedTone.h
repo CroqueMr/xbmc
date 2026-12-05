@@ -391,7 +391,9 @@ inline std::optional<QuickPreview> SampleAdvancedQuick(const Curve& draft, float
       return {};
     const bool hdrExpansion = HasPeakExpansion(draft);
     const bool nativeBase = UsesNativeBaseMapping(draft);
-    domain = nativeBase && !circuit ? 10000 : ConversionOutputPeak(draft, domain);
+    domain = nativeBase && !circuit ?
+        (HasDynamicCompression(draft) && draft.route == Route::SdrToSdr ? 100.0f : 10000.0f) :
+        ConversionOutputPeak(draft, domain);
     if (nativeBase && (circuit == CurveCircuit::Hdr10Rendering || circuit == CurveCircuit::DvToHdr10))
       domain = draft.targetNits;
     QuickPreview preview;
@@ -413,6 +415,7 @@ inline std::optional<QuickPreview> SampleAdvancedQuick(const Curve& draft, float
     const bool hdrSource = hdrToSdr || hdrToHdr;
     const auto standardBase = StandardConversionBase(draft);
     const bool standard = standardBase.mode != PL_CB1_BASE_HDR;
+    const bool dynamic = HasDynamicCompression(draft);
     const bool expansion = HasSdrExpansionBase(draft) || (!identity &&
         (circuit == CurveCircuit::SdrExpansionHdr10 || circuit == CurveCircuit::SdrExpansionDv));
     const bool nativeHdr = hdrToHdr && circuit &&
@@ -424,7 +427,8 @@ inline std::optional<QuickPreview> SampleAdvancedQuick(const Curve& draft, float
     const float sourcePeak = hdrSource ? (standard ? 1000 : ResolveExpansionSource(advanced.sourcePeakNits)) :
         (standard ? 100 : sdrReferencePeak);
     const float sourceDomain = hdrSource ? SourcePeak(draft.route) : sdrReferencePeak;
-    const auto hdrMapping = standard ? standardBase : HdrBase(draft, preview.resolvedPeak, sourcePeak);
+    const auto hdrMapping = standard ? standardBase : HdrBase(draft, preview.resolvedPeak,
+        dynamic ? advanced.sourcePeakNits : sourcePeak);
     if (!pl_cb1_hdr_mapping_valid(hdrMapping))
       return {};
     const bool mapped = pl_cb1_hdr_mapping_active(hdrMapping);
@@ -446,7 +450,8 @@ inline std::optional<QuickPreview> SampleAdvancedQuick(const Curve& draft, float
       }
     }
     preview.sourcePeak = sourcePeak;
-    preview.representative = hdrExpansion ? (hdrSource && !advanced.sourcePeakNits) || !mapped :
+    preview.representative = dynamic ? !advanced.sourcePeakNits :
+        hdrExpansion ? (hdrSource && !advanced.sourcePeakNits) || !mapped :
         !standard && !compressor && !expansion && !identity && !nativeHdr && draft.route != Route::SdrToSdr;
     const bool filters = pl_cb1_processing_quick_active(&processing) || processing.mask;
     const auto outputFilter = [&](float nits) {

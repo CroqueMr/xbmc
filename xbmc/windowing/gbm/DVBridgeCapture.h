@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #pragma once
 
+#include <array>
+
 class CWinSystemBase;
 namespace KODI::RENDERING::CAPTURE { struct ReadbackBuffer; struct StudioFrameIdentity; }
 
@@ -14,6 +16,7 @@ KODI::RENDERING::CAPTURE::StudioFrameIdentity StudioScreenshotIdentity(CWinSyste
 bool StudioScreenshotConfirmed(CWinSystemBase& window);
 float StudioInputPeak(CWinSystemBase& window, const KODI::RENDERING::CAPTURE::StudioFrameIdentity& id);
 float StudioSourcePeak(CWinSystemBase& window, const KODI::RENDERING::CAPTURE::StudioFrameIdentity& id);
+std::array<float, 2> StudioDynamicPeak(CWinSystemBase& window, const KODI::RENDERING::CAPTURE::StudioFrameIdentity& id);
 float StudioOutputPeak(CWinSystemBase& window, const KODI::RENDERING::CAPTURE::StudioFrameIdentity& id);
 bool ReadDVBridgeScreenshot(CWinSystemBase& window, KODI::RENDERING::CAPTURE::ReadbackBuffer& out,
                             bool videoOnly = false);

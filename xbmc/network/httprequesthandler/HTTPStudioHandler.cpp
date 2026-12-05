@@ -138,6 +138,8 @@ Json Capture(bool framePeak)
     response["frameInputPeakNits"]=result.frameInputPeakNits;
   if(framePeak && std::isfinite(result.frameOutputPeakNits) && result.frameOutputPeakNits>=0)
     response["frameOutputPeakNits"]=result.frameOutputPeakNits;
+  if (framePeak && result.dynamicPeak[1] > 0)
+    response["dynamicPeakNits"] = result.dynamicPeak;
   return response;
 }
 Json PlayerState()

@@ -5237,7 +5237,8 @@ KODI::RENDERING::CAPTURE::StudioFrameIdentity KODI::WINDOWING::GBM::StudioScreen
   return gbm ? gbm->StudioScreenshotIdentity() : KODI::RENDERING::CAPTURE::StudioFrameIdentity{};
 }
 
-void CWinSystemGbmGLESContext::StageNativeStudioPeak(const KODI::RENDERING::CAPTURE::StudioFrameIdentity& id, float inputNits, float outputNits)
+void CWinSystemGbmGLESContext::StageNativeStudioPeak(const KODI::RENDERING::CAPTURE::StudioFrameIdentity& id,
+    float inputNits, float outputNits, std::array<float, 2> dynamic)
 {
   m_nativeStudioPeak.reset();
   if (!m_nativeCurveDraw || !id.Valid())
@@ -5246,7 +5247,7 @@ void CWinSystemGbmGLESContext::StageNativeStudioPeak(const KODI::RENDERING::CAPT
   const KODI::RENDERING::CAPTURE::StudioFrameIdentity actual{draw.generation,draw.generation,
       draw.serial,draw.selectionRevision,draw.curveId,draw.profileRevision};
   if (id==actual)
-    m_nativeStudioPeak = NativeStudioPeaks{id,inputNits,outputNits};
+    m_nativeStudioPeak = NativeStudioPeaks{id,inputNits,outputNits,dynamic};
 }
 
 float CWinSystemGbmGLESContext::StudioInputPeak(const KODI::RENDERING::CAPTURE::StudioFrameIdentity& id) const
@@ -5271,6 +5272,17 @@ float CWinSystemGbmGLESContext::StudioSourcePeak(const KODI::RENDERING::CAPTURE:
   return -1.0f;
 }
 
+std::array<float, 2> CWinSystemGbmGLESContext::StudioDynamicPeak(
+    const KODI::RENDERING::CAPTURE::StudioFrameIdentity& id) const
+{
+  if (!id.Valid())
+    return {};
+  if (HasDVBridgeScreenshot() && m_dvFrame && m_dvBridge && m_dvBridge->StudioScreenshotIdentity() == id)
+    return m_dvBridge->StudioDynamicPeak();
+  return m_nativeStudioPeak && m_nativeStudioPeak->identity == id ?
+      m_nativeStudioPeak->dynamic : std::array<float, 2>{};
+}
+
 float CWinSystemGbmGLESContext::StudioOutputPeak(const KODI::RENDERING::CAPTURE::StudioFrameIdentity& id) const
 {
   if (!id.Valid())
@@ -5293,6 +5305,13 @@ float KODI::WINDOWING::GBM::StudioSourcePeak(CWinSystemBase& window, const KODI:
   auto* gbm = dynamic_cast<CWinSystemGbmGLESContext*>(&window);
   return gbm ? gbm->StudioSourcePeak(id) : -1.0f;
 }
+std::array<float, 2> KODI::WINDOWING::GBM::StudioDynamicPeak(CWinSystemBase& window,
+    const KODI::RENDERING::CAPTURE::StudioFrameIdentity& id)
+{
+  auto* gbm = dynamic_cast<CWinSystemGbmGLESContext*>(&window);
+  return gbm ? gbm->StudioDynamicPeak(id) : std::array<float, 2>{};
+}
+
 float KODI::WINDOWING::GBM::StudioOutputPeak(CWinSystemBase& window, const KODI::RENDERING::CAPTURE::StudioFrameIdentity& id)
 {
   auto* gbm = dynamic_cast<CWinSystemGbmGLESContext*>(&window);

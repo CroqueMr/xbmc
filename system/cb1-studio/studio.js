@@ -5,19 +5,25 @@ const equalId = (a,b) => a != null && b != null && String(a) === String(b);
 const nextSequence = seq => String(BigInt(seq) + 1n);
 const hdrExpansion = 'hdr-peak-expansion';
 const hdrCompressor = 'hdr-compressor';
+const dynamicCompression = 'dynamic-compression';
+const dynamicBase = [dynamicCompression,'Dynamic Highlight Compression'];
 const conversionIdentity = 'conversion-identity';
 const none = ['','None'];
 const profileBases = [
-  [none,[hdrCompressor,'Highlight Compression'],[hdrExpansion,'Highlight Expansion']],
+  [none,[hdrCompressor,'Highlight Compression'],[hdrExpansion,'Highlight Expansion'],dynamicBase],
   [['bt2408','BT.2408 Direct Mapping',203],['sdr-soft-expansion','CB1 Soft Expansion',600],
     ['bt2446-a-inverse','BT.2446 A Inverse',1000],['sdr-extended-expansion','CB1 Extended Expansion',1000],
     ['sdr-to-hdr','CB1 Custom Expansion'],[conversionIdentity,'None']],
   [['bt2446-a','BT.2446 A',100,2.4],['sdr-reference','CB1 SDR Reference',100,2.4],
     ['sdr-bright-room','CB1 SDR Bright Room',200,2.2],['hdr-to-sdr','CB1 Custom SDR Conversion'],
-    [conversionIdentity,'None']],
-  [none,[hdrExpansion,'Highlight Expansion'],[hdrCompressor,'Highlight Compression']]
+    [conversionIdentity,'None'],dynamicBase],
+  [none,[hdrExpansion,'Highlight Expansion'],[hdrCompressor,'Highlight Compression'],dynamicBase]
 ];
 const defaultConversionBases = {1:'sdr-soft-expansion',2:'sdr-reference'};
+const dynamicFields = [
+  ['thresholdNits','Compression start','nits',0,10000,1],
+  ['strength','Scene adaptation','%',0,100,5]
+];
 const compressorFields = [
   ['thresholdNits','HDR threshold','nits',0,10000,1],
   ['ratio','Ratio',':1',1,16,.1],
@@ -26,7 +32,7 @@ const compressorFields = [
 const sameDestination = route => route===0||route===3;
 const hasHighlightExpansion = p => sameDestination(p?.route)&&p.advanced?.baseCurve===hdrExpansion&&p.advanced.conversionPreset===true;
 const usesNativeBase = p => sameDestination(p?.route)&&p.advanced?.conversionPreset===true&&
-  [hdrExpansion,hdrCompressor].includes(p.advanced.baseCurve);
+  [hdrExpansion,hdrCompressor,dynamicCompression].includes(p.advanced.baseCurve);
 const filtersUseSource = p => p?.advanced?.baseCurve===conversionIdentity&&p.advanced.conversionPreset===true;
 const sdrExpansionSourcePeak = 122.976959;
 const sourceFilterDomain = (route,peak) => route===1?Math.max(sdrExpansionSourcePeak,peak):10000;
@@ -54,7 +60,7 @@ function graphAxis(max,pixelWidth=620,pixelHeight=0,outputMax=max,locale='en-US'
   return {max,width,height,left,top,plotWidth:width-left-right,plotHeight:height-top-bottom,labels,inputLabels};
 }
 function referenceSampleKey(profile,levels) {
-  return JSON.stringify([profile.route,profile.targetNits,levels.black,levels.white,levels.domain??profile.targetNits,levels.source,levels.circuit]);
+  return JSON.stringify([profile.route,profile.targetNits,levels.black,levels.white,levels.domain??profile.targetNits,levels.source,levels.circuit,levels.dynamicPeak]);
 }
 function stepFilterValue(key,value,direction) {
   const magnitude=Math.abs(value);
@@ -757,7 +763,10 @@ function startStudio() {
     const black=profile.blackNits>=0?profile.blackNits:native?.black??0;
     const white=profile.advanced?.referenceWhiteNits||
       Math.min(native?.white??([1,3].includes(profile.route)?203:100),peak);
-    return {black,white,peak,domain,source:native?.sourcePeak,circuit:native?.circuit,native,inheritedPeak,displayTarget};
+    const dynamicPeak=profile===draft&&a?.baseCurve===dynamicCompression&&native&&captureFresh&&
+      captureMatches(captureFrame,expectedFrame())&&Array.isArray(captureFrame.dynamicPeakNits)?
+        captureFrame.dynamicPeakNits:undefined;
+    return {black,white,peak,domain,source:native?.sourcePeak,circuit:native?.circuit,native,inheritedPeak,displayTarget,dynamicPeak};
   }
   function nextNits(value,direction){
     const data=new Float32Array([value]),bits=new Uint32Array(data.buffer);
@@ -929,11 +938,23 @@ function startStudio() {
       : Number.isFinite(source)&&peak<=source?'Raise the target above the source peak to expand highlights.':'';
     status('expansion-status',expansion?(expansionFeedback||expansionStatus):'');
     const compressor=hasTonal()&&a?.baseCurve===hdrCompressor;
+    const dynamic=hasTonal()&&a?.baseCurve===dynamicCompression;
     const controls=$('compressor-controls');
+    $('dynamic-compression-controls').hidden=!dynamic;
+    for(const [field,label] of dynamicFields){
+      const input=$('dynamic-compression-'+field),percent=field==='strength';
+      input.max=percent?100:Math.max(0,Math.floor(nextNits(draft.targetNits,-1)*100)/100);
+      const value=a?.dynamicCompression?.[field];
+      if(input!==document.activeElement)
+        input.value=Number.isFinite(value)?decimalValue(percent?value*100:value):'';
+      input.disabled=toneLocked()||!dynamic;
+      input.labels[0].textContent=t(label);
+      syncBaseSteps(input);
+    }
     controls.hidden=!compressor;
     const icon=$('base-compressor-icon');
     const conversionBase=a?.conversionPreset&&key!==conversionIdentity;
-    const glyph=compressor||draft.route===2&&conversionBase?filters.compressor[1]:
+    const glyph=compressor||dynamic||draft.route===2&&conversionBase?filters.compressor[1]:
       expansion||draft.route===1&&conversionBase?filters.expansion[1]:'M3 19 21 5';
     if(icon.dataset.glyph!==glyph){icon.innerHTML=filterIcon(glyph);icon.dataset.glyph=glyph;}
     icon.hidden=!hasTonal();
@@ -966,7 +987,7 @@ function startStudio() {
     $('base-curve-control').hidden=!hasTonal();
     const options=choices.map(([id,label,target])=>{
       const supported=baseOptions.find(b=>b?.key===id);
-      const blocked=id&&(!supported||supported.enabled===false||blockedOnLive||nativeClf||
+      const blocked=id&&(!supported||supported.enabled===false||blockedOnLive||nativeClf||id===dynamicCompression&&clf||
         clf&&target!==undefined&&target!==draft.targetNits);
       return option(id,label,selected===id,blocked);
     }).join('')+(legacy?option('preview',base?.[1]?base[1]+' · preview only':'Circuit mapping · saved',true,true):
@@ -976,6 +997,7 @@ function startStudio() {
     select.value=selected;
     select.disabled=toneLocked()||!hasTonal();
     status('base-curve-status',hasTonal()?(nativeClf?'Remove the CLF to change the base mapping.':
+      dynamic&&ref.dynamicPeak?.[0]<0?'Scene analysis unavailable. Fixed compression is active.':
       baseOptions.find(b=>b?.reason)?.reason||''):'');
   }
   async function changeTone(edit){
@@ -1005,7 +1027,7 @@ function startStudio() {
       button.disabled=input.disabled||!Number.isFinite(value)||
         (button.dataset.baseStep==='1'?value>=Number(input.max):value<=Number(input.min));
   }
-  function bindBaseSteps(id,key,label,readValue){
+  function bindBaseSteps(id,key,label,readValue,step){
     const input=$(id),value=input.closest('.recipe-value');
     for(const [direction,text,action] of [[-1,'−','Decrease'],[1,'+','Increase']]){
       const button=document.createElement('button');
@@ -1016,7 +1038,7 @@ function startStudio() {
       button.addEventListener('click',()=>{
         const current=readValue?readValue():input.valueAsNumber;
         if(input.disabled||!Number.isFinite(current))return;
-        const stepped=stepFilterValue(key,current,direction);
+        const stepped=step===undefined?stepFilterValue(key,current,direction):current+step*direction;
         input.value=Math.max(Number(input.min),Math.min(Number(input.max),stepped));
         input.dispatchEvent(new Event('change',{bubbles:true}));
       });
@@ -1042,7 +1064,13 @@ function startStudio() {
     }
     const value=t.valueAsNumber;
     expansionFeedback='';
-    await changeTone(candidate=>{candidate.targetNits=value;candidate.advanced.autoPeak=false;});
+    await changeTone(candidate=>{
+      candidate.targetNits=value;
+      candidate.advanced.autoPeak=false;
+      const dynamic=candidate.advanced.dynamicCompression;
+      if(dynamic)dynamic.thresholdNits=Math.min(dynamic.thresholdNits,
+        Math.max(0,Math.floor(nextNits(value,-1)*100)/100));
+    });
     if(page==='editor')restore();
   },'change');
   bind('sdr-output-gamma',async e=>{
@@ -1099,6 +1127,22 @@ function startStudio() {
     number.addEventListener('change',()=>update(number,false));
     slider.addEventListener('input',()=>update(slider,true));
   }
+  $('dynamic-compression-controls').innerHTML=dynamicFields.map(([key,label,unit,min,max,step])=>
+    '<div class="compressor-field"><label for="dynamic-compression-'+key+'">'+label+'</label>'+
+    '<div class="recipe-adjust"><span class="recipe-value"><input type="number" id="dynamic-compression-'+key+
+    '" min="'+min+'" max="'+max+'" step="any"><span>'+unit+'</span></span></div></div>').join('');
+  for(const [key,label,,min,,step] of dynamicFields){
+    const id='dynamic-compression-'+key, input=$(id);
+    bindBaseSteps(id,key==='thresholdNits'?'anchorNits':'strength',label.toLowerCase(),undefined,step);
+    bind(id,e=>{
+      if(e.target.disabled||toneLocked()||draft?.advanced?.baseCurve!==dynamicCompression)return;
+      const raw=e.target.valueAsNumber,percent=key==='strength';
+      const current=draft.advanced.dynamicCompression[key];
+      const value=Number.isFinite(raw)?Math.max(min,Math.min(Number(input.max),raw))/(percent?100:1):current;
+      input.value=decimalValue(value*(percent?100:1));
+      return changeTone(candidate=>{candidate.advanced.dynamicCompression[key]=value;});
+    },'change');
+  }
   bind('base-curve',e=>{
     const value=e.target.value;
     const choice=profileBases[draft.route].find(([id])=>id===value);
@@ -1108,11 +1152,17 @@ function startStudio() {
     return changeTone(candidate=>{
       const a=candidate.advanced;
       if(value!==hdrCompressor)delete a.compressor;
+      if(value!==dynamicCompression)delete a.dynamicCompression;
       if(value!==hdrExpansion)delete a.expansionStartNits;
       if(value){
         a.baseCurve=value;
         a.conversionPreset=true;
-        if(sameDestination(candidate.route)){
+        if(value===dynamicCompression){
+          if(a.autoPeak)candidate.targetNits=peak<10000?peak:candidate.targetNits<10000?candidate.targetNits:1000;
+          a.autoPeak=false;
+          delete a.peakRollOffNits;
+          a.dynamicCompression={thresholdNits:Math.round(candidate.targetNits*.55),strength:.75};
+        }else if(sameDestination(candidate.route)){
           if(a.autoPeak)candidate.targetNits=peak<10000?peak:candidate.targetNits<10000?candidate.targetNits:1000;
           a.autoPeak=false;
           delete a.peakRollOffNits;
@@ -1539,7 +1589,9 @@ function startStudio() {
   function sampleProfile(profile,levels){
     const args={profile:copy(profile),blackNits:levels.black,inheritedWhiteNits:levels.white,domainNits:levels.domain,samples:256};
     if(levels.circuit)args.circuit=levels.circuit;
-    if((profile.route===2||profile.route===3)&&Number.isFinite(levels.source)&&levels.source>0&&levels.source<=10000)
+    if(profile.advanced?.baseCurve===dynamicCompression){
+      if(levels.dynamicPeak)args.dynamicPeakNits=levels.dynamicPeak;
+    }else if((profile.route===2||profile.route===3)&&Number.isFinite(levels.source)&&levels.source>0&&levels.source<=10000)
       args.sourcePeakNits=levels.source;
     return api('previewQuick',args);
   }
@@ -2519,12 +2571,17 @@ function startStudio() {
       await decoded.decode();
       if(!current()||!captureMatches(f,expectedFrame()))return;
       decoded.id='video-frame';decoded.alt=videoFrame.alt;
+      const previousDynamic=JSON.stringify(captureFrame?.dynamicPeakNits);
       captureFrame=f;captureSerial=serial;captureFresh=true;
       videoFrame.replaceWith(decoded);videoFrame=decoded;
       $('capture-placeholder').hidden=true;
       $('frame-badge').hidden=!live;$('frame-badge').textContent=live?.receipt.adjusted?'ADJUSTED ON TV':'ORIGINAL ON TV';
       $('capture-status').hidden=true;
       readFrameCrop();
+      if(draft?.advanced?.baseCurve===dynamicCompression&&previousDynamic!==JSON.stringify(f.dynamicPeakNits)){
+        queuePreview();
+        renderOutput();
+      }
     }catch(e){if(current())waitCapture('Updating',e.message);}
     finally{captureBusy=false;}
   }

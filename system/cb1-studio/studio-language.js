@@ -101,3 +101,21 @@ for(const [locales,label] of [
   for(const locale of locales)
     (studioTranslations[locale] ??= {})['Playback changed. Browser draft retained.']=label;
 }
+
+const studioDynamicLabels = ["Dynamic Highlight Compression", "Compression start", "Scene adaptation",
+  "Scene analysis unavailable. Fixed compression is active."];
+for (const [locales, labels] of [
+  [["fr_fr", "fr_ca"], ["Compression dynamique des hautes lumières", "Début de compression", "Adaptation à la scène",
+    "Analyse de scène indisponible. Compression fixe active."]],
+  [["de_de"], ["Dynamische Spitzlichtkompression", "Kompressionsbeginn", "Szenenanpassung",
+    "Szenenanalyse nicht verfügbar. Feste Kompression aktiv."]],
+  [["es_es", "es_mx", "es_ar"], ["Compresión dinámica de altas luces", "Inicio de compresión", "Adaptación a la escena",
+    "Análisis de escena no disponible. Compresión fija activa."]],
+  [["it_it"], ["Compressione dinamica delle alte luci", "Inizio compressione", "Adattamento alla scena",
+    "Analisi della scena non disponibile. Compressione fissa attiva."]],
+  [["pt_br", "pt_pt"], ["Compressão dinâmica de altas luzes", "Início da compressão", "Adaptação à cena",
+    "Análise de cena indisponível. Compressão fixa ativa."]]
+]) {
+  const values = Object.fromEntries(studioDynamicLabels.map((key, index) => [key, labels[index]]));
+  for (const locale of locales) Object.assign(studioTranslations[locale] ??= {}, values);
+}
