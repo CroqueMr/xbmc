@@ -83,19 +83,23 @@
         <div class="editor-work">
         <section class="panel graph" id="graph-panel">
           <div class="panel-heading"><h2>Tone curve</h2><div class="segmented graph-views" role="group" aria-label="Tone curve view"><button id="graph-source" aria-pressed="false">Source to display</button><button id="graph-output" aria-pressed="true">Adjustments only</button></div></div>
-          <div class="graph-readout">
-            <div id="scene-stats" class="scene-stats" hidden>
-              <span><span>Scene peak</span> <strong id="scene-peak"></strong></span>
-              <span><span>Scene average</span> <strong id="scene-average"></strong></span>
+          <div class="graph-readout" aria-label="Curve legend">
+            <span class="graph-key legend-editable" id="legend-editable">Editable</span>
+            <div class="scene-stats" id="scene-stats" hidden>
+              <span class="scene-units">Peak / Avg (nits)</span>
+              <span class="graph-key scene-live"><span>Live</span> <strong id="scene-live-values">—</strong></span>
+              <span class="graph-key scene-range-0"><span>Dark</span> <strong id="scene-dark-values"></strong></span>
+              <span class="graph-key scene-range-1"><span>Bright</span> <strong id="scene-bright-values"></strong></span>
             </div>
-            <div class="legend" aria-label="Curve legend"><span class="legend-editable">Editable</span><button id="legend-base" class="legend-base" aria-pressed="true" hidden>Base mapping</button><button id="graph-neutral" aria-pressed="true" class="legend-original">Neutral</button><button id="legend-ref-1" aria-pressed="true" class="legend-ref-1" hidden disabled>Ref 1</button><button id="legend-ref-2" aria-pressed="true" class="legend-ref-2" hidden disabled>Ref 2</button></div>
+            <button id="graph-neutral" aria-pressed="true" class="graph-key legend-original">Neutral</button>
+            <button id="legend-ref-1" aria-pressed="true" class="graph-key legend-ref-1" hidden disabled>Ref 1</button>
+            <button id="legend-ref-2" aria-pressed="true" class="graph-key legend-ref-2" hidden disabled>Ref 2</button>
           </div>
           <svg id="curve-graph" viewBox="0 0 620 360" role="img" aria-label="Input and output luminance in nits"></svg>
           <div class="graph-controls graph-zoom">
             <label class="compact">Input zoom <select id="graph-input-zoom" aria-label="Input zoom"></select></label>
             <label class="compact">Output zoom <select id="graph-output-zoom" aria-label="Output zoom"></select></label>
             <button id="graph-near-black" aria-pressed="false" title="Set both axes to 10 nits">Near black</button>
-            <div class="frame-peak-readout" id="frame-peak-readout" aria-hidden="true"><span>Peak brightness</span><span><span id="frame-peak-in-label">Nits in</span> <strong id="frame-peak-in"></strong></span><span><span id="frame-peak-out-label">Nits out</span> <strong id="frame-peak-out"></strong></span></div>
           </div>
         </section>
           <div id="tone-controls" class="tone-controls">
