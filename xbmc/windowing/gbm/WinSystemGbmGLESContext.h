@@ -251,7 +251,9 @@ public:
   float StudioInputPeak(const KODI::RENDERING::CAPTURE::StudioFrameIdentity& id) const;
   float StudioSourcePeak(const KODI::RENDERING::CAPTURE::StudioFrameIdentity& id) const;
   float StudioOutputPeak(const KODI::RENDERING::CAPTURE::StudioFrameIdentity& id) const;
-  void StageNativeStudioPeak(const KODI::RENDERING::CAPTURE::StudioFrameIdentity& id, float inputNits, float outputNits);
+  std::array<float, 3> StudioDynamicPeak(const KODI::RENDERING::CAPTURE::StudioFrameIdentity& id) const;
+  void StageNativeStudioPeak(const KODI::RENDERING::CAPTURE::StudioFrameIdentity& id,
+                            float inputNits, float outputNits, std::array<float, 3> dynamic);
   bool IsDVBridgeScreenshotSDR() const
   {
     return HasDVBridgeScreenshot() && m_sdrConversion;
@@ -415,6 +417,7 @@ private:
   {
     KODI::RENDERING::CAPTURE::StudioFrameIdentity identity;
     float input, output;
+    std::array<float, 3> dynamic;
   };
   std::optional<NativeStudioPeaks> m_nativeStudioPeak;
   std::shared_ptr<CDVBridgeGLES::Context> m_dvContext;

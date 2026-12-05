@@ -17,7 +17,7 @@ inline bool ValidSettingValue(const Json& item, const Json& value)
   if (kind=="path") return value.is_string() && value.get_ref<const std::string&>().size()<=4096;
   if (kind=="choice")
   {
-    if (!value.is_number_integer()) return false;
+    if (!value.is_number_integer() && !value.is_string()) return false;
     for (const auto& option:item["options"])
       if (option.value("enabled",false) && option["value"]==value) return true;
     return false;

@@ -167,7 +167,8 @@ inline bool ApplyCurvePoints(CB1::Processing::Config& config, const Curve& curve
       config.sdr_white_nits = std::min(config.sdr_white_nits, config.target_nits);
     }
     const float target = HdrBaseTarget(curve, selected, config.target_nits);
-    config.hdr_mapping = HdrBase(curve, target, curve.advanced->sourcePeakNits);
+    config.hdr_mapping = HdrBase(curve, target,
+        HasDynamicCompression(curve) ? 0 : curve.advanced->sourcePeakNits);
     if (!pl_cb1_hdr_mapping_valid(config.hdr_mapping))
       return false;
   }
@@ -188,6 +189,8 @@ inline bool ApplyCurvePoints(CB1::Processing::Config& config, const Curve& curve
       config.hdr_mapping = {0, peak, 0, {}, PL_CB1_BASE_IDENTITY};
     else if (HasSdrExpansionBase(curve) && (*selected == CurveCircuit::SdrToHdr10))
       config.hdr_mapping = {0, peak, 0, {}, PL_CB1_BASE_SDR_EXPANSION};
+    else if (HasDynamicCompression(curve))
+      config.hdr_mapping = HdrBase(curve, peak);
     else
       config.hdr_mapping = StandardConversionBase(curve);
   }

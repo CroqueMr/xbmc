@@ -5,7 +5,7 @@ uniform highp sampler2D cb1Gain;
 uniform highp vec3 cb1Luma;
 uniform highp vec2 cb1Peaks;
 #ifdef CB1_NATIVE_PROCESSING
-uniform highp float cb1HasCurve;
+uniform highp float cb1HasCurve, cb1DynamicCap;
 uniform highp vec4 cb1Stages;
 uniform highp sampler2D cb1Scalar;
 uniform highp vec4 cb1Values[4];
@@ -103,6 +103,8 @@ highp vec4 cb1NativeCorrect(highp vec4 color, highp vec2 rangeCode)
 #ifdef CB1_NATIVE_PROCESSING
     if (any(greaterThan(cb1Stages,vec4(0.5))))
         rgb=cb1NativeProfile(rgb);
+    if (cb1DynamicCap > 0.0)
+        rgb *= min(1.0, cb1DynamicCap / max(max(rgb.r,rgb.g),max(rgb.b,1e-8)));
 #endif
 #ifdef CB1_NATIVE_PQ
         rgb = max(rgb,0.0) * (1.0/49.261085510253906);

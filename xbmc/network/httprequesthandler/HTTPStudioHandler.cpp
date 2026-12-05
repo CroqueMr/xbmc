@@ -3,6 +3,8 @@
 #include "CB1StudioProtocol.h"
 #include <atomic>
 #include "ServiceBroker.h"
+#include "rendering/RenderSystem.h"
+#include "utils/CPUInfo.h"
 #include "filesystem/File.h"
 #include "network/WebServer.h"
 #include "network/httprequesthandler/HTTPRequestHandlerUtils.h"
@@ -23,6 +25,8 @@
 #include "windowing/GraphicContext.h"
 #ifdef HAVE_GBM
 #include "windowing/gbm/WinSystemGbm.h"
+#include "windowing/gbm/drm/DRMUtils.h"
+#include "utils/StringUtils.h"
 #endif
 #include "cores/VideoPlayer/CB1ToneCurveRuntime.h"
 #include "cores/VideoPlayer/VideoRenderers/ExternalUpscaler.h"
@@ -96,7 +100,29 @@ std::string StudioLanguage()
 
 Json BuildInfo()
 {
+  const auto cpu = CCPUInfo::GetCPUInfo();
+  const auto* renderer = CServiceBroker::GetRenderSystem();
+  std::string graphicsDriver;
+#ifdef HAVE_GBM
+  if (const auto* window=dynamic_cast<KODI::WINDOWING::GBM::CWinSystemGbm*>(CServiceBroker::GetWinSystem()))
+  {
+    if (const auto drm=window->GetDrm())
+    {
+      if (const auto version=drmGetVersion(drm->GetFileDescriptor()))
+      {
+        if (version->name)
+          graphicsDriver=StringUtils::Format("{} {}.{}.{}", version->name, version->version_major,
+                                             version->version_minor, version->version_patchlevel);
+        drmFreeVersion(version);
+      }
+    }
+  }
+#endif
   return {{"version",1},{"ok",true},{"buildName",CSysInfo::GetOsReleaseValue("VERSION")},
+          {"cpu",cpu ? cpu->GetCPUModel() : std::string{}},
+          {"gpu",renderer ? renderer->GetRenderRenderer() : std::string{}},
+          {"graphicsDriver",graphicsDriver},
+          {"graphicsApi",renderer ? renderer->GetRenderVersionString() : std::string{}},
           {"system",CSysInfo::GetOsReleaseValue("NAME")},
           {"systemVersion",CSysInfo::GetOsReleaseValue("VERSION_ID")},
           {"revision",CSysInfo::GetOsReleaseValue("BUILD_ID")},
@@ -138,6 +164,8 @@ Json Capture(bool framePeak)
     response["frameInputPeakNits"]=result.frameInputPeakNits;
   if(framePeak && std::isfinite(result.frameOutputPeakNits) && result.frameOutputPeakNits>=0)
     response["frameOutputPeakNits"]=result.frameOutputPeakNits;
+  if (framePeak && result.dynamicPeak[1] > 0)
+    response["dynamicPeakNits"] = result.dynamicPeak;
   return response;
 }
 Json PlayerState()
@@ -359,7 +387,7 @@ Json StudioVideoInfo(const Json& player, const Json& observation)
 Json StudioState()
 {
   using namespace CB1::ToneCurves;
-  const auto s=DVBRIDGE::DefaultOutputSettings();
+  const auto s=CDVPlaybackModes::EffectivePlaybackDefaults();
   Json defaults=Json::object();
   const auto put=[&](const char* name,std::optional<CurveCircuit> c) {
     c=VisibleCurve(c); if(c) defaults[name]=Describe(*c)->key; else defaults[name]=nullptr;
@@ -372,7 +400,7 @@ Json StudioState()
   const auto playback=CDVPlaybackModes::HandleProcessingRequest({{"op","state"},{"version",1}},true);
   const auto player=PlayerState();
   const auto observation=ObservationState(playback,player);
-  return {{"version",1},{"ok",true},{"enabled",s.processingTweaks},{"defaults",defaults},
+  return {{"version",1},{"ok",true},{"enabled",DVBRIDGE::ProcessingTweaksEnabled()},{"defaults",defaults},
           {"playback",playback},{"observation",observation},{"videoInfo",StudioVideoInfo(player,observation)},
           {"player",player},{"display",CDVPlaybackModes::StudioDisplayState()},
           {"target",CDVPlaybackModes::StudioTargetState()}};
@@ -394,6 +422,7 @@ Json Catalogue(const Json& request,std::string_view op)
   using namespace CB1::ToneCurves;
   using namespace CB1::Processing;
   const auto& strings=CServiceBroker::GetResourcesComponent().GetLocalizeStrings();
+  const auto transport = CDVPlaybackModes::DefaultDolbyVisionTransport();
   Json circuits=Json::array();
   for(const auto& c:CIRCUITS)
   {
@@ -404,17 +433,19 @@ Json Catalogue(const Json& request,std::string_view op)
       if(caps.tweaks.test(static_cast<size_t>(descriptor.id)))tweaks.push_back(descriptor.key);
     std::string label=c.key,source="";
     int labelId=0;
+    bool selectable=true;
     for(const auto& choice:PLAYBACK_CHOICES)
       if(choice.circuit==c.circuit && !choice.adaptive)
       {
         label=strings.Get(choice.label);
         labelId=choice.label;
+        selectable=DVBRIDGE::AllowsTransport(transport, ChoiceTransport(choice));
         switch(choice.source){case CurveSource::Sdr:source="SDR";break;case CurveSource::Hdr10:source="HDR10";break;
           case CurveSource::Hdr10Plus:source="HDR10+";break;case CurveSource::Hlg:source="HLG";break;case CurveSource::Dv:source="Dolby Vision";break;default:break;}
         break;
       }
     circuits.push_back({{"key",c.key},{"route",static_cast<int>(c.route)},{"label",label},{"labelId",labelId},{"source",source},
-      {"staticTweaks",tweaks},{"advanced",caps.advanced},{"lut",caps.lut}});
+      {"selectable",selectable},{"staticTweaks",tweaks},{"advanced",caps.advanced},{"lut",caps.lut}});
   }
   Json descriptors=Json::object();
   for(const auto& d:DESCRIPTORS)
@@ -434,7 +465,7 @@ Json Dispatch(const Json& request)
   if(op=="studioState")return OnNativeOwner([]{return StudioState();});
   if(op=="circuitChoices" || op=="circuitSwitch")
     return OnNativeOwner([request]{return CDVPlaybackModes::StudioCircuitRequest(request);});
-  if(op=="buildInfo")return BuildInfo();
+  if(op=="buildInfo")return OnNativeOwner([]{return BuildInfo();});
   if(op=="systemStatus")
   {
     auto status=CB1::Studio::SystemStatus();
@@ -474,7 +505,8 @@ Json Dispatch(const Json& request)
     auto result=CDVPlaybackModes::StudioSettingsRequest(request);
     return result.value("ok",false) ? StudioState() : result;
   });
-  if(op=="catalogue" || op=="profile")return Catalogue(request,op);
+  if(op=="catalogue")return OnNativeOwner([request]{return Catalogue(request,"catalogue");});
+  if(op=="profile")return Catalogue(request,op);
   // Admission and receipts use the native window/DRM owner. Pure library and
   // graph operations remain on the HTTP worker; capture also waits off-owner.
   if (op=="state" || op=="capabilities" || op=="resolve" || op=="validate" ||

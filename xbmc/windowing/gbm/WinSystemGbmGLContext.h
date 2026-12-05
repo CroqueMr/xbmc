@@ -189,6 +189,9 @@ public:
   { return m_dvBridge && HasDVBridgeScreenshot() && m_dvBridge->StudioScreenshotIdentity() == id ? m_dvBridge->StudioInputPeak() : -1.0f; }
   float StudioSourcePeak(const KODI::RENDERING::CAPTURE::StudioFrameIdentity& id) const
   { return m_dvBridge && HasDVBridgeScreenshot() && m_dvBridge->StudioScreenshotIdentity() == id ? m_dvBridge->StudioSourcePeak() : -1.0f; }
+  std::array<float, 3> StudioDynamicPeak(const KODI::RENDERING::CAPTURE::StudioFrameIdentity& id) const
+  { return m_dvBridge && HasDVBridgeScreenshot() && m_dvBridge->StudioScreenshotIdentity() == id ?
+      m_dvBridge->StudioDynamicPeak() : std::array<float, 2>{}; }
   float StudioOutputPeak(const KODI::RENDERING::CAPTURE::StudioFrameIdentity& id) const
   { return m_dvBridge && HasDVBridgeScreenshot() && m_dvBridge->StudioScreenshotIdentity() == id ? m_dvBridge->StudioOutputPeak() : -1.0f; }
   bool IsDVBridgeScreenshotSDR() const

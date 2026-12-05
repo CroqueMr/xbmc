@@ -18,6 +18,7 @@
 #ifdef HAVE_DVBRIDGE
 #include "DVBridgeGLES.h"
 #include "cores/VideoPlayer/CB1ToneCurveChoices.h"
+namespace CB1::ToneCurves { class NativeDynamicPeak; }
 class NativeToneCurve;
 #endif
 #include "cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodec.h"
@@ -292,8 +293,9 @@ protected:
     CB1::ToneCurves::CurveCircuit circuit;
     uint64_t selectionRevision{}, curveId{}, profileRevision{}, configRevision{}, resourceRevision{};
     std::string name;
-    bool pixelsChanged{}, rejected{}, available{};
+    bool pixelsChanged{}, rejected{}, available{}, dynamicSample{};
     NativeToneCurve* lut{};
+    std::array<float, 3> dynamicPeak{};
   };
   std::optional<NativeCurveDraw> PrepareNativeCurve(const CPictureBuffer& buffer, int field);
   void RefuseNativeCurve(NativeCurveDraw& draw, const CPictureBuffer& buffer, uint64_t requested, bool canPresentNone = true);
@@ -301,10 +303,12 @@ protected:
   void StageNativeCurve(const NativeCurveDraw& draw, const CPictureBuffer& buffer, bool sample = true);
   bool NativeStudioPeakRequested() const;
   void SampleNativeStudioPeak(const NativeCurveDraw& draw, const CPictureBuffer& buffer,
-                              const std::function<bool(const float*)>& replay = {});
+                              const std::function<bool(const float*)>& replay = {},
+                              bool studio = true);
   void AbandonNativeCurveFrame();
   bool EnsureNativeCurveShader(int domain);
   std::unique_ptr<NativeToneCurve> m_nativeToneCurve, m_acceptedNativeToneCurve;
+  std::unique_ptr<CB1::ToneCurves::NativeDynamicPeak> m_nativeDynamicPeak;
   std::unique_ptr<Shaders::GLES::BaseYUV2RGBGLSLShader> m_nativeCurveShader;
   int m_nativeCurveDomain{}, m_nativeCurveCompiledDomain{};
   using NativeCurveKey = std::tuple<CB1::ToneCurves::CurveCircuit,uint64_t,uint64_t,uint64_t,uint64_t>;

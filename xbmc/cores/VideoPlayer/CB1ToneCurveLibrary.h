@@ -147,9 +147,9 @@ enum class BaseCurve
 {
   Neutral, HdrToSdr, SdrToHdr, HdrPeakExpansion, HdrCompressor,
   ConversionIdentity, SdrReference, SdrBrightRoom, SdrSoftExpansion, SdrExtendedExpansion,
-  Bt2408, Bt2446A, Bt2446AInverse,
+  Bt2408, Bt2446A, Bt2446AInverse, DynamicCompression, LibplaceboCompression,
 };
-constexpr unsigned PROFILE_SCHEMA_MAX = 13;
+constexpr unsigned PROFILE_SCHEMA_MAX = 14;
 inline constexpr size_t MAX_TONAL_RANGES = 4;
 struct TonalRange
 {
@@ -266,6 +266,10 @@ struct AdvancedSettings
   bool conversionPreset{};
   float peakRollOffNits{}, expansionStartNits{};
   SourceCompressor compressor{};
+  float dynamicThresholdNits{}, dynamicStrength{};
+  // Playback evidence for Studio sampling, never serialised with the profile.
+  std::optional<float> previewDynamicSceneNits{};
+  float previewDynamicFallbackNits{}, previewDynamicAverageNits{};
 
   bool Active() const
   {
@@ -385,9 +389,17 @@ inline bool HasHdrPeakCompressor(const Curve& curve)
       curve.advanced->baseCurve == BaseCurve::HdrCompressor;
 }
 
+inline bool HasDynamicCompression(const Curve& curve)
+{
+  return HasConversionPreset(curve) &&
+      (curve.advanced->baseCurve == BaseCurve::DynamicCompression ||
+       curve.advanced->baseCurve == BaseCurve::LibplaceboCompression);
+}
+
 inline bool UsesNativeBaseMapping(const Curve& curve)
 {
-  return HasPeakExpansion(curve) || HasHdrPeakCompressor(curve);
+  return HasPeakExpansion(curve) || HasHdrPeakCompressor(curve) ||
+      (HasDynamicCompression(curve) && curve.route != Route::HdrToSdr);
 }
 
 inline bool SupportsHdrBaseMapping(CurveCircuit circuit)
@@ -407,6 +419,17 @@ inline float HdrBaseTarget(const Curve& curve, std::optional<CurveCircuit> circu
 
 inline pl_cb1_hdr_mapping HdrBase(const Curve& curve, float target, float source = 0)
 {
+  if (HasDynamicCompression(curve))
+  {
+    const auto& a = *curve.advanced;
+    const float fallback = a.previewDynamicFallbackNits > 0 ? a.previewDynamicFallbackNits :
+        curve.route == Route::SdrToSdr ? 100.0f : 1000.0f;
+    if (a.baseCurve == BaseCurve::LibplaceboCompression)
+      return {source, target, 0, {}, PL_CB1_BASE_DYNAMIC_LIBPLACEBO,
+          {0, 1, fallback, a.previewDynamicAverageNits}};
+    return {source, target, 0, {}, PL_CB1_BASE_DYNAMIC_COMPRESSION,
+        {std::min(a.dynamicThresholdNits, target * .99f), a.dynamicStrength, fallback, 0}};
+  }
   if (HasPeakExpansion(curve))
   {
     if (curve.route == Route::SdrToSdr)
@@ -491,6 +514,8 @@ inline unsigned AdvancedSchema(const Curve& curve)
 {
   if (!curve.advanced || !curve.advanced->tonalRanges)
     return 4;
+  if (HasDynamicCompression(curve))
+    return 14;
   if (curve.advanced->baseCurve >= BaseCurve::ConversionIdentity ||
       (curve.route == Route::SdrToSdr &&
        (curve.advanced->baseCurve == BaseCurve::HdrCompressor || curve.advanced->baseCurve == BaseCurve::HdrPeakExpansion)))
@@ -534,7 +559,13 @@ inline bool ValidAdvanced(const Curve& curve)
     const bool sdrFixed = a.baseCurve == BaseCurve::SdrReference ||
         a.baseCurve == BaseCurve::SdrBrightRoom || a.baseCurve == BaseCurve::Bt2446A;
     const bool sameDomain = curve.route == Route::HdrToHdr10 || curve.route == Route::SdrToSdr;
+    const bool dynamic = a.baseCurve == BaseCurve::DynamicCompression;
+    const bool spline = a.baseCurve == BaseCurve::LibplaceboCompression;
     const bool correctBase = a.baseCurve == BaseCurve::Neutral ||
+        ((dynamic || spline) && curve.route != Route::SdrToHdr10 && a.conversionPreset &&
+         !a.autoPeak && !curve.lut && a.peakRollOffNits == 0 &&
+         bounded(a.dynamicThresholdNits, 0, std::nextafter(curve.targetNits, 0.0f)) &&
+         bounded(a.dynamicStrength, 0, 1)) ||
         (a.baseCurve == BaseCurve::ConversionIdentity && a.conversionPreset && !a.autoPeak &&
          (curve.route == Route::SdrToHdr10 || curve.route == Route::HdrToSdr)) ||
         (fixed && a.conversionPreset && !a.autoPeak && curve.targetNits == fixed &&
@@ -548,7 +579,8 @@ inline bool ValidAdvanced(const Curve& curve)
         (a.baseCurve == BaseCurve::HdrPeakExpansion && sameDomain &&
          a.conversionPreset && !a.autoPeak && !curve.lut && a.peakRollOffNits == 0 &&
          a.expansionStartNits >= 0 && a.expansionStartNits < curve.targetNits);
-    if (!correctBase || !pl_cb1_compressor_valid(a.compressor) ||
+    if (!correctBase || (!dynamic && (a.dynamicThresholdNits || a.dynamicStrength)) ||
+        !pl_cb1_compressor_valid(a.compressor) ||
         (a.baseCurve != BaseCurve::HdrCompressor && a.compressor.ratio != 0) ||
         (a.baseCurve != BaseCurve::HdrPeakExpansion && a.expansionStartNits != 0) ||
         (a.conversionPreset && a.baseCurve == BaseCurve::Neutral) || a.shadowStrength != 0 || a.highlightStrength != 0 ||
@@ -588,7 +620,8 @@ inline bool ValidAdvanced(const Curve& curve)
       return false;
   }
   else if (a.autoPeak || a.baseCurve != BaseCurve::Neutral || a.conversionPreset ||
-           a.peakRollOffNits != 0 || a.expansionStartNits != 0 || a.compressor != SourceCompressor{})
+           a.peakRollOffNits != 0 || a.expansionStartNits != 0 || a.compressor != SourceCompressor{} ||
+           a.dynamicThresholdNits || a.dynamicStrength)
     return false;
 
   return !curve.curveEnabled && curve.points.empty() &&
@@ -863,7 +896,7 @@ inline constexpr std::array RANGE_SHAPES{"standard", "progressive", "late"};
 inline constexpr std::array BASE_CURVES{"neutral", "hdr-to-sdr", "sdr-to-hdr",
     "hdr-peak-expansion", "hdr-compressor", "conversion-identity", "sdr-reference",
     "sdr-bright-room", "sdr-soft-expansion", "sdr-extended-expansion",
-    "bt2408", "bt2446-a", "bt2446-a-inverse"};
+    "bt2408", "bt2446-a", "bt2446-a-inverse", "dynamic-compression", "libplacebo-compression"};
 
 inline Json EncodeAdvanced(const AdvancedSettings& a)
 {
@@ -907,6 +940,9 @@ inline Json EncodeAdvanced(const AdvancedSettings& a)
       out["peakRollOffNits"] = a.peakRollOffNits;
     if (a.baseCurve == BaseCurve::HdrPeakExpansion)
       out["expansionStartNits"] = a.expansionStartNits;
+    if (a.baseCurve == BaseCurve::DynamicCompression)
+      out["dynamicCompression"] = {{"thresholdNits", a.dynamicThresholdNits},
+                                   {"strength", a.dynamicStrength}};
     if (a.compressor.ratio)
       out["compressor"] = {{"thresholdNits", a.compressor.threshold_nits},
           {"ratio", a.compressor.ratio}, {"kneeStops", a.compressor.knee_stops}};
@@ -925,8 +961,9 @@ inline std::optional<AdvancedSettings> DecodeAdvanced(const Json& value)
   const bool rollOff = value.contains("peakRollOffNits");
   const bool expansionStart = value.contains("expansionStartNits");
   const bool compressor = value.contains("compressor");
-  if (value.size() != 10u + ranges + peak + base + preset + rollOff + expansionStart + compressor ||
-      (!ranges && (peak || base || preset || rollOff || expansionStart || compressor)) ||
+  const bool dynamic = value.contains("dynamicCompression");
+  if (value.size() != 10u + ranges + peak + base + preset + rollOff + expansionStart + compressor + dynamic ||
+      (!ranges && (peak || base || preset || rollOff || expansionStart || compressor || dynamic)) ||
       (rollOff && !value["peakRollOffNits"].is_number()) ||
       (expansionStart && (!value["expansionStartNits"].is_number() ||
                          value["expansionStartNits"].get<float>() < 0)) ||
@@ -977,6 +1014,17 @@ inline std::optional<AdvancedSettings> DecodeAdvanced(const Json& value)
     result.compressor = {c["thresholdNits"].get<float>(), c["ratio"].get<float>(), c["kneeStops"].get<float>()};
     if (!pl_cb1_compressor_valid(result.compressor) || !result.compressor.ratio)
       return {};
+  }
+  if ((result.baseCurve == BaseCurve::DynamicCompression) != dynamic)
+    return {};
+  if (dynamic)
+  {
+    const auto& d = value["dynamicCompression"];
+    if (!d.is_object() || d.size() != 2 || !d.contains("thresholdNits") ||
+        !d["thresholdNits"].is_number() || !d.contains("strength") || !d["strength"].is_number())
+      return {};
+    result.dynamicThresholdNits = d["thresholdNits"].get<float>();
+    result.dynamicStrength = d["strength"].get<float>();
   }
   result.tonalRanges.emplace();
   for (const auto& row : rows)

@@ -40,6 +40,8 @@
 #include "network/httprequesthandler/CB1StudioSettings.h"
 #include "profiles/ProfileManager.h"
 #include "settings/Settings.h"
+#include "settings/DisplaySettings.h"
+#include "cores/AudioEngine/Engines/ActiveAE/ActiveAESettings.h"
 #include "settings/SettingsComponent.h"
 #include "settings/lib/Setting.h"
 #include "settings/lib/SettingDefinitions.h"
@@ -76,6 +78,15 @@ struct LldvMenuChoice
 };
 std::optional<LldvMenuChoice> ChooseLldvFormatInMenu(int preference, bool forCircuit, bool inPlayback);
 void ChangeLldvDefault();
+DVBRIDGE::LldvConnectorStatus ReadLldvConnector();
+
+DVBRIDGE::OutputSelectors DisplayedDefaults(const DVBRIDGE::LldvConnectorStatus& display)
+{
+  std::lock_guard lock(DVBRIDGE::OutputSettingsMutex());
+  auto defaults = DVBRIDGE::ReadDefaultOutputSelectors();
+  DVBRIDGE::ResolveStartupTransport(defaults, DVBRIDGE::OutputEdid(display.display.sink));
+  return defaults;
+}
 using CB1::ToneCurves::CurveCircuit;
 using CB1::ToneCurves::ProfileRuleAction;
 using CB1::ToneCurves::ProfileRules;
@@ -536,10 +547,12 @@ std::vector<CB1::ToneCurves::PlaybackChoice> CircuitProfileChoices(const nlohman
 {
   using namespace CB1::ToneCurves;
   std::vector<PlaybackChoice> choices;
+  const auto transport = CDVPlaybackModes::DefaultDolbyVisionTransport();
   for (const auto source:{CurveSource::Dv,CurveSource::Hdr10,CurveSource::Hdr10Plus,
                          CurveSource::Hlg,CurveSource::Sdr})
     for (const auto& choice:PLAYBACK_CHOICES)
       if (choice.source==source && !choice.adaptive && choice.circuit &&
+          DVBRIDGE::AllowsTransport(transport, ChoiceTransport(choice)) &&
           assignments.contains(Describe(*choice.circuit)->key) &&
           std::ranges::none_of(choices,[&](const auto& known){return known.circuit==choice.circuit;}))
         choices.push_back(choice);
@@ -1289,12 +1302,33 @@ bool CDVPlaybackModes::ConfigureProfile()
 
 std::string CDVPlaybackModes::DefaultPlaybackLabel()
 {
-  std::lock_guard lock(DVBRIDGE::OutputSettingsMutex());
-  const auto defaults=DVBRIDGE::ReadDefaultOutputSelectors();
+  const auto defaults = EffectivePlaybackDefaults();
   if (const auto* choice = CB1::ToneCurves::FindPlaybackChoice(CurveSource::Dv,
       int(defaults.output), defaults.method))
     return CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(choice->label);
   return {};
+}
+
+DVBRIDGE::OutputSelectors CDVPlaybackModes::EffectivePlaybackDefaults()
+{
+  return DisplayedDefaults(ReadLldvConnector());
+}
+
+DVBRIDGE::OutputTransport CDVPlaybackModes::DefaultDolbyVisionTransport()
+{
+  const auto display = DVBRIDGE::OutputEdid(ReadLldvConnector().sink);
+  const auto settings = CServiceBroker::GetSettingsComponent()->GetSettings();
+  return DVBRIDGE::ResolveOutputTransport(settings->GetInt("dvbridge.outputtransport"),
+                                          display.tvLed, display.lldv);
+}
+
+bool CDVPlaybackModes::UsesLldvDefault()
+{
+  const auto transport = DefaultDolbyVisionTransport();
+  return transport == DVBRIDGE::OutputTransport::LLDV ||
+      (transport == DVBRIDGE::OutputTransport::Auto &&
+       CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt("dvbridge.outputmode") ==
+           int(DVBRIDGE::OutputMode::PlayerLed));
 }
 
 namespace
@@ -1454,12 +1488,9 @@ bool CDVPlaybackModes::ShowMenu(bool settingsMenu)
   {
     auto preferences=DVBRIDGE::FrameOutputSettings(hdr10PlusSource);
     if (settingsMenu)
-    {
-      std::lock_guard lock(DVBRIDGE::OutputSettingsMutex());
-      DVBRIDGE::ReadDefaultOutputSelectors().Apply(preferences);
-    }
-    const auto visible=CB1::ToneCurves::VisiblePlaybackChoiceIndices(choices,
-        settings->GetBool("dvbridge.legacycircuits"));
+      EffectivePlaybackDefaults().Apply(preferences);
+    const auto visible=CB1::ToneCurves::VisiblePlaybackChoiceIndices(
+        choices, settings->GetBool("dvbridge.legacycircuits"), preferences.transport);
     const auto dialogRow = [&](int index) {
       const auto it=std::ranges::find(visible,index);
       return it==visible.end() ? -1 : static_cast<int>(it-visible.begin());
@@ -1531,8 +1562,9 @@ bool CDVPlaybackModes::ShowMenu(bool settingsMenu)
       const auto* window =
           dynamic_cast<KODI::WINDOWING::GBM::CWinSystemGbm*>(CServiceBroker::GetWinSystem());
       const auto selectable = [&](DVBRIDGE::OutputMode mode) {
-        return std::ranges::any_of(options, [&](const auto& option) {
-          return choices[option.value].output == static_cast<int>(mode) &&
+        return std::ranges::any_of(visible, [&](int index) {
+          const auto& option=options[index];
+          return choices[index].output == static_cast<int>(mode) &&
               std::ranges::none_of(option.properties, [](const auto& property) {
                 return (property.first == "disabled" || property.first == "cb1ChooseLldv") &&
                     property.second.asBoolean();
@@ -2384,7 +2416,7 @@ nlohmann::json CDVPlaybackModes::StudioCircuitRequest(const nlohmann::json& requ
 #endif
   const auto choices = PlaybackChoices(family, ai);
   const bool legacy = settings->GetBool("dvbridge.legacycircuits");
-  const auto visible = VisiblePlaybackChoiceIndices(choices, legacy);
+  const auto visible = VisiblePlaybackChoiceIndices(choices, legacy, prefs->transport);
   std::vector<IntegerSettingOption> options;
   for (size_t i = 0; i < choices.size(); ++i)
     options.emplace_back(strings.Get(choices[i].label), static_cast<int>(i));
@@ -2617,6 +2649,7 @@ struct StudioSetting
 };
 
 constexpr StudioSetting STUDIO_SETTINGS[] = {
+    {"dolby","dvbridge.outputtransport","next"},
     {"dolby","dvbridge.disablel2","live"}, {"dolby","dvbridge.cmv40","live"},
     {"dolby","dvbridge.cmv40trigger","live"}, {"dolby","dvbridge.cmv40headroom","live"},
     {"dolby","dvbridge.masteroutput","live"}, {"dolby","dvbridge.felupscaling","live"},
@@ -2636,6 +2669,11 @@ constexpr StudioSetting STUDIO_SETTINGS[] = {
     {"upscaling",KODI::VIDEO::UPSCALER::FOLDER_PATH,"next"},
     {"upscaling",KODI::VIDEO::UPSCALER::FOLDER_FILTER,"next"},
     {"upscaling",KODI::VIDEO::UPSCALER::DEFAULT_FILTER,"next"},
+    {"outputs",CSettings::SETTING_AUDIOOUTPUT_AUDIODEVICE,"live"},
+    {"outputs",CSettings::SETTING_AUDIOOUTPUT_PASSTHROUGHDEVICE,"live"},
+    {"outputs",CSettings::SETTING_VIDEOSCREEN_MONITOR,"display"},
+    {"outputs",CSettings::SETTING_VIDEOSCREEN_RESOLUTION,"display"},
+    {"outputs",CSettings::SETTING_VIDEOSCREEN_SCREENMODE,"display"},
     {"video","subtitles.bitmapauthoring","live"}, {"video","subtitles.bitmapplacement","live"},
     {"video","subtitles.bitmapoffset","live"}, {"video","subtitles.bitmapzoom","live"},
     {"video","subtitles.bitmapsdrbrightness","live"}, {"video","subtitles.bitmapsdrsaturation","live"},
@@ -2677,6 +2715,19 @@ std::string SettingsBlocked()
   return {};
 }
 
+StringSettingOptionsFiller DeviceOptions(std::string_view id)
+{
+  if (id == CSettings::SETTING_VIDEOSCREEN_MONITOR)
+    return CDisplaySettings::SettingOptionsMonitorsFiller;
+  if (id == CSettings::SETTING_VIDEOSCREEN_SCREENMODE)
+    return CDisplaySettings::SettingOptionsRefreshRatesFiller;
+  if (id == CSettings::SETTING_AUDIOOUTPUT_AUDIODEVICE)
+    return ActiveAE::CActiveAESettings::SettingOptionsAudioDevicesFiller;
+  if (id == CSettings::SETTING_AUDIOOUTPUT_PASSTHROUGHDEVICE)
+    return ActiveAE::CActiveAESettings::SettingOptionsAudioDevicesPassthroughFiller;
+  return nullptr;
+}
+
 StudioJson NativeValue(const CSettings& settings,const std::string& id)
 {
   const auto setting=settings.GetSetting(id);
@@ -2689,6 +2740,7 @@ StudioJson NativeValue(const CSettings& settings,const std::string& id)
     case SettingType::String:
       if (id==KODI::VIDEO::UPSCALER::FOLDER_PATH)
         return KODI::VIDEO::UPSCALER::FolderPathForSettings(settings.GetString(id)).value_or("");
+      if (DeviceOptions(id)) return settings.GetString(id);
       return {};
     default: return {};
   }
@@ -2703,11 +2755,12 @@ bool SetNativeValue(CSettings& settings,const std::string& id,const StudioJson& 
     case SettingType::Boolean: return value.is_boolean() && settings.SetBool(id,value.get<bool>());
     case SettingType::Integer: return value.is_number_integer() && settings.SetInt(id,value.get<int>());
     case SettingType::Number: return value.is_number() && settings.SetNumber(id,value.get<double>());
+    case SettingType::String: return DeviceOptions(id) && value.is_string() && settings.SetString(id,value.get<std::string>());
     default: return false;
   }
 }
 
-StudioJson ChoiceOption(int value,const std::string& label,bool enabled=true,const std::string& reason={})
+StudioJson ChoiceOption(const StudioJson& value,const std::string& label,bool enabled=true,const std::string& reason={})
 {
   return {{"value",value},{"label",label},{"enabled",enabled},{"reason",reason}};
 }
@@ -2772,6 +2825,16 @@ StudioJson NativeItem(const CSettings& settings,const StudioSetting& entry,
         row["kind"]="number"; row["integer"]=true;
         row["minimum"]=integer.GetMinimum();row["maximum"]=integer.GetMaximum();row["step"]=integer.GetStep();
       }
+      else if (id==CSettings::SETTING_VIDEOSCREEN_RESOLUTION)
+      {
+        IntegerSettingOptions options;
+        int current=integer.GetValue();
+        CDisplaySettings::SettingOptionsResolutionsFiller(setting, options, current);
+        row["kind"]="choice";
+        row["displayValue"]=current;
+        for (const auto& option:options)
+          row["options"].push_back(ChoiceOption(option.value,option.label,!DisabledOption(option),option.label2));
+      }
       else if (integer.GetOptionsFillerName()=="cb1upscalers" &&
                std::ranges::find(KODI::VIDEO::UPSCALER::FILTER_SETTINGS,id)!=
                    KODI::VIDEO::UPSCALER::FILTER_SETTINGS.end())
@@ -2801,15 +2864,37 @@ StudioJson NativeItem(const CSettings& settings,const StudioSetting& entry,
       break;
     }
     case SettingType::String:
-      if (id!=KODI::VIDEO::UPSCALER::FOLDER_PATH) return {};
-      row["kind"]="path";
+      if (id==KODI::VIDEO::UPSCALER::FOLDER_PATH)
+      {
+        row["kind"]="path";
+        break;
+      }
+      if (const auto filler=DeviceOptions(id))
+      {
+        if (id.starts_with("audiooutput.") && !CServiceBroker::GetActiveAE()) return {};
+        StringSettingOptions options;
+        auto current=settings.GetString(entry.id);
+        filler(setting,options,current);
+        row["kind"]="choice";
+        row["displayValue"]=current;
+        for (const auto& option:options)
+          if (option.value!="error")
+            row["options"].push_back(ChoiceOption(option.value,option.label));
+        if (row["options"].empty())
+        {
+          row["enabled"]=false;
+          row["reason"]="no-output-options";
+        }
+      }
+      else return {};
       break;
     default: return {};
   }
   return row;
 }
 
-StudioJson DefaultItem(const CSettings& settings,const StudioDefault& entry,const std::string& blocked)
+StudioJson DefaultItem(const CSettings& settings, const StudioDefault& entry,
+                       const std::string& blocked, const DVBRIDGE::OutputSelectors& defaults)
 {
   using namespace CB1::ToneCurves;
   const auto setting=std::dynamic_pointer_cast<CSettingInt>(settings.GetSetting(entry.selector));
@@ -2827,6 +2912,11 @@ StudioJson DefaultItem(const CSettings& settings,const StudioDefault& entry,cons
   const int selected=CB1::NormalizeLegacySelector(entry.selector,setting->GetValue(),legacyEnabled);
   const auto* current=FindPlaybackChoice(entry.source,selected,dv ? method->GetValue() : 0);
   const auto* initial=FindPlaybackChoice(entry.source,setting->GetDefault(),dv ? method->GetDefault() : 0);
+  const int effective = dv ? int(defaults.output) :
+      entry.source == CurveSource::Hdr10 ? int(defaults.hdr10Source) :
+      entry.source == CurveSource::Hdr10Plus ? int(defaults.hdr10PlusSource) :
+      entry.source == CurveSource::Hlg ? int(defaults.hlgSource) : int(defaults.sdrSource);
+  const auto* displayed = FindPlaybackChoice(entry.source, effective, dv ? defaults.method : 0);
   const auto availabilitySetting=dv ? settings.GetSetting("dvbridge.playback") : setting;
   if (!availabilitySetting) return {};
   std::vector<IntegerSettingOption> options;
@@ -2837,12 +2927,15 @@ StudioJson DefaultItem(const CSettings& settings,const StudioDefault& entry,cons
       {"help","Default for the next playback. Does not switch the open video."},
       {"kind","choice"},{"value",current ? StudioJson(current->label) : StudioJson()},
       {"default",initial ? StudioJson(initial->label) : StudioJson()},
+      {"displayValue",displayed ? StudioJson(displayed->label) : StudioJson()},
       {"enabled",blocked.empty() && setting->IsEnabled()},{"visible",true},{"reason",!blocked.empty() ? blocked : setting->IsEnabled() ? "" : "dependency-not-met"},
       {"scope","next"},{"options",StudioJson::array()}};
   for (size_t i=0;i<choices.size();++i)
   {
     const auto& choice=choices[i];
-    if (!LegacyChoiceAllowed(choice,legacyEnabled)) continue;
+    if (!LegacyChoiceAllowed(choice,legacyEnabled) ||
+        !DVBRIDGE::AllowsTransport(defaults.transport, ChoiceTransport(choice)))
+      continue;
     const auto& option=options[i];
     const bool chooseLldv=std::ranges::any_of(option.properties,[](const auto& property) {
       return property.first=="cb1ChooseLldv" && property.second.asBoolean();
@@ -2920,6 +3013,7 @@ StudioJson SettingsRead(const CSettings& settings,const std::string& context,
                         const DVBRIDGE::LldvConnectorStatus& display)
 {
   const auto blocked=SettingsBlocked();
+  const auto defaults = DisplayedDefaults(display);
   const auto player=CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
   const bool playing=player && player->IsPlayingVideo();
   const auto video=playing ? CServiceBroker::GetDataCacheCore().GetVideoProcessingInfo() : VideoProcessingInfo{};
@@ -2931,17 +3025,19 @@ StudioJson SettingsRead(const CSettings& settings,const std::string& context,
   StudioJson groups=StudioJson::array();
   const std::pair<const char*,const char*> definitions[]={
       {"dolby","Dolby Vision"},{"defaults","Default playback"},{"targets","Default conversion"},
-      {"upscaling","Upscalers"},{"video","Video and subtitles"},{"general","Behavior and diagnostics"}};
+      {"upscaling","Upscalers"},{"outputs","Audio and video outputs"},
+      {"video","Video and subtitles"},{"general","Behavior and diagnostics"}};
   for (const auto& [key,label]:definitions)
   {
     StudioJson items=StudioJson::array();
     const auto add=[&](StudioJson row){if (!row.is_null()) items.push_back(std::move(row));};
     if (std::string_view(key)=="defaults")
-      for (const auto& entry:STUDIO_DEFAULTS) add(DefaultItem(settings,entry,blocked));
+      for (const auto& entry:STUDIO_DEFAULTS) add(DefaultItem(settings,entry,blocked,defaults));
     for (const auto& entry:STUDIO_SETTINGS)
       if (std::string_view(entry.group)==key)
       {
-        auto row=NativeItem(settings,entry,blocked);
+        const bool displaySetting = std::string_view(entry.scope)=="display";
+        auto row=NativeItem(settings,entry,playing && displaySetting ? "stop-playback-to-change-display" : blocked);
         if (!row.is_null() && playing)
         {
           if (std::string_view(entry.id)=="dvbridge.disablel2" && video.metadata)
@@ -3012,7 +3108,7 @@ nlohmann::json CDVPlaybackModes::StudioSettingsRequest(const nlohmann::json& req
   if (!item.value("enabled",false) || !item.value("visible",false))
     return StudioSettingError(item.value("reason",std::string("setting-disabled")));
   if (!bypass && (item["value"]!=request["expected"] ||
-      (item["kind"]=="choice" && !item["value"].is_null() && !request["expected"].is_number_integer()) ||
+      (item["kind"]=="choice" && item["value"].is_number_integer() && !request["expected"].is_number_integer()) ||
       (item["kind"]=="boolean" && !request["expected"].is_boolean())))
     return StudioSettingError("stale-value");
   if (!ValidSettingValue(item,value)) return StudioSettingError("invalid-value");
@@ -3068,6 +3164,12 @@ nlohmann::json CDVPlaybackModes::StudioSettingsRequest(const nlohmann::json& req
         companions={"dvbridge.expertblackcustomset"};
       else if (id=="dvbridge.legacycircuits")
         companions={"dvbridge.outputmode","dvbridge.hdr10source"};
+      else if (id==CSettings::SETTING_VIDEOSCREEN_RESOLUTION)
+      {
+        // Kodi can restore the same timing using its explicit mode string.
+        // Keep the original preference, including the DESKTOP alias.
+        companions={CSettings::SETTING_VIDEOSCREEN_SCREENMODE};
+      }
     }
   }
   // The owner queue serializes GUI/profile changes. Check again immediately
@@ -3076,6 +3178,12 @@ nlohmann::json CDVPlaybackModes::StudioSettingsRequest(const nlohmann::json& req
   const auto freshDisplay=ReadLldvConnector();
   if (SettingsContext(profile,freshDisplay)!=context) return StudioSettingError("stale-display");
   if (const auto blocked=SettingsBlocked();!blocked.empty()) return StudioSettingError(blocked);
+  if (item["scope"]=="display")
+  {
+    const auto player=CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
+    if (player && player->IsPlayingVideo())
+      return StudioSettingError("stop-playback-to-change-display");
+  }
   if (id=="sdr.gamut" && value==1 && SDRBT2020Unavailable())
     return StudioSettingError("gamut-unavailable");
   if (id=="lldv.format")

@@ -116,6 +116,7 @@ struct CaptureResult
   float frameSourcePeakNits{-1.0f}; // Before the native circuit mapping, negative if unavailable.
   float frameInputPeakNits{-1.0f}; // Same picture, post-circuit input, negative if unavailable.
   float frameOutputPeakNits{-1.0f}; // Sampled film luminance after display processing, before overlays.
+  std::array<float, 3> dynamicPeak{}; // Applied scene peak, fallback mastering peak and scene mean.
   StudioReferenceCarrier referenceCarrier;
 };
 

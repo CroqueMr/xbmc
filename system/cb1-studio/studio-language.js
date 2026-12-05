@@ -14,7 +14,12 @@ const studioFrenchAdjustments = {
   'Live Edit unavailable. Profile and playback routes differ.':'Édition en direct indisponible. Les trajets du profil et de la lecture diffèrent.',
   'This preset requires a compatible conversion circuit.':'Ce préréglage nécessite un circuit de conversion compatible.',
   'Playback is using a fallback circuit. Profile switching is unavailable.':'La lecture utilise un circuit de repli. Le changement de profil est indisponible.',
-  'Output pending':'Sortie en attente', 'Peak brightness':'Pic de luminosité'
+  'Output pending':'Sortie en attente', 'Peak brightness':'Pic de luminosité',
+  'Audio and video outputs':'Sorties audio et vidéo',
+  'Graphics driver':'Pilote graphique', 'Graphics API':'API graphique',
+  'Confirm the display change in Kodi.':'Confirmez le changement d’affichage dans Kodi.',
+  'Stop playback to change the video output.':'Arrêtez la lecture pour changer la sortie vidéo.',
+  'No compatible output found.':'Aucune sortie compatible.'
 };
 for(const locale of ['fr_fr','fr_ca'])
   Object.assign(studioTranslations[locale] ??= {}, studioFrenchAdjustments);
@@ -100,4 +105,92 @@ for(const [locales,label] of [
 ]){
   for(const locale of locales)
     (studioTranslations[locale] ??= {})['Playback changed. Browser draft retained.']=label;
+}
+
+const studioDynamicLabels = ["Dynamic Highlight Compression", "Compression start", "Scene adaptation",
+  "Scene analysis unavailable. Fixed compression is active."];
+for (const [locales, labels] of [
+  [["fr_fr", "fr_ca"], ["Compression dynamique des hautes lumières", "Début de compression", "Adaptation à la scène",
+    "Analyse de scène indisponible. Compression fixe active."]],
+  [["de_de"], ["Dynamische Spitzlichtkompression", "Kompressionsbeginn", "Szenenanpassung",
+    "Szenenanalyse nicht verfügbar. Feste Kompression aktiv."]],
+  [["es_es", "es_mx", "es_ar"], ["Compresión dinámica de altas luces", "Inicio de compresión", "Adaptación a la escena",
+    "Análisis de escena no disponible. Compresión fija activa."]],
+  [["it_it"], ["Compressione dinamica delle alte luci", "Inizio compressione", "Adattamento alla scena",
+    "Analisi della scena non disponibile. Compressione fissa attiva."]],
+  [["pt_br", "pt_pt"], ["Compressão dinâmica de altas luzes", "Início da compressão", "Adaptação à cena",
+    "Análise de cena indisponível. Compressão fixa ativa."]]
+]) {
+  const values = Object.fromEntries(studioDynamicLabels.map((key, index) => [key, labels[index]]));
+  for (const locale of locales) Object.assign(studioTranslations[locale] ??= {}, values);
+}
+
+for (const [locale, labels] of Object.entries({
+  fr_fr:['Dynamique','Pic de scène','Moyenne de scène'],
+  fr_ca:['Dynamique','Pic de scène','Moyenne de scène'],
+  de_de:['Dynamisch','Szenenspitze','Szenenmittel'],
+  es_es:['Dinámica','Pico de escena','Media de escena'],
+  it_it:['Dinamica','Picco scena','Media scena'],
+  pt_br:['Dinâmica','Pico da cena','Média da cena'],
+  zh_cn:['动态','场景峰值','场景平均值'],
+  ru_ru:['Динамическое','Пик сцены','Среднее по сцене'],
+})) {
+  const keys=['Dynamic','Scene peak','Scene average','CB1 Fixed Compression'];
+  keys.forEach((key,i)=>{ (studioTranslations[locale]??={})[key]=labels[i]; });
+}
+
+for (const [locales, labels] of [
+  [['fr_fr','fr_ca'], ['Pic / Moy. (nits)','Direct','Sombre','Claire']],
+  [['de_de'], ['Spitze / Ø (nits)','Live','Dunkel','Hell']],
+  [['es_es','es_ar','es_mx'], ['Pico / Media (nits)','En vivo','Oscura','Clara']],
+  [['it_it'], ['Picco / Media (nits)','Live','Scura','Chiara']],
+  [['pt_br','pt_pt'], ['Pico / Média (nits)','Ao vivo','Escura','Clara']],
+  [['ru_ru'], ['Пик / Среднее (нит)','Текущая','Тёмная','Яркая']],
+  [['zh_cn'], ['峰值 / 平均（尼特）','实时','暗场','亮场']],
+  [['zh_tw'], ['峰值 / 平均（尼特）','即時','暗場','亮場']],
+  [['ja_jp'], ['ピーク / 平均 (nits)','ライブ','暗部','明部']],
+  [['ko_kr'], ['최고 / 평균 (nits)','실시간','어두움','밝음']],
+]) {
+  const keys=['Peak / Avg (nits)','Live','Dark','Bright'];
+  for(const locale of locales)keys.forEach((key,i)=>{(studioTranslations[locale]??={})[key]=labels[i];});
+}
+
+for (const [locale, labels] of Object.entries({
+  fr_fr:['Centre','Seuil','Ombres jusqu’à','Intensité','Relèvement du noir','Gain','Largeur','Ratio','Courbure','Début','Amplitude','Coude','Douceur','Décalage'],
+  de_de:['Mittelpunkt','Schwellenwert','Schatten bis','Stärke','Schwarzwertanhebung','Verstärkung','Breite','Verhältnis','Kurvenform','Beginn','Ausmaß','Knick','Weichheit','Versatz'],
+})) {
+  const keys=['Center','Threshold','Shadows up to','Strength','Black Lift','Gain','Width','Ratio',
+    'Curvature','Start at','Amount','Knee','Softness','Offset'];
+  keys.forEach((key,i)=>{ (studioTranslations[locale]??={})[key]=labels[i]; });
+}
+
+for (const [locale, label] of Object.entries({
+  fr_fr:'Pic de luminosité', fr_ca:'Pic de luminosité', de_de:'Spitzenhelligkeit', nl_nl:'Piekhelderheid',
+  es_es:'Brillo máximo', es_mx:'Brillo máximo', es_ar:'Brillo máximo', it_it:'Luminosità di picco',
+  pt_pt:'Pico de brilho', pt_br:'Pico de brilho', ru_ru:'Пиковая яркость', uk_ua:'Пікова яскравість',
+  pl_pl:'Jasność szczytowa', hu_hu:'Csúcsfényerő', tr_tr:'Tepe parlaklığı',
+  zh_cn:'峰值亮度', zh_tw:'峰值亮度', ja_jp:'ピーク輝度', ko_kr:'최대 밝기',
+})) {
+  (studioTranslations[locale]??={})['Peak brightness']=label;
+}
+
+for (const [locales, labels] of [
+  [['fr_fr','fr_ca'], ['Expansion CB1 ajustable','Compression CB1 ajustable','Expansion tons clairs']],
+  [['de_de'], ['Eigene CB1-Expansion','Eigene CB1-Kompression','Spitzlichterweiterung']],
+  [['es_es','es_ar','es_mx'], ['Expansión CB1 a medida','Compresión CB1 a medida','Expandir altas luces']],
+  [['it_it'], ['Espansione CB1 libera','Compressione CB1 libera','Espandi alte luci']],
+  [['pt_pt','pt_br'], ['Expansão CB1 ajustável','Compressão CB1 ajustável','Expandir altas luzes']],
+  [['nl_nl'], ['Eigen CB1-expansie','Eigen CB1-compressie','Hooglichten rekken']],
+  [['pl_pl'], ['Własna ekspansja CB1','Własna kompresja CB1','Ekspansja świateł']],
+  [['ru_ru'], ['Своя экспансия CB1','Своё сжатие CB1','Расширение светов']],
+  [['uk_ua'], ['Власне розширення CB1','Власне стиснення CB1','Розтягнути світла']],
+  [['hu_hu'], ['Egyéni CB1-bővítés','Egyéni CB1-tömörítés','Csúcsfények bővítése']],
+  [['tr_tr'], ['Özel CB1 genişletme','Özel CB1 sıkıştırma','Parlakları genişlet']],
+  [['zh_cn'], ['CB1 自定义扩展','CB1 自定义压缩','高光扩展']],
+  [['zh_tw'], ['CB1 自訂擴展','CB1 自訂壓縮','亮部擴展']],
+  [['ja_jp'], ['CB1 カスタム拡張','CB1 カスタム圧縮','ハイライト拡張']],
+  [['ko_kr'], ['CB1 사용자 지정 확장','CB1 사용자 지정 압축','하이라이트 확장']],
+]) {
+  const keys=['CB1 Custom Expansion','CB1 Custom Compression','Highlight Expansion'];
+  for(const locale of locales)keys.forEach((key,i)=>{(studioTranslations[locale]??={})[key]=labels[i];});
 }

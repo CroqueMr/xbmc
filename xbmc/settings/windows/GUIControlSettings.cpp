@@ -45,6 +45,7 @@
 #include "settings/SettingsComponent.h"
 #include "settings/SettingConditions.h"
 #include "dialogs/DVPlaybackModes.h"
+#include "cores/VideoPlayer/CB1ToneCurveChoices.h"
 #ifdef HAS_WEB_SERVER
 #include "network/Network.h"
 #include "network/NetworkServices.h"
@@ -195,6 +196,19 @@ bool GetIntegerOptions(const SettingConstPtr& setting,
       setting->GetId()=="dvbridge.hdr10source" || setting->GetId()=="dvbridge.hdr10plussource" ||
       setting->GetId()=="dvbridge.hlgsource" || setting->GetId()=="dvbridge.sdrsource")
     CSettingConditions::DVOutputOptions(setting,options);
+  using namespace CB1::ToneCurves;
+  const auto& id=setting->GetId();
+  const auto source=id=="dvbridge.hdr10source" ? CurveSource::Hdr10 :
+      id=="dvbridge.hdr10plussource" ? CurveSource::Hdr10Plus :
+      id=="dvbridge.hlgsource" ? CurveSource::Hlg : id=="dvbridge.sdrsource" ? CurveSource::Sdr : CurveSource::Dv;
+  if (source != CurveSource::Dv)
+  {
+    const auto transport=CDVPlaybackModes::DefaultDolbyVisionTransport();
+    std::erase_if(options,[&](const auto& option) {
+      const auto* choice=FindPlaybackChoice(source, option.value);
+      return choice && !DVBRIDGE::AllowsTransport(transport, ChoiceTransport(*choice));
+    });
+  }
   if ((setting->GetId()=="dvbridge.outputmode" || setting->GetId()=="dvbridge.hdr10source") &&
       !CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool("dvbridge.legacycircuits"))
     std::erase_if(options,[&](const auto& option) {
@@ -219,7 +233,15 @@ bool GetIntegerOptions(const SettingConstPtr& setting,
   // this must be done after potentially calling CSettingInt::UpdateDynamicOptions() because it can
   // change the value of the setting
   if (setting->GetType() == SettingType::Integer)
-    selectedOptions.insert(pSettingInt->GetValue());
+  {
+    int selected = pSettingInt->GetValue();
+#ifdef HAVE_DVBRIDGE
+    if (source != CurveSource::Dv && FindPlaybackChoice(source, selected) &&
+        std::ranges::none_of(options,[&](const auto& option){return option.value==selected;}))
+      selected = 0;
+#endif
+    selectedOptions.insert(selected);
+  }
   else if (setting->GetType() == SettingType::List)
   {
     std::vector<CVariant> list =

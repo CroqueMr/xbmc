@@ -265,20 +265,29 @@ std::pair<ESCALINGMETHOD, ESCALINGMETHOD> OutputScalingMethod(
     const CDVBridgeGLES::Layer& layer, const dvbridge_geometry& geometry)
 {
   using namespace KODI::VIDEO::UPSCALER;
-  if (!Enlarges(geometry.crop[2] - geometry.crop[0], geometry.crop[3] - geometry.crop[1],
-                geometry.placement[2] - geometry.placement[0],
-                geometry.placement[3] - geometry.placement[1]))
-    return {layer.scalingMethod, VS_SCALINGMETHOD_MAX};
-  const auto resolve = [&](int method) {
-    return method == VS_SCALINGMETHOD_AUTO ? layer.autoScalingMethod :
-                                            static_cast<ESCALINGMETHOD>(method);
+  const float width = geometry.crop[2] - geometry.crop[0];
+  const float height = geometry.crop[3] - geometry.crop[1];
+  const float targetWidth = geometry.placement[2] - geometry.placement[0];
+  const float targetHeight = geometry.placement[3] - geometry.placement[1];
+  if (!Enlarges(width, height, targetWidth, targetHeight))
+    return {UsesShaderHooks(layer.scalingMethod) ? layer.autoScalingMethod : layer.scalingMethod,
+            VS_SCALINGMETHOD_MAX};
+
+  const bool minor = IsMinorExternalEnlargement(width, height, targetWidth, targetHeight);
+  const auto resolve = [&](int method, ESCALINGMETHOD fallback) {
+    if (method == VS_SCALINGMETHOD_AUTO)
+      return layer.autoScalingMethod;
+    if (minor && ExternalSkipsMinorUpscaling(method))
+      return fallback;
+    return static_cast<ESCALINGMETHOD>(method);
   };
-  const auto fallback = resolve(Get(layer.scalingMethod));
+  const auto fallback = resolve(Get(layer.scalingMethod), layer.autoScalingMethod);
   const auto rule = RuleMethod(geometry.source_width, geometry.source_height);
-  if (!rule)
-    return {fallback, VS_SCALINGMETHOD_MAX};
-  const auto preferred = resolve(Select(*rule, layer.scalingMethod));
-  return {preferred, preferred == fallback ? VS_SCALINGMETHOD_MAX : fallback};
+  const auto preferred = rule ? resolve(Select(*rule, layer.scalingMethod), fallback) : fallback;
+  if (preferred != fallback)
+    return {preferred, fallback};
+  // Keep the native scaler available when the configured shader cannot run.
+  return {preferred, UsesShaderHooks(preferred) ? layer.autoScalingMethod : VS_SCALINGMETHOD_MAX};
 }
 } // namespace
 
@@ -3809,6 +3818,14 @@ float CDVBridgeGLES::StudioSourcePeak() const
 {
   float peak = -1.0f;
   return dvbridge_renderer_read_studio_source_peak(m_renderer, &m_pendingIdentity, &peak) ? peak : -1.0f;
+}
+
+std::array<float, 3> CDVBridgeGLES::StudioDynamicPeak() const
+{
+  std::array<float, 3> result{};
+  if (m_pendingCurveRevision)
+    dvbridge_renderer_studio_dynamic_peak(m_renderer,&result[0],&result[1],&result[2]);
+  return result;
 }
 
 float CDVBridgeGLES::StudioOutputPeak() const

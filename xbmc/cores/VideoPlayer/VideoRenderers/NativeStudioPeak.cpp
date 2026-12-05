@@ -8,7 +8,8 @@
 namespace CB1::ToneCurves
 {
 float ReadNativeStudioPeak(const int (&region)[4], const NativePeakSignal& signal,
-                           const std::function<bool(const float*)>& replay)
+                           const std::function<bool(const float*)>& replay,
+                           NativeDynamicPeak* dynamic, bool studio)
 {
   using namespace KODI::RENDERING::CAPTURE;
   if (region[2] <= 0 || region[3] <= 0)
@@ -57,7 +58,8 @@ float ReadNativeStudioPeak(const int (&region)[4], const NativePeakSignal& signa
     glActiveTexture(GL_TEXTURE0);
     glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture);
 
-    const double scale = std::min({1.0, 640.0 / region[2], 360.0 / region[3]});
+    const double scale = !dynamic ? std::min({1.0, 640.0 / region[2], 360.0 / region[3]}) :
+        std::min({1.0, 128.0 / region[2], 72.0 / region[3]});
     const int width = std::max(1, static_cast<int>(region[2] * scale));
     const int height = std::max(1, static_cast<int>(region[3] * scale));
     GLuint framebuffer{}, target{};
@@ -90,8 +92,13 @@ float ReadNativeStudioPeak(const int (&region)[4], const NativePeakSignal& signa
       glViewport(0, 0, width, height);
       const GLfloat clear[4]{};
       glClearBufferfv(GL_COLOR, 0, clear);
-      ok = replay(projection) && glGetError() == GL_NO_ERROR &&
-           ReadFramebufferRegion(0, 0, width, height, std::min(bits, 10), false, pixels);
+      if (replay(projection) && glGetError() == GL_NO_ERROR)
+      {
+        if (studio)
+          ok = ReadFramebufferRegion(0, 0, width, height, std::min(bits, 10), false, pixels);
+        if (dynamic)
+          dynamic->Queue(width, height, bits, signal);
+      }
     }
     glBindFramebuffer(GL_READ_FRAMEBUFFER, read);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, draw);
@@ -116,5 +123,109 @@ float ReadNativeStudioPeak(const int (&region)[4], const NativePeakSignal& signa
   glBindBuffer(GL_PIXEL_UNPACK_BUFFER, unpackBuffer);
   const bool clean = glGetError() == GL_NO_ERROR;
   return ok && clean ? DecodeNativeStudioPeak(pixels, signal) : -1.0f;
+}
+NativeDynamicPeak::~NativeDynamicPeak()
+{
+  Reset();
+}
+
+void NativeDynamicPeak::Reset()
+{
+  if (m_fence)
+    glDeleteSync(m_fence);
+  if (m_buffer)
+    glDeleteBuffers(1, &m_buffer);
+  m_fence = nullptr;
+  m_buffer = 0;
+  m_scene = {};
+  m_generation = m_revision = m_serial = 0;
+  m_cadence = m_width = m_height = 0;
+  m_sample = m_unavailable = false;
+}
+
+float NativeDynamicPeak::Begin(uint64_t generation, uint64_t revision, uint64_t serial, double pts)
+{
+  if (generation != m_generation || revision != m_revision || pts < m_pts)
+    Reset();
+  m_generation = generation;
+  m_revision = revision;
+  m_pts = pts;
+  m_sample = m_serial != serial && m_cadence++ % 3 == 0;
+  m_serial = serial;
+  if (!m_fence || m_unavailable)
+    return m_unavailable ? 0 : m_scene.mapped_nits;
+  const auto status = glClientWaitSync(m_fence, 0, 0);
+  if (status == GL_TIMEOUT_EXPIRED)
+    return m_scene.mapped_nits;
+  glDeleteSync(m_fence);
+  m_fence = nullptr;
+  if (status == GL_WAIT_FAILED)
+  {
+    m_unavailable = true;
+    glGetError();
+    return 0;
+  }
+  GLint previous{};
+  glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &previous);
+  glBindBuffer(GL_PIXEL_PACK_BUFFER, m_buffer);
+  const size_t size = m_width * m_height * 4;
+  if (const auto* data = glMapBufferRange(GL_PIXEL_PACK_BUFFER, 0, size, GL_MAP_READ_BIT))
+  {
+    KODI::RENDERING::CAPTURE::ReadbackBuffer pixels;
+    pixels.pixels = std::make_unique<uint8_t[]>(size);
+    std::memcpy(pixels.pixels.get(), data, size);
+    pixels.width = m_width;
+    pixels.height = m_height;
+    pixels.stride = m_width * 4;
+    pixels.format = m_format;
+    if (glUnmapBuffer(GL_PIXEL_PACK_BUFFER))
+      DecodeNativeStudioPeak(pixels, m_signal, &m_scene);
+    else
+      m_unavailable = true;
+  }
+  else
+    m_unavailable = true;
+  glBindBuffer(GL_PIXEL_PACK_BUFFER, previous);
+  if (glGetError() != GL_NO_ERROR)
+    m_unavailable = true;
+  return m_unavailable ? 0 : m_scene.mapped_nits;
+}
+
+void NativeDynamicPeak::Queue(unsigned width, unsigned height, int bits, const NativePeakSignal& signal)
+{
+  if (!WantsSample())
+    return;
+  GLint type = GL_UNSIGNED_BYTE;
+  if (bits > 8)
+  {
+    GLint format{};
+    glGetIntegerv(GL_IMPLEMENTATION_COLOR_READ_FORMAT, &format);
+    glGetIntegerv(GL_IMPLEMENTATION_COLOR_READ_TYPE, &type);
+    if (format != GL_RGBA || type != GL_UNSIGNED_INT_2_10_10_10_REV)
+    {
+      m_unavailable = true;
+      return;
+    }
+  }
+  if (!m_buffer)
+    glGenBuffers(1, &m_buffer);
+  if (!m_buffer)
+  {
+    m_unavailable = true;
+    return;
+  }
+  glBindBuffer(GL_PIXEL_PACK_BUFFER, m_buffer);
+  if (m_width != width || m_height != height)
+    glBufferData(GL_PIXEL_PACK_BUFFER, width * height * 4, nullptr, GL_STREAM_READ);
+  m_width = width;
+  m_height = height;
+  m_signal = signal;
+  m_format = bits > 8 ? AV_PIX_FMT_X2BGR10LE : AV_PIX_FMT_RGBA;
+  glReadPixels(0, 0, width, height, GL_RGBA, type, nullptr);
+  glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+  if (glGetError() == GL_NO_ERROR)
+    m_fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+  if (!m_fence)
+    m_unavailable = true;
 }
 } // namespace CB1::ToneCurves

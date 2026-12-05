@@ -147,6 +147,7 @@ bool NativeToneCurve::Prepare(Shaders::GLES::NativeCurveDomain domain,
     std::copy_n(next.m_importedMin,3,m_importedMin);
     std::copy_n(next.m_importedMax,3,m_importedMax);
     m_importedSize=next.m_importedSize;
+    m_dynamicCap=pl_cb1_dynamic_mapping(base.mode) ? base.target_peak / PL_COLOR_SDR_WHITE : 0;
     m_peakNorm=next.m_peakNorm;
     m_inversePeakPQ=next.m_inversePeakPQ;
     std::copy_n(next.m_luma,3,m_luma);
@@ -179,6 +180,7 @@ bool NativeToneCurve::Link(unsigned program, bool limited) const
     const GLint minimum=glGetUniformLocation(program,"cb1ImportedMin");
     const GLint maximum=glGetUniformLocation(program,"cb1ImportedMax");
     const GLint size=glGetUniformLocation(program,"cb1ImportedSize");
+    const GLint cap=glGetUniformLocation(program,"cb1DynamicCap");
     if (lut < 0 || luma < 0 || peaks < 0 || range < 0 || hasCurve < 0 ||
         stages < 0 || scalar < 0 || colors < 0 || gain < 0 || offset < 0 || levels < 0 || imported < 0 ||
         minimum < 0 || maximum < 0 || size < 0)
@@ -201,6 +203,8 @@ bool NativeToneCurve::Link(unsigned program, bool limited) const
     glUniform3fv(minimum,1,m_importedMin);
     glUniform3fv(maximum,1,m_importedMax);
     glUniform1f(size,m_importedSize);
+    if (cap >= 0)
+        glUniform1f(cap,m_dynamicCap);
     // A previous program can have been deleted while still current during a
     // domain change; its name ceases to exist as soon as we bind this one.
     glUseProgram(prior && glIsProgram(prior) ? prior : 0);

@@ -83,42 +83,55 @@
         <div class="editor-work">
         <section class="panel graph" id="graph-panel">
           <div class="panel-heading"><h2>Tone curve</h2><div class="segmented graph-views" role="group" aria-label="Tone curve view"><button id="graph-source" aria-pressed="false">Source to display</button><button id="graph-output" aria-pressed="true">Adjustments only</button></div></div>
-          <div class="graph-readout">
-            <div class="legend" aria-label="Curve legend"><span class="legend-editable">Editable</span><span id="legend-base" class="legend-base" hidden>Base mapping</span><button id="graph-neutral" aria-pressed="true" class="legend-original">Neutral</button><button id="legend-ref-1" aria-pressed="true" class="legend-ref-1" hidden disabled>Ref 1</button><button id="legend-ref-2" aria-pressed="true" class="legend-ref-2" hidden disabled>Ref 2</button></div>
+          <div class="graph-readout" aria-label="Curve legend">
+            <span class="graph-key legend-editable" id="legend-editable">Editable</span>
+            <div class="scene-stats" id="scene-stats" hidden>
+              <span class="scene-units">Peak / Avg (nits)</span>
+              <span class="graph-key scene-live"><span>Live</span> <strong id="scene-live-values">—</strong></span>
+              <span class="graph-key scene-range-0"><span>Dark</span> <strong id="scene-dark-values"></strong></span>
+              <span class="graph-key scene-range-1"><span>Bright</span> <strong id="scene-bright-values"></strong></span>
+            </div>
+            <button id="graph-neutral" aria-pressed="true" class="graph-key legend-original">Neutral</button>
+            <button id="legend-ref-1" aria-pressed="true" class="graph-key legend-ref-1" hidden disabled>Ref 1</button>
+            <button id="legend-ref-2" aria-pressed="true" class="graph-key legend-ref-2" hidden disabled>Ref 2</button>
           </div>
           <svg id="curve-graph" viewBox="0 0 620 360" role="img" aria-label="Input and output luminance in nits"></svg>
           <div class="graph-controls graph-zoom">
             <label class="compact">Input zoom <select id="graph-input-zoom" aria-label="Input zoom"></select></label>
             <label class="compact">Output zoom <select id="graph-output-zoom" aria-label="Output zoom"></select></label>
             <button id="graph-near-black" aria-pressed="false" title="Set both axes to 10 nits">Near black</button>
-            <div class="frame-peak-readout" id="frame-peak-readout" aria-hidden="true"><span>Peak brightness</span><span><span id="frame-peak-in-label">Nits in</span> <strong id="frame-peak-in"></strong></span><span><span id="frame-peak-out-label">Nits out</span> <strong id="frame-peak-out"></strong></span></div>
           </div>
         </section>
           <div id="tone-controls" class="tone-controls">
         <div class="tone-editors">
           <div id="quick-output-slot">
             <div class="recipe-row" id="output-controls">
-              <div class="recipe-toolbar">
-                <div class="base-mapping-group">
-                  <h2 id="base-mapping-heading" hidden>Base mapping</h2>
-                  <label class="compact" id="base-curve-control" hidden><span id="base-compressor-icon" aria-hidden="true" hidden></span><select id="base-curve" aria-label="Base mapping" aria-describedby="base-curve-status"></select></label>
+              <div class="recipe-line">
+                <div class="base-mapping-group" id="base-curve-control" hidden>
+                  <span id="base-compressor-icon" aria-hidden="true"></span>
+                  <h2 id="base-mapping-heading"><span>Base mapping</span><span id="dynamic-base-label" hidden>Dynamic</span></h2>
+                  <div class="base-picker">
+                    <button id="base-curve" type="button" class="filter-toggle" data-filter-toggle aria-haspopup="listbox" aria-expanded="false" aria-controls="base-curve-options" aria-describedby="base-curve-status"><span></span></button>
+                    <div id="base-curve-options" popover="auto" class="filter-options" role="listbox" aria-label="Base mapping"></div>
+                  </div>
                 </div>
-              </div>
-              <div class="recipe-fields">
-                <div id="compressor-controls" class="compressor-fields" hidden></div>
-                <div class="output-peak-fields">
-                  <label class="compact" for="output-peak-nits">Target peak</label>
-                  <div class="recipe-adjust"><span class="recipe-value"><input type="number" id="output-peak-nits" min="20" max="10000" step="any" aria-label="Target peak in nits" aria-describedby="output-peak-source output-peak-status"><span>nits</span></span></div>
-                  <span id="output-peak-source" class="muted"></span>
-                </div>
-                <div class="expansion-start-fields" id="sdr-output-gamma-control" hidden>
-                  <label class="compact" for="sdr-output-gamma">SDR Output Gamma</label>
-                  <div class="recipe-adjust"><span class="recipe-value"><input type="number" id="sdr-output-gamma" min="1.8" max="2.8" step="any" placeholder="Circuit" aria-describedby="sdr-output-gamma-help"></span></div>
-                  <span id="sdr-output-gamma-help" class="muted" hidden>Blank follows the circuit.</span>
-                </div>
-                <div class="expansion-start-fields" id="expansion-start-control" hidden>
-                  <label class="compact" for="expansion-start-nits">Expansion starts at</label>
-                  <div class="recipe-adjust"><span class="recipe-value"><input type="number" id="expansion-start-nits" min="0" max="10000" step="any" aria-label="Expansion start in nits" aria-describedby="expansion-status"><span>nits</span></span></div>
+                <button id="base-fields-toggle" type="button" aria-controls="base-fields" aria-expanded="false" aria-label="Adjust base mapping" hidden>Adjust</button>
+                <div class="recipe-fields" id="base-fields">
+                  <div class="output-peak-fields">
+                    <label class="compact" for="output-peak-nits">Target peak</label>
+                    <div class="recipe-adjust"><span class="recipe-value"><input type="number" id="output-peak-nits" min="20" max="10000" step="any" aria-label="Target peak in nits" aria-describedby="output-peak-source output-peak-status"><span>nits</span></span></div>
+                    <span id="output-peak-source" class="muted"></span>
+                  </div>
+                  <div id="compressor-controls" class="compressor-fields" hidden></div>
+                  <div id="dynamic-compression-controls" class="compressor-fields" hidden></div>
+                  <div class="expansion-start-fields" id="sdr-output-gamma-control" hidden>
+                    <label class="compact" for="sdr-output-gamma">SDR Output Gamma</label>
+                    <div class="recipe-adjust"><span class="recipe-value"><select id="sdr-output-gamma"></select></span></div>
+                  </div>
+                  <div class="expansion-start-fields" id="expansion-start-control" hidden>
+                    <label class="compact" for="expansion-start-nits">Expansion start</label>
+                    <div class="recipe-adjust"><span class="recipe-value"><input type="number" id="expansion-start-nits" min="0" max="10000" step="any" aria-label="Expansion start in nits" aria-describedby="expansion-status"><span>nits</span></span></div>
+                  </div>
                 </div>
               </div>
               <p id="output-peak-status" class="muted" role="status"></p><p id="base-curve-status" class="muted" role="status"></p>

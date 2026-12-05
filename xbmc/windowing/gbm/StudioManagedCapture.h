@@ -63,6 +63,7 @@ public:
       m_result.frameInputPeakNits = bridge.StudioInputPeak();
       m_result.frameSourcePeakNits = bridge.StudioSourcePeak();
       m_result.frameOutputPeakNits = bridge.StudioOutputPeak();
+      m_result.dynamicPeak = bridge.StudioDynamicPeak();
     }
     m_sequence = sequence;
   }

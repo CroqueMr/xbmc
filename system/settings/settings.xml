@@ -415,6 +415,13 @@
     <category id="cb1playback" label="43800" help="0">
       <group id="1">
         <requirement>HAVE_DVBRIDGE</requirement>
+        <setting id="dvbridge.outputtransport" type="integer" label="43840" help="43841">
+          <requirement>HAVE_DVBRIDGE</requirement><level>0</level><default>0</default>
+          <constraints><options>
+            <option label="40984">0</option><option label="43842">1</option><option label="43843">2</option>
+          </options></constraints>
+          <control type="list" format="string" />
+        </setting>
         <setting id="dvbridge.playback" type="action" label="40811" help="42815">
           <requirement>HAVE_DVBRIDGE</requirement><level>0</level>
           <control type="button" format="action" />
@@ -427,7 +434,10 @@
         </setting>
         <setting id="dvbridge.lldvformat" parent="dvbridge.playback" type="action" label="41200" help="41201">
           <requirement>HAVE_DVBRIDGE</requirement><level>0</level>
-          <dependencies><dependency type="visible" setting="dvbridge.outputmode" operator="is">7</dependency></dependencies>
+          <dependencies><dependency type="visible"><or>
+            <condition on="property" name="cb1useslldvoutput" setting="dvbridge.outputtransport" />
+            <condition on="property" name="cb1useslldvoutput" setting="dvbridge.outputmode" />
+          </or></dependency></dependencies>
           <control type="button" format="action" />
         </setting>
         <setting id="dvbridge.hdr10source" type="integer" label="40865" help="40870">

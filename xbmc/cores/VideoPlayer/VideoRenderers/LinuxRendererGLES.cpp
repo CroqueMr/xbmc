@@ -1553,6 +1553,7 @@ void CLinuxRendererGLES::UnInit()
     outputStopped = window->CancelDeferredOrdinaryVideo();
   m_nativeCurveDomain = 0;
   m_nativeToneCurve.reset();
+  m_nativeDynamicPeak.reset();
   m_acceptedNativeToneCurve.reset();
   m_nativeCurveKey = m_acceptedNativeCurveKey = m_linkedNativeCurveKey = {};
   m_shaderUpscaler.reset();
@@ -2451,7 +2452,8 @@ bool CLinuxRendererGLES::NativeStudioPeakRequested() const
 
 void CLinuxRendererGLES::SampleNativeStudioPeak(const NativeCurveDraw& draw,
                                                const CPictureBuffer& buffer,
-                                               const std::function<bool(const float*)>& replay)
+                                               const std::function<bool(const float*)>& replay,
+                                               bool studio)
 {
   using namespace CB1::ToneCurves;
   using KODI::UTILS::Eotf;
@@ -2509,14 +2511,18 @@ void CLinuxRendererGLES::SampleNativeStudioPeak(const NativeCurveDraw& draw,
   const auto [span, black] = KODI::WINDOWING::GBM::SDROutputRange(
       !m_fullRange, sdrGamutConversion ? window->GetOutputBitDepth() : 10);
   const NativePeakSignal signal{domain, wide, black, span};
-  const float input = ReadNativeStudioPeak(region, signal, replay);
+  const float input = ReadNativeStudioPeak(region, signal, replay,
+      m_nativeDynamicPeak.get(), studio);
+  if (!studio)
+    return;
   // A corrected draw is already in the film framebuffer. Its input replay
   // excludes the profile, while this bounded read measures its actual output.
   const bool isolated = !glIsEnabled(GL_BLEND) && !glIsEnabled(GL_DEPTH_TEST) &&
                         !glIsEnabled(GL_STENCIL_TEST);
   const float output = !replay ? input : isolated ? ReadNativeStudioPeak(region, signal) : -1.0f;
   window->StageNativeStudioPeak({buffer.informationGeneration, buffer.informationGeneration,
-      buffer.sourceSerial, draw.selectionRevision, draw.curveId, draw.profileRevision}, input, output);
+      buffer.sourceSerial, draw.selectionRevision, draw.curveId, draw.profileRevision}, input, output,
+      draw.dynamicPeak);
 }
 
 void CLinuxRendererGLES::StageNativeCurve(const NativeCurveDraw& draw, const CPictureBuffer& buffer,
@@ -2623,7 +2629,10 @@ std::optional<CLinuxRendererGLES::NativeCurveDraw> CLinuxRendererGLES::PrepareNa
     }
   }
   if (!HasCurveChoice(circuit, preferences))
+  {
+    m_nativeDynamicPeak.reset();
     return draw;
+  }
   if (!draw.available)
   {
     RefuseNativeCurve(draw, buffer, requested);
@@ -2652,8 +2661,33 @@ std::optional<CLinuxRendererGLES::NativeCurveDraw> CLinuxRendererGLES::PrepareNa
     base.source_peak = ResolveExpansionSource(sourcePeak > 0 && sourcePeak <= 10000 ?
         sourcePeak : base.source_peak);
   }
+  if (pl_cb1_dynamic_mapping(base.mode) && hdr && buffer.hasDisplayMetadata &&
+      buffer.displayMetadata.has_luminance)
+  {
+    const auto peak = av_q2d(buffer.displayMetadata.max_luminance);
+    if (peak > 0 && peak <= 10000)
+      base.dynamic.fallback_peak = peak;
+  }
+  if (pl_cb1_dynamic_mapping(base.mode) && base.dynamic.strength)
+  {
+    if (!m_nativeDynamicPeak)
+      m_nativeDynamicPeak = std::make_unique<NativeDynamicPeak>();
+    base.source_peak = m_nativeDynamicPeak->Begin(buffer.informationGeneration,
+        resolved->revision,buffer.sourceSerial,buffer.hdr10PlusCurvePts);
+    draw.dynamicSample = m_nativeDynamicPeak->WantsSample();
+    if (base.mode == PL_CB1_BASE_DYNAMIC_LIBPLACEBO)
+      base.dynamic.scene_average = m_nativeDynamicPeak->AverageNits();
+  }
+  else
+    m_nativeDynamicPeak.reset();
+  if (pl_cb1_dynamic_mapping(base.mode))
+    draw.dynamicPeak = {m_nativeDynamicPeak && m_nativeDynamicPeak->Unavailable() ? -1 : base.source_peak,
+        base.dynamic.fallback_peak, m_nativeDynamicPeak ? m_nativeDynamicPeak->AverageNits() : 0};
+  const auto peakKey = std::hash<float>{}(base.source_peak) ^
+      (std::hash<float>{}(base.dynamic.fallback_peak) << 1) ^
+      (std::hash<float>{}(base.dynamic.scene_average) << 2);
   const NativeCurveKey key{circuit, resolved->profile_id, resolved->profile_revision,
-                           resolved->revision, std::hash<float>{}(base.source_peak)};
+                           resolved->revision, peakKey};
   if (m_nativeToneCurve)
   {
     if (window->NativeToneCurveWasAccepted(buffer.informationGeneration, std::get<0>(m_nativeCurveKey),
@@ -2681,7 +2715,16 @@ std::optional<CLinuxRendererGLES::NativeCurveDraw> CLinuxRendererGLES::PrepareNa
         profile.source[i] = resolved->points[i].source_nits;
         profile.output[i] = resolved->points[i].output_nits;
       }
-      auto candidate = std::make_unique<NativeToneCurve>(DVBRIDGE::NextRevision());
+      // Scene updates only replace the video LUT contents. Keep the accepted
+      // profile transaction and normal async presentation for the same profile.
+      const auto* accepted = m_acceptedNativeToneCurve.get();
+      const uint64_t revision = pl_cb1_dynamic_mapping(base.mode) && accepted &&
+          std::get<0>(m_acceptedNativeCurveKey) == circuit &&
+          std::get<1>(m_acceptedNativeCurveKey) == resolved->profile_id &&
+          std::get<2>(m_acceptedNativeCurveKey) == resolved->profile_revision &&
+          std::get<3>(m_acceptedNativeCurveKey) == resolved->revision
+          ? accepted->ResourceRevision() : DVBRIDGE::NextRevision();
+      auto candidate = std::make_unique<NativeToneCurve>(revision);
       if (!candidate->Prepare(format, profile, base))
       {
         draw.available = false;
@@ -2899,7 +2942,8 @@ bool CLinuxRendererGLES::RenderSinglePass(int index, int field)
       }
     }
     StageNativeCurve(*curveDraw, buf);
-    if (curveDraw->pixelsChanged && NativeStudioPeakRequested())
+    const bool studio = curveDraw->pixelsChanged && NativeStudioPeakRequested();
+    if (curveDraw->dynamicSample || studio)
     {
       // The admitted profile path has no tone mapping, crop mismatch or
       // shader scaler. Replay its ordinary YUV pass, not the applied curve,
@@ -2973,7 +3017,7 @@ bool CLinuxRendererGLES::RenderSinglePass(int index, int field)
         glBindTexture(GL_TEXTURE_2D, oldDither);
         glActiveTexture(GL_TEXTURE0);
         return ok;
-      });
+      }, studio);
     }
   }
 #endif
