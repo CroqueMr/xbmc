@@ -1710,7 +1710,7 @@ function startStudio() {
     const output=mode==='post'&&sourceFilters?sourceFilterDomain(draft.route,peak):peak;
     let input=output;
     if(mode==='source'){
-      if(draft.route===0)input=100;
+      if(draft.route===0)input=isDynamicBase(draft.advanced?.baseCurve)?sdrExpansionSourcePeak:100;
       else if(draft.route===1)input=Math.max(sdrExpansionSourcePeak,ctx?.sourcePeak??0);
       else input=sourceFilters||isDynamicBase(draft.advanced?.baseCurve)?10000:ctx?.sourcePeak??1000;
     }

@@ -384,9 +384,9 @@ private:
             !std::isfinite(fallback) || fallback <= 0 || fallback > 10000 ||
             !std::isfinite(average) || average < 0 || average > 10000)
           return Error("invalid-source-peak");
-        draft.advanced->sourcePeakNits = std::clamp(scene, 0.0f, ToneCurves::SourcePeak(draft.route));
+        draft.advanced->previewDynamicSceneNits = std::max(scene, 0.0f);
         draft.advanced->previewDynamicFallbackNits = fallback;
-        draft.advanced->previewDynamicAverageNits = std::min(average, draft.advanced->sourcePeakNits);
+        draft.advanced->previewDynamicAverageNits = std::min(average, *draft.advanced->previewDynamicSceneNits);
       }
       else if (request.contains("sourcePeakNits") && !ToneCurves::HasDynamicCompression(draft) &&
           (draft.route == ToneCurves::Route::HdrToSdr || draft.route == ToneCurves::Route::HdrToHdr10))

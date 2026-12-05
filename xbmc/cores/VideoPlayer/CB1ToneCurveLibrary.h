@@ -267,7 +267,9 @@ struct AdvancedSettings
   float peakRollOffNits{}, expansionStartNits{};
   SourceCompressor compressor{};
   float dynamicThresholdNits{}, dynamicStrength{};
-  float previewDynamicFallbackNits{}, previewDynamicAverageNits{}; // Playback evidence, never serialised.
+  // Playback evidence for Studio sampling, never serialised with the profile.
+  std::optional<float> previewDynamicSceneNits{};
+  float previewDynamicFallbackNits{}, previewDynamicAverageNits{};
 
   bool Active() const
   {
