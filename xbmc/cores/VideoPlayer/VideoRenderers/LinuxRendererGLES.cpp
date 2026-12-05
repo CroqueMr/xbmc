@@ -2661,28 +2661,31 @@ std::optional<CLinuxRendererGLES::NativeCurveDraw> CLinuxRendererGLES::PrepareNa
     base.source_peak = ResolveExpansionSource(sourcePeak > 0 && sourcePeak <= 10000 ?
         sourcePeak : base.source_peak);
   }
-  if (base.mode == PL_CB1_BASE_DYNAMIC_COMPRESSION && hdr && buffer.hasDisplayMetadata &&
+  if (pl_cb1_dynamic_mapping(base.mode) && hdr && buffer.hasDisplayMetadata &&
       buffer.displayMetadata.has_luminance)
   {
     const auto peak = av_q2d(buffer.displayMetadata.max_luminance);
     if (peak > 0 && peak <= 10000)
       base.dynamic.fallback_peak = peak;
   }
-  if (base.mode == PL_CB1_BASE_DYNAMIC_COMPRESSION && base.dynamic.strength)
+  if (pl_cb1_dynamic_mapping(base.mode) && base.dynamic.strength)
   {
     if (!m_nativeDynamicPeak)
       m_nativeDynamicPeak = std::make_unique<NativeDynamicPeak>();
     base.source_peak = m_nativeDynamicPeak->Begin(buffer.informationGeneration,
         resolved->revision,buffer.sourceSerial,buffer.hdr10PlusCurvePts);
     draw.dynamicSample = m_nativeDynamicPeak->WantsSample();
+    if (base.mode == PL_CB1_BASE_DYNAMIC_LIBPLACEBO)
+      base.dynamic.scene_average = m_nativeDynamicPeak->AverageNits();
   }
   else
     m_nativeDynamicPeak.reset();
-  if (base.mode == PL_CB1_BASE_DYNAMIC_COMPRESSION)
+  if (pl_cb1_dynamic_mapping(base.mode))
     draw.dynamicPeak = {m_nativeDynamicPeak && m_nativeDynamicPeak->Unavailable() ? -1 : base.source_peak,
-        base.dynamic.fallback_peak};
+        base.dynamic.fallback_peak, m_nativeDynamicPeak ? m_nativeDynamicPeak->AverageNits() : 0};
   const auto peakKey = std::hash<float>{}(base.source_peak) ^
-      (std::hash<float>{}(base.dynamic.fallback_peak) << 1);
+      (std::hash<float>{}(base.dynamic.fallback_peak) << 1) ^
+      (std::hash<float>{}(base.dynamic.scene_average) << 2);
   const NativeCurveKey key{circuit, resolved->profile_id, resolved->profile_revision,
                            resolved->revision, peakKey};
   if (m_nativeToneCurve)
@@ -2715,7 +2718,7 @@ std::optional<CLinuxRendererGLES::NativeCurveDraw> CLinuxRendererGLES::PrepareNa
       // Scene updates only replace the video LUT contents. Keep the accepted
       // profile transaction and normal async presentation for the same profile.
       const auto* accepted = m_acceptedNativeToneCurve.get();
-      const uint64_t revision = base.mode == PL_CB1_BASE_DYNAMIC_COMPRESSION && accepted &&
+      const uint64_t revision = pl_cb1_dynamic_mapping(base.mode) && accepted &&
           std::get<0>(m_acceptedNativeCurveKey) == circuit &&
           std::get<1>(m_acceptedNativeCurveKey) == resolved->profile_id &&
           std::get<2>(m_acceptedNativeCurveKey) == resolved->profile_revision &&

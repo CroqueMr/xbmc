@@ -119,3 +119,17 @@ for (const [locales, labels] of [
   const values = Object.fromEntries(studioDynamicLabels.map((key, index) => [key, labels[index]]));
   for (const locale of locales) Object.assign(studioTranslations[locale] ??= {}, values);
 }
+
+for (const [locale, labels] of Object.entries({
+  fr_fr:['Dynamique','Pic de scène','Moyenne de scène','Compression CB1 fixe'],
+  fr_ca:['Dynamique','Pic de scène','Moyenne de scène','Compression CB1 fixe'],
+  de_de:['Dynamisch','Szenenspitze','Szenenmittel','Feste CB1-Kompression'],
+  es_es:['Dinámica','Pico de escena','Media de escena','Compresión fija CB1'],
+  it_it:['Dinamica','Picco scena','Media scena','Compressione fissa CB1'],
+  pt_br:['Dinâmica','Pico da cena','Média da cena','Compressão fixa CB1'],
+  zh_cn:['动态','场景峰值','场景平均值','CB1 固定压缩'],
+  ru_ru:['Динамическое','Пик сцены','Среднее по сцене','Фиксированное сжатие CB1'],
+})) {
+  const keys=['Dynamic','Scene peak','Scene average','CB1 Fixed Compression'];
+  keys.forEach((key,i)=>{ (studioTranslations[locale]??={})[key]=labels[i]; });
+}

@@ -3890,7 +3890,7 @@ float KODI::WINDOWING::GBM::StudioSourcePeak(CWinSystemBase& window, const KODI:
   auto* gbm = dynamic_cast<CWinSystemGbmGLContext*>(&window);
   return gbm ? gbm->StudioSourcePeak(id) : -1.0f;
 }
-std::array<float, 2> KODI::WINDOWING::GBM::StudioDynamicPeak(CWinSystemBase& window,
+std::array<float, 3> KODI::WINDOWING::GBM::StudioDynamicPeak(CWinSystemBase& window,
     const KODI::RENDERING::CAPTURE::StudioFrameIdentity& id)
 {
   auto* gbm = dynamic_cast<CWinSystemGbmGLContext*>(&window);

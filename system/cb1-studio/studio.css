@@ -519,7 +519,35 @@ dialog h2 { font-size:1.6rem; }
 #curve-graph .curve-hover rect { fill:#202824; stroke:#3e5148; }
 #curve-graph .curve-hover text { fill:#e9eeeb; font-size:11.5px; font-weight:600; font-variant-numeric:tabular-nums; }
 #curve-graph .curve-hover-value:nth-of-type(2) text { fill:#a1edb6; }
-#editor .graph-readout { min-height:27px; }
+#editor .graph-readout { min-height:27px; display:flex; align-items:center; justify-content:space-between; gap:0 12px; }
+#editor .graph-readout .legend { margin-inline-start:auto; }
+#editor { --dynamic-blue:#a9d7f3; }
+.scene-stats { display:flex; gap:4px 14px; align-items:center; flex-wrap:wrap; color:var(--muted); font-size:.78rem; }
+.scene-stats strong { color:var(--text); font-weight:600; white-space:nowrap; }
+.scene-stats > span::before { content:''; display:inline-block; width:5px; height:5px; border-radius:50%;
+  margin-inline-end:6px; vertical-align:2px; background:var(--dynamic-blue); }
+.scene-stats > span:first-child::before { background:var(--text); }
+#editor .dynamic-graph .legend-editable { color:var(--dynamic-blue); }
+#editor .dynamic-graph .legend-editable::before { background:var(--dynamic-blue); }
+#editor .dynamic-graph #curve-graph .curve-line { stroke:var(--dynamic-blue); }
+#curve-graph .outside-scene { stroke-dasharray:6 6; }
+#curve-graph .scene-peak-guide { stroke:var(--dynamic-blue); stroke-dasharray:3 5; opacity:.46; }
+#dynamic-base-label { margin-inline-start:9px; color:var(--dynamic-blue); font-size:.76rem; font-weight:600; }
+.dynamic-base #base-compressor-icon svg,
+#base-curve-options :is([data-base=libplacebo-compression],[data-base=dynamic-compression]) svg {
+  color:var(--dynamic-blue);
+}
+#base-curve-options .dynamic-base-group { margin:5px 3px 1px; padding:7px 7px 3px; border-top:1px solid var(--line);
+  color:var(--dynamic-blue); font-size:.83rem; font-weight:600; }
+#base-curve-options small { margin-inline-start:auto; color:var(--muted); font-size:.76rem; font-weight:500; }
+@media(max-width:1840px) {
+  #editor .graph-readout { display:grid; grid-template-rows:19px minmax(30px,auto); gap:3px; align-content:start; }
+  #editor .graph-readout .scene-stats { grid-row:1; }
+  #editor .graph-readout .legend { grid-row:2; }
+}
+@media(max-width:570px) {
+  #editor .graph-readout { grid-template-rows:32px minmax(68px,auto); }
+}
 #editor .graph-views {
   display:grid; grid-auto-flow:column; grid-auto-columns:1fr; flex:none; height:auto; max-width:100%;
 }
@@ -546,7 +574,7 @@ dialog h2 { font-size:1.6rem; }
 .base-picker { grid-area:2/2; min-width:0; }
 #base-curve { min-height:23px; padding-block:2px; color:var(--text); }
 #base-curve[aria-expanded=true] { color:var(--green); }
-#base-curve-options { width:min(268px,calc(100vw - 16px)); }
+#base-curve-options { width:min(288px,calc(100vw - 16px)); }
 .recipe-fields, .compressor-fields { display:flex; align-items:center; gap:9px; min-width:0; }
 .recipe-fields { flex:1; }
 .compressor-fields:has(input[type=range]) { flex:1; }

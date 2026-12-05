@@ -295,7 +295,7 @@ protected:
     std::string name;
     bool pixelsChanged{}, rejected{}, available{}, dynamicSample{};
     NativeToneCurve* lut{};
-    std::array<float, 2> dynamicPeak{};
+    std::array<float, 3> dynamicPeak{};
   };
   std::optional<NativeCurveDraw> PrepareNativeCurve(const CPictureBuffer& buffer, int field);
   void RefuseNativeCurve(NativeCurveDraw& draw, const CPictureBuffer& buffer, uint64_t requested, bool canPresentNone = true);

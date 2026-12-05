@@ -64,7 +64,7 @@ public:
   float StudioInputPeak() const;
   float StudioSourcePeak() const;
   float StudioOutputPeak() const;
-  std::array<float, 2> StudioDynamicPeak() const;
+  std::array<float, 3> StudioDynamicPeak() const;
   std::shared_ptr<KODI::RENDERING::CAPTURE::CaptureRequest> StudioPeakAttempt() const;
   bool RegradedNativeDV() const
   {

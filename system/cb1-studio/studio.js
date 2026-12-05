@@ -6,18 +6,20 @@ const nextSequence = seq => String(BigInt(seq) + 1n);
 const hdrExpansion = 'hdr-peak-expansion';
 const hdrCompressor = 'hdr-compressor';
 const dynamicCompression = 'dynamic-compression';
-const dynamicBase = [dynamicCompression,'Dynamic Compression'];
+const libplaceboCompression = 'libplacebo-compression';
+const isDynamicBase = key => key===dynamicCompression||key===libplaceboCompression;
+const dynamicBases = [[libplaceboCompression,'Libplacebo Compression'],[dynamicCompression,'CB1 Compression']];
 const conversionIdentity = 'conversion-identity';
 const none = ['','None'];
 const profileBases = [
-  [none,[hdrCompressor,'Highlight Compression'],[hdrExpansion,'Highlight Expansion'],dynamicBase],
+  [none,[hdrExpansion,'Highlight Expansion'],[hdrCompressor,'CB1 Fixed Compression'],...dynamicBases],
   [['bt2408','BT.2408 Direct Mapping',203],['sdr-soft-expansion','CB1 Soft Expansion',600],
     ['bt2446-a-inverse','BT.2446 A Inverse',1000],['sdr-extended-expansion','CB1 Extended Expansion',1000],
     ['sdr-to-hdr','CB1 Custom Expansion'],[conversionIdentity,'None']],
   [['bt2446-a','BT.2446 A',100,2.4],['sdr-reference','CB1 SDR Reference',100,2.4],
     ['sdr-bright-room','CB1 SDR Bright Room',200,2.2],['hdr-to-sdr','CB1 Custom SDR'],
-    [conversionIdentity,'None'],dynamicBase],
-  [none,[hdrExpansion,'Highlight Expansion'],[hdrCompressor,'Highlight Compression'],dynamicBase]
+    [conversionIdentity,'None'],...dynamicBases],
+  [none,[hdrExpansion,'Highlight Expansion'],[hdrCompressor,'CB1 Fixed Compression'],...dynamicBases]
 ];
 const defaultConversionBases = {1:'sdr-soft-expansion',2:'sdr-reference'};
 const dynamicFields = [
@@ -32,7 +34,7 @@ const compressorFields = [
 const sameDestination = route => route===0||route===3;
 const hasHighlightExpansion = p => sameDestination(p?.route)&&p.advanced?.baseCurve===hdrExpansion&&p.advanced.conversionPreset===true;
 const usesNativeBase = p => sameDestination(p?.route)&&p.advanced?.conversionPreset===true&&
-  [hdrExpansion,hdrCompressor,dynamicCompression].includes(p.advanced.baseCurve);
+  ([hdrExpansion,hdrCompressor].includes(p.advanced.baseCurve)||isDynamicBase(p.advanced.baseCurve));
 const filtersUseSource = p => p?.advanced?.baseCurve===conversionIdentity&&p.advanced.conversionPreset===true;
 const sdrExpansionSourcePeak = 122.976959;
 const sourceFilterDomain = (route,peak) => route===1?Math.max(sdrExpansionSourcePeak,peak):10000;
@@ -763,7 +765,7 @@ function startStudio() {
     const black=profile.blackNits>=0?profile.blackNits:native?.black??0;
     const white=profile.advanced?.referenceWhiteNits||
       Math.min(native?.white??([1,3].includes(profile.route)?203:100),peak);
-    const dynamicPeak=profile===draft&&a?.baseCurve===dynamicCompression&&native&&captureFresh&&
+    const dynamicPeak=profile===draft&&isDynamicBase(a?.baseCurve)&&native&&captureFresh&&
       captureMatches(captureFrame,expectedFrame())&&Array.isArray(captureFrame.dynamicPeakNits)?
         captureFrame.dynamicPeakNits:undefined;
     return {black,white,peak,domain,source:native?.sourcePeak,circuit:native?.circuit,native,inheritedPeak,displayTarget,dynamicPeak};
@@ -982,12 +984,15 @@ function startStudio() {
     layoutBaseFields();
     const icon=$('base-compressor-icon');
     const conversionBase=a?.conversionPreset&&key!==conversionIdentity;
-    const baseGlyph=id=>id===hdrCompressor||id===dynamicCompression||draft.route===2&&id&&id!==conversionIdentity
+    const baseGlyph=id=>isDynamicBase(id)?'M3 20 C6 16 7 11 11 8 S18 6 21 6':
+      id===hdrCompressor||draft.route===2&&id&&id!==conversionIdentity
       ?filters.compressor[1]:id===hdrExpansion||draft.route===1&&id&&id!==conversionIdentity
       ?filters.expansion[1]:'M3 19 21 5';
     const glyph=baseGlyph(conversionBase?key:'');
     if(icon.dataset.glyph!==glyph){icon.innerHTML=filterIcon(glyph);icon.dataset.glyph=glyph;}
     icon.hidden=!hasTonal();
+    $('output-controls').classList.toggle('dynamic-base',isDynamicBase(key));
+    $('dynamic-base-label').hidden=!isDynamicBase(key);
     for(const [field,,,min,limit] of compressorFields){
       const input=$('compressor-'+field),slider=$('compressor-range-'+field);
       const max=sameDestination(draft.route)&&field==='thresholdNits'?Math.floor(nextNits(peak,-1)*100)/100:limit;
@@ -1014,11 +1019,13 @@ function startStudio() {
     const selectedLabel=t(base?.[1]??'Saved curve');
     const options=choices.map(([id,label,target])=>{
       const supported=baseOptions.find(b=>b?.key===id);
-      const blocked=toneLocked()||id&&(!supported||supported.enabled===false||blockedOnLive||nativeClf||id===dynamicCompression&&clf||
+      const blocked=toneLocked()||id&&(!supported||supported.enabled===false||blockedOnLive||nativeClf||isDynamicBase(id)&&clf||
         clf&&target!==undefined&&target!==draft.targetNits);
-      return '<button type="button" role="option" tabindex="-1" data-base="'+esc(id)+'" aria-selected="'+
+      const heading=id===libplaceboCompression?'<div class="dynamic-base-group" role="presentation">'+esc(t('Dynamic'))+'</div>':'';
+      return heading+'<button type="button" role="option" tabindex="-1" data-base="'+esc(id)+'" aria-selected="'+
         (selected===id)+'"'+(blocked?' disabled title="'+esc(supported?.reason||t('Unavailable'))+'"':'')+'>'+
-        filterIcon(baseGlyph(id))+'<span>'+esc(t(label))+'</span></button>';
+        filterIcon(baseGlyph(id))+'<span>'+esc(t(label))+'</span>'+
+        (id===libplaceboCompression?'<small>'+esc(t('Default'))+'</small>':'')+'</button>';
     }).join('')+(!legacy&&base?'':'<button type="button" role="option" tabindex="-1" aria-selected="true" disabled>'+
       filterIcon(baseGlyph(key))+'<span>'+esc(selectedLabel)+'</span></button>');
     if(baseOptionsMenu.dataset.options!==options){
@@ -1027,12 +1034,12 @@ function startStudio() {
     const label=basePicker.querySelector('span');
     if(label.textContent!==selectedLabel)label.textContent=selectedLabel;
     basePicker.dataset.value=selected;
-    basePicker.title=legacy?selectedLabel+' � '+t('Preview only'):selectedLabel;
+    basePicker.title=legacy?selectedLabel+' · '+t('Preview only'):selectedLabel;
     basePicker.setAttribute('aria-label',t('Base mapping')+' � '+selectedLabel);
     basePicker.disabled=toneLocked()||!hasTonal();
     baseFieldsToggle.disabled=toneBusy||circuitSwitching;
     status('base-curve-status',hasTonal()?(nativeClf?t('Base locked by CLF.'):
-      dynamic&&ref.dynamicPeak?.[0]<0?t('Fixed compression active.'):
+      isDynamicBase(key)&&ref.dynamicPeak?.[0]<0?t('Fixed compression active.'):
       baseOptions.find(b=>b?.key===key&&b.reason)?.reason||''):'');
   }
   async function changeTone(edit){
@@ -1184,11 +1191,12 @@ function startStudio() {
       if(value){
         a.baseCurve=value;
         a.conversionPreset=true;
-        if(value===dynamicCompression){
+        if(isDynamicBase(value)){
           if(a.autoPeak)candidate.targetNits=peak<10000?peak:candidate.targetNits<10000?candidate.targetNits:1000;
           a.autoPeak=false;
           delete a.peakRollOffNits;
-          a.dynamicCompression={thresholdNits:Math.round(candidate.targetNits*.55),strength:.75};
+          if(value===dynamicCompression)
+            a.dynamicCompression={thresholdNits:Math.round(candidate.targetNits*.55),strength:.75};
         }else if(sameDestination(candidate.route)){
           if(a.autoPeak)candidate.targetNits=peak<10000?peak:candidate.targetNits<10000?candidate.targetNits:1000;
           a.autoPeak=false;
@@ -1598,7 +1606,7 @@ function startStudio() {
     baseOptions=Array.isArray(r.bases)?r.bases:[];
     previewPoints=r.points;
     previewContext={version,inputStage:r.scope==='source-to-output-luminance'?'source':'post',basePoints:r.basePoints,resolvedPeak:r.resolvedPeakNits,
-      sourcePeak:r.sourcePeakNits,
+      sourcePeak:r.sourcePeakNits,baseKey:draft.advanced?.baseCurve,scene:ref.dynamicPeak,
       sourcePoints:r.sourcePoints,outputPoints:r.outputPoints,points:r.points};
     previewMarkers=hasTonal()?{}:{shadow:r.shadowEndNits,highlight:r.highlightStartNits};
     if(fit||fitProfileGraph){
@@ -1627,7 +1635,7 @@ function startStudio() {
   function sampleProfile(profile,levels){
     const args={profile:copy(profile),blackNits:levels.black,inheritedWhiteNits:levels.white,domainNits:levels.domain,samples:256};
     if(levels.circuit)args.circuit=levels.circuit;
-    if(profile.advanced?.baseCurve===dynamicCompression){
+    if(isDynamicBase(profile.advanced?.baseCurve)){
       if(levels.dynamicPeak)args.dynamicPeakNits=levels.dynamicPeak;
     }else if((profile.route===2||profile.route===3)&&Number.isFinite(levels.source)&&levels.source>0&&levels.source<=10000)
       args.sourcePeakNits=levels.source;
@@ -1681,8 +1689,8 @@ function startStudio() {
   }
   const graphScales=[1,5,10,20,50,80,100,120,150,200,300,400,600,800,1000,1500,2000,3000,4000,6000,10000];
   const graphInputs=['graph-input-zoom','graph-output-zoom'];
-  const graphButtons=['graph-neutral','legend-ref-1','legend-ref-2'];
-  const graphToggles=[true,true,true];
+  const graphButtons=['graph-neutral','legend-ref-1','legend-ref-2','legend-base'];
+  const graphToggles=[true,true,true,true];
   let nearBlackPrevious=null,graphView='source',graphZoom={};
   const setGraphZoom=zoom=>graphInputs.forEach((id,index)=>{$(id).value=zoom[index];});
   const zoomScale=n=>String(graphScales.find(scale=>scale>=n)??graphScales.at(-1));
@@ -1704,7 +1712,7 @@ function startStudio() {
     if(mode==='source'){
       if(draft.route===0)input=100;
       else if(draft.route===1)input=Math.max(sdrExpansionSourcePeak,ctx?.sourcePeak??0);
-      else input=sourceFilters?10000:ctx?.sourcePeak??1000;
+      else input=sourceFilters||isDynamicBase(draft.advanced?.baseCurve)?10000:ctx?.sourcePeak??1000;
     }
     return [input,output].map((n,index)=>graphZoom[mode]?.[index]??zoomScale(n));
   }
@@ -1822,6 +1830,17 @@ function startStudio() {
     const sourceFilters=!sourceAxis&&filtersUseSource(draft);
     const inputLabel=t((sourceAxis||sourceFilters?(draft.route<2?'SDR input':'HDR input'):'Mapped image')+' (nits)');
     const outputLabel=t((sourceFilters?'Filtered source':'Display output')+' (nits)');
+    const key=draft.advanced?.baseCurve;
+    const dynamic=sourceAxis&&isDynamicBase(key);
+    const scene=dynamic&&ctx?.baseKey===key&&ctx.scene?.[0]>0?ctx.scene:null;
+    const scenePeak=scene?.[0];
+    $('graph-panel').classList.toggle('dynamic-graph',dynamic);
+    const stats=$('scene-stats');
+    stats.hidden=!scene;
+    if(scene){
+      $('scene-peak').textContent=graphNits(scenePeak);
+      $('scene-average').textContent=Number.isFinite(scene[2])?graphNits(scene[2]):'—';
+    }
     svg+='<text x="'+left+'" y="12">'+esc(outputLabel)+'</text><text x="'+(left+width/2)+'" y="'+(layout.height-6)+'" text-anchor="middle">'+esc(inputLabel)+'</text><line class="axis" x1="'+left+'" y1="'+top+'" x2="'+left+'" y2="'+bottom+'"/><line class="axis" x1="'+left+'" y1="'+bottom+'" x2="'+right+'" y2="'+bottom+'"/>';
     const coordinates=points=>points.filter(p=>Array.isArray(p)&&p.length===2&&p.every(Number.isFinite)).map(p=>x(p[0]).toFixed(2)+','+y(p[1]).toFixed(2)).join(' ');
     svg+='<defs><clipPath id="curve-clip"><rect x="'+left+'" y="'+top+'" width="'+width+'" height="'+height+'"/></clipPath></defs><g clip-path="url(#curve-clip)">';
@@ -1834,13 +1853,24 @@ function startStudio() {
       svg+='<path class="baseline" d="M '+x(0)+' '+y(0)+' L '+x(diagonal)+' '+y(diagonal)+'"/>';
     }
     $('legend-base').hidden=!base?.length;
-    if(base?.length)svg+='<polyline class="built-in-line" points="'+coordinates(base)+'"/>';
+    if(graphToggles[3]&&base?.length){
+      const inScene=scene?base.filter(p=>p[0]<=scenePeak):base;
+      svg+='<polyline class="built-in-line" points="'+coordinates(inScene)+'"/>';
+    }
     for(let i=0;i<2;i++){
       const r=references[i],pts=r?.ready&&graphSample(r);
       if(graphToggles[i+1]&&pts?.length)svg+='<polyline class="reference-line ref-'+(i+1)+(selectedSlot===i+1?' selected-line':'')+'" points="'+coordinates(pts)+'"/>';
     }
     const points=graphSample(ctx)??previewPoints;
-    if(points.length)svg+='<polyline class="curve-line" points="'+coordinates(points)+'"/>';
+    if(points.length){
+      const split=scenePeak<max?curvePointAt(points,scenePeak):null;
+      if(split){
+        const before=points.filter(p=>p[0]<scenePeak),after=points.filter(p=>p[0]>scenePeak);
+        svg+='<line class="scene-peak-guide" x1="'+x(scenePeak)+'" y1="'+top+'" x2="'+x(scenePeak)+'" y2="'+bottom+'"/>'+
+          '<polyline class="curve-line" points="'+coordinates([...before,split])+'"/>'+
+          '<polyline class="curve-line outside-scene" points="'+coordinates([split,...after])+'"/>';
+      }else svg+='<polyline class="curve-line" points="'+coordinates(points)+'"/>';
+    }
     svg+='</g>';
     for(const [name,value] of Object.entries(previewMarkers)){
       if(!Number.isFinite(value)||value<=0||value>max)continue;
@@ -2609,16 +2639,18 @@ function startStudio() {
       await decoded.decode();
       if(!current()||!captureMatches(f,expectedFrame()))return;
       decoded.id='video-frame';decoded.alt=videoFrame.alt;
-      const previousDynamic=JSON.stringify(captureFrame?.dynamicPeakNits);
+      const previousDynamic=captureFrame?.dynamicPeakNits;
       captureFrame=f;captureSerial=serial;captureFresh=true;
       videoFrame.replaceWith(decoded);videoFrame=decoded;
       $('capture-placeholder').hidden=true;
       $('frame-badge').hidden=!live;$('frame-badge').textContent=live?.receipt.adjusted?'ADJUSTED ON TV':'ORIGINAL ON TV';
       $('capture-status').hidden=true;
       readFrameCrop();
-      if(draft?.advanced?.baseCurve===dynamicCompression&&previousDynamic!==JSON.stringify(f.dynamicPeakNits)){
+      const latestDynamic=f.dynamicPeakNits;
+      if(isDynamicBase(draft?.advanced?.baseCurve)&&
+          JSON.stringify(previousDynamic)!==JSON.stringify(latestDynamic)){
         queuePreview();
-        renderOutput();
+        if((previousDynamic?.[0]<0)!==(latestDynamic?.[0]<0))renderOutput();
       }
     }catch(e){if(current())waitCapture('Updating',e.message);}
     finally{captureBusy=false;}

@@ -147,7 +147,7 @@ enum class BaseCurve
 {
   Neutral, HdrToSdr, SdrToHdr, HdrPeakExpansion, HdrCompressor,
   ConversionIdentity, SdrReference, SdrBrightRoom, SdrSoftExpansion, SdrExtendedExpansion,
-  Bt2408, Bt2446A, Bt2446AInverse, DynamicCompression,
+  Bt2408, Bt2446A, Bt2446AInverse, DynamicCompression, LibplaceboCompression,
 };
 constexpr unsigned PROFILE_SCHEMA_MAX = 14;
 inline constexpr size_t MAX_TONAL_RANGES = 4;
@@ -267,7 +267,7 @@ struct AdvancedSettings
   float peakRollOffNits{}, expansionStartNits{};
   SourceCompressor compressor{};
   float dynamicThresholdNits{}, dynamicStrength{};
-  float previewDynamicFallbackNits{}; // Request-local playback evidence, never serialised.
+  float previewDynamicFallbackNits{}, previewDynamicAverageNits{}; // Playback evidence, never serialised.
 
   bool Active() const
   {
@@ -389,7 +389,9 @@ inline bool HasHdrPeakCompressor(const Curve& curve)
 
 inline bool HasDynamicCompression(const Curve& curve)
 {
-  return HasConversionPreset(curve) && curve.advanced->baseCurve == BaseCurve::DynamicCompression;
+  return HasConversionPreset(curve) &&
+      (curve.advanced->baseCurve == BaseCurve::DynamicCompression ||
+       curve.advanced->baseCurve == BaseCurve::LibplaceboCompression);
 }
 
 inline bool UsesNativeBaseMapping(const Curve& curve)
@@ -420,8 +422,11 @@ inline pl_cb1_hdr_mapping HdrBase(const Curve& curve, float target, float source
     const auto& a = *curve.advanced;
     const float fallback = a.previewDynamicFallbackNits > 0 ? a.previewDynamicFallbackNits :
         curve.route == Route::SdrToSdr ? 100.0f : 1000.0f;
+    if (a.baseCurve == BaseCurve::LibplaceboCompression)
+      return {source, target, 0, {}, PL_CB1_BASE_DYNAMIC_LIBPLACEBO,
+          {0, 1, fallback, a.previewDynamicAverageNits}};
     return {source, target, 0, {}, PL_CB1_BASE_DYNAMIC_COMPRESSION,
-        {std::min(a.dynamicThresholdNits, target * .99f), a.dynamicStrength, fallback}};
+        {std::min(a.dynamicThresholdNits, target * .99f), a.dynamicStrength, fallback, 0}};
   }
   if (HasPeakExpansion(curve))
   {
@@ -553,8 +558,9 @@ inline bool ValidAdvanced(const Curve& curve)
         a.baseCurve == BaseCurve::SdrBrightRoom || a.baseCurve == BaseCurve::Bt2446A;
     const bool sameDomain = curve.route == Route::HdrToHdr10 || curve.route == Route::SdrToSdr;
     const bool dynamic = a.baseCurve == BaseCurve::DynamicCompression;
+    const bool spline = a.baseCurve == BaseCurve::LibplaceboCompression;
     const bool correctBase = a.baseCurve == BaseCurve::Neutral ||
-        (dynamic && curve.route != Route::SdrToHdr10 && a.conversionPreset &&
+        ((dynamic || spline) && curve.route != Route::SdrToHdr10 && a.conversionPreset &&
          !a.autoPeak && !curve.lut && a.peakRollOffNits == 0 &&
          bounded(a.dynamicThresholdNits, 0, std::nextafter(curve.targetNits, 0.0f)) &&
          bounded(a.dynamicStrength, 0, 1)) ||
@@ -888,7 +894,7 @@ inline constexpr std::array RANGE_SHAPES{"standard", "progressive", "late"};
 inline constexpr std::array BASE_CURVES{"neutral", "hdr-to-sdr", "sdr-to-hdr",
     "hdr-peak-expansion", "hdr-compressor", "conversion-identity", "sdr-reference",
     "sdr-bright-room", "sdr-soft-expansion", "sdr-extended-expansion",
-    "bt2408", "bt2446-a", "bt2446-a-inverse", "dynamic-compression"};
+    "bt2408", "bt2446-a", "bt2446-a-inverse", "dynamic-compression", "libplacebo-compression"};
 
 inline Json EncodeAdvanced(const AdvancedSettings& a)
 {

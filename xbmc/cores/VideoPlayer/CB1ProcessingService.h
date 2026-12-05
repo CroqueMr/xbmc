@@ -373,16 +373,20 @@ private:
       if (request.contains("dynamicPeakNits"))
       {
         const auto& peaks = request["dynamicPeakNits"];
-        if (!ToneCurves::HasDynamicCompression(draft) || !peaks.is_array() || peaks.size() != 2 ||
-            !peaks[0].is_number() || !peaks[1].is_number())
+        if (!ToneCurves::HasDynamicCompression(draft) || !peaks.is_array() ||
+            (peaks.size() != 2 && peaks.size() != 3) ||
+            !std::ranges::all_of(peaks, [](const auto& value) { return value.is_number(); }))
           return Error("invalid-source-peak");
         const auto scene = peaks[0].get<float>();
         const auto fallback = peaks[1].get<float>();
+        const auto average = peaks.size() == 3 ? peaks[2].get<float>() : 0.0f;
         if (!std::isfinite(scene) || scene < -1 || scene > 10000 ||
-            !std::isfinite(fallback) || fallback <= 0 || fallback > 10000)
+            !std::isfinite(fallback) || fallback <= 0 || fallback > 10000 ||
+            !std::isfinite(average) || average < 0 || average > 10000)
           return Error("invalid-source-peak");
         draft.advanced->sourcePeakNits = std::clamp(scene, 0.0f, ToneCurves::SourcePeak(draft.route));
         draft.advanced->previewDynamicFallbackNits = fallback;
+        draft.advanced->previewDynamicAverageNits = std::min(average, draft.advanced->sourcePeakNits);
       }
       else if (request.contains("sourcePeakNits") && !ToneCurves::HasDynamicCompression(draft) &&
           (draft.route == ToneCurves::Route::HdrToSdr || draft.route == ToneCurves::Route::HdrToHdr10))
@@ -428,13 +432,16 @@ private:
         {
           const bool supported = !circuit || ToneCurves::SupportsHdrBaseMapping(*circuit);
           const char* reason = supported ? "" : "Requires a compatible playback circuit.";
-          response["bases"].push_back({{"key", "hdr-peak-expansion"}, {"label", "Highlight Expansion"},
+          response["bases"].push_back({{"key", "hdr-peak-expansion"}, {"label", "CB1 Custom Expansion"},
               {"enabled", supported}, {"reason", reason}});
-          response["bases"].push_back({{"key", "hdr-compressor"}, {"label", "Highlight Compression"},
+          response["bases"].push_back({{"key", "hdr-compressor"}, {"label", "CB1 Custom Compression"},
               {"enabled", supported}, {"reason", reason}});
         }
         if (draft.route != ToneCurves::Route::SdrToHdr10)
-          addBase("dynamic-compression", "Dynamic Highlight Compression");
+        {
+          addBase("libplacebo-compression", "Libplacebo Compression");
+          addBase("dynamic-compression", "CB1 Compression");
+        }
         if (!preview->sourcePoints.empty())
         {
           if (draft.advanced->baseCurve != ToneCurves::BaseCurve::Neutral)

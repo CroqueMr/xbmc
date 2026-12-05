@@ -104,6 +104,8 @@ inline float DecodeNativeStudioPeak(const KODI::RENDERING::CAPTURE::ReadbackBuff
         if (nits > .001f)
           ++bins[1 + static_cast<unsigned>(std::clamp(std::floor(8 * std::log2(nits)) +
               80.0f, 0.0f, float(PL_CB1_DYNAMIC_BINS - 2)))];
+        else
+          ++bins[0];
       }
     }
   }
@@ -124,6 +126,7 @@ public:
   float Begin(uint64_t generation, uint64_t revision, uint64_t serial, double pts);
   bool WantsSample() const { return m_sample && !m_fence && !m_unavailable; }
   bool Unavailable() const { return m_unavailable; }
+  float AverageNits() const { return m_scene.average_nits; }
   void Queue(unsigned width, unsigned height, int bits, const NativePeakSignal& signal);
 
 private:

@@ -84,7 +84,11 @@
         <section class="panel graph" id="graph-panel">
           <div class="panel-heading"><h2>Tone curve</h2><div class="segmented graph-views" role="group" aria-label="Tone curve view"><button id="graph-source" aria-pressed="false">Source to display</button><button id="graph-output" aria-pressed="true">Adjustments only</button></div></div>
           <div class="graph-readout">
-            <div class="legend" aria-label="Curve legend"><span class="legend-editable">Editable</span><span id="legend-base" class="legend-base" hidden>Base mapping</span><button id="graph-neutral" aria-pressed="true" class="legend-original">Neutral</button><button id="legend-ref-1" aria-pressed="true" class="legend-ref-1" hidden disabled>Ref 1</button><button id="legend-ref-2" aria-pressed="true" class="legend-ref-2" hidden disabled>Ref 2</button></div>
+            <div id="scene-stats" class="scene-stats" hidden>
+              <span><span>Scene peak</span> <strong id="scene-peak"></strong></span>
+              <span><span>Scene average</span> <strong id="scene-average"></strong></span>
+            </div>
+            <div class="legend" aria-label="Curve legend"><span class="legend-editable">Editable</span><button id="legend-base" class="legend-base" aria-pressed="true" hidden>Base mapping</button><button id="graph-neutral" aria-pressed="true" class="legend-original">Neutral</button><button id="legend-ref-1" aria-pressed="true" class="legend-ref-1" hidden disabled>Ref 1</button><button id="legend-ref-2" aria-pressed="true" class="legend-ref-2" hidden disabled>Ref 2</button></div>
           </div>
           <svg id="curve-graph" viewBox="0 0 620 360" role="img" aria-label="Input and output luminance in nits"></svg>
           <div class="graph-controls graph-zoom">
@@ -101,7 +105,7 @@
               <div class="recipe-line">
                 <div class="base-mapping-group" id="base-curve-control" hidden>
                   <span id="base-compressor-icon" aria-hidden="true"></span>
-                  <h2 id="base-mapping-heading">Base mapping</h2>
+                  <h2 id="base-mapping-heading"><span>Base mapping</span><span id="dynamic-base-label" hidden>Dynamic</span></h2>
                   <div class="base-picker">
                     <button id="base-curve" type="button" class="filter-toggle" data-filter-toggle aria-haspopup="listbox" aria-expanded="false" aria-controls="base-curve-options" aria-describedby="base-curve-status"><span></span></button>
                     <div id="base-curve-options" popover="auto" class="filter-options" role="listbox" aria-label="Base mapping"></div>

@@ -16,7 +16,7 @@ KODI::RENDERING::CAPTURE::StudioFrameIdentity StudioScreenshotIdentity(CWinSyste
 bool StudioScreenshotConfirmed(CWinSystemBase& window);
 float StudioInputPeak(CWinSystemBase& window, const KODI::RENDERING::CAPTURE::StudioFrameIdentity& id);
 float StudioSourcePeak(CWinSystemBase& window, const KODI::RENDERING::CAPTURE::StudioFrameIdentity& id);
-std::array<float, 2> StudioDynamicPeak(CWinSystemBase& window, const KODI::RENDERING::CAPTURE::StudioFrameIdentity& id);
+std::array<float, 3> StudioDynamicPeak(CWinSystemBase& window, const KODI::RENDERING::CAPTURE::StudioFrameIdentity& id);
 float StudioOutputPeak(CWinSystemBase& window, const KODI::RENDERING::CAPTURE::StudioFrameIdentity& id);
 bool ReadDVBridgeScreenshot(CWinSystemBase& window, KODI::RENDERING::CAPTURE::ReadbackBuffer& out,
                             bool videoOnly = false);

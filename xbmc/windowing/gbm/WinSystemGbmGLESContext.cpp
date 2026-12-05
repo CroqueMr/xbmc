@@ -5238,7 +5238,7 @@ KODI::RENDERING::CAPTURE::StudioFrameIdentity KODI::WINDOWING::GBM::StudioScreen
 }
 
 void CWinSystemGbmGLESContext::StageNativeStudioPeak(const KODI::RENDERING::CAPTURE::StudioFrameIdentity& id,
-    float inputNits, float outputNits, std::array<float, 2> dynamic)
+    float inputNits, float outputNits, std::array<float, 3> dynamic)
 {
   m_nativeStudioPeak.reset();
   if (!m_nativeCurveDraw || !id.Valid())
@@ -5272,7 +5272,7 @@ float CWinSystemGbmGLESContext::StudioSourcePeak(const KODI::RENDERING::CAPTURE:
   return -1.0f;
 }
 
-std::array<float, 2> CWinSystemGbmGLESContext::StudioDynamicPeak(
+std::array<float, 3> CWinSystemGbmGLESContext::StudioDynamicPeak(
     const KODI::RENDERING::CAPTURE::StudioFrameIdentity& id) const
 {
   if (!id.Valid())
@@ -5280,7 +5280,7 @@ std::array<float, 2> CWinSystemGbmGLESContext::StudioDynamicPeak(
   if (HasDVBridgeScreenshot() && m_dvFrame && m_dvBridge && m_dvBridge->StudioScreenshotIdentity() == id)
     return m_dvBridge->StudioDynamicPeak();
   return m_nativeStudioPeak && m_nativeStudioPeak->identity == id ?
-      m_nativeStudioPeak->dynamic : std::array<float, 2>{};
+      m_nativeStudioPeak->dynamic : std::array<float, 3>{};
 }
 
 float CWinSystemGbmGLESContext::StudioOutputPeak(const KODI::RENDERING::CAPTURE::StudioFrameIdentity& id) const
@@ -5305,11 +5305,11 @@ float KODI::WINDOWING::GBM::StudioSourcePeak(CWinSystemBase& window, const KODI:
   auto* gbm = dynamic_cast<CWinSystemGbmGLESContext*>(&window);
   return gbm ? gbm->StudioSourcePeak(id) : -1.0f;
 }
-std::array<float, 2> KODI::WINDOWING::GBM::StudioDynamicPeak(CWinSystemBase& window,
+std::array<float, 3> KODI::WINDOWING::GBM::StudioDynamicPeak(CWinSystemBase& window,
     const KODI::RENDERING::CAPTURE::StudioFrameIdentity& id)
 {
   auto* gbm = dynamic_cast<CWinSystemGbmGLESContext*>(&window);
-  return gbm ? gbm->StudioDynamicPeak(id) : std::array<float, 2>{};
+  return gbm ? gbm->StudioDynamicPeak(id) : std::array<float, 3>{};
 }
 
 float KODI::WINDOWING::GBM::StudioOutputPeak(CWinSystemBase& window, const KODI::RENDERING::CAPTURE::StudioFrameIdentity& id)
