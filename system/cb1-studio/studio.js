@@ -1938,12 +1938,15 @@ function startStudio() {
     svg+='<text x="'+left+'" y="12">'+esc(outputLabel)+'</text><text x="'+(left+width/2)+'" y="'+(layout.height-6)+'" text-anchor="middle">'+esc(inputLabel)+'</text><line class="axis" x1="'+left+'" y1="'+top+'" x2="'+left+'" y2="'+bottom+'"/><line class="axis" x1="'+left+'" y1="'+bottom+'" x2="'+right+'" y2="'+bottom+'"/>';
     const coordinates=points=>points.filter(p=>Array.isArray(p)&&p.length===2&&p.every(Number.isFinite)).map(p=>x(p[0]).toFixed(2)+','+y(p[1]).toFixed(2)).join(' ');
     svg+='<defs><clipPath id="curve-clip"><rect x="'+left+'" y="'+top+'" width="'+width+'" height="'+height+'"/></clipPath></defs><g clip-path="url(#curve-clip)">';
-    const showNeutral=sameDestination(draft.route);
-    $('graph-neutral').hidden=!showNeutral;
-    $('graph-neutral').textContent=sourceAxis?t('Neutral'):t('No adjustments');
-    if(graphToggles[0]&&showNeutral){
-      const diagonal=Math.min(max,outputMax);
-      svg+='<path class="baseline" d="M '+x(0)+' '+y(0)+' L '+x(diagonal)+' '+y(diagonal)+'"/>';
+    const base=sourceAxis&&draft.advanced?.tonalRanges?.length?ctx?.basePoints:null;
+    const showBase=Boolean(base?.length);
+    $('graph-neutral').textContent=t(showBase?'Base mapping':sourceAxis?'Neutral':'No adjustments');
+    if(graphToggles[0]){
+      if(showBase)svg+='<polyline class="baseline" points="'+coordinates(base)+'"/>';
+      else {
+        const diagonal=Math.min(max,outputMax);
+        svg+='<path class="baseline" d="M '+x(0)+' '+y(0)+' L '+x(diagonal)+' '+y(diagonal)+'"/>';
+      }
     }
     const bounds=dynamic&&sceneRangePreview?.profile===draft&&
       sceneRangePreview.key===sceneRangeKey(currentRef())?sceneRangePreview.samples:null;
