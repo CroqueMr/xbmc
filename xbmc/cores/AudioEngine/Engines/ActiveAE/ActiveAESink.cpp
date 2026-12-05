@@ -263,6 +263,7 @@ void CActiveAESink::StateMachine(int signal, Protocol *port, Message *msg)
           m_extError = false;
           m_extSilenceTimer.Set(0ms);
           m_extStreaming = false;
+          m_extStreamPaused = false;
           ReturnBuffers();
           OpenSink();
 
@@ -335,10 +336,23 @@ void CActiveAESink::StateMachine(int signal, Protocol *port, Message *msg)
 
         case CSinkControlProtocol::STREAMING:
           m_extStreaming = *(bool*)msg->data;
+          m_extStreamPaused = false;
+          return;
+
+        case CSinkControlProtocol::STREAMPAUSED:
+          m_extStreaming = false;
+          m_extStreamPaused = true;
           return;
 
         case CSinkControlProtocol::SETSILENCETIMEOUT:
           m_silenceTimeOut = std::chrono::minutes(*reinterpret_cast<int*>(msg->data));
+          if (m_extStreamPaused && m_silenceTimeOut == 0min &&
+              m_state != S_TOP_UNCONFIGURED)
+          {
+            m_extStreamPaused = false;
+            SetSilenceTimer();
+            m_extTimeout = 0ms;
+          }
           return;
 
         case CSinkControlProtocol::SETNOISETYPE:
@@ -407,6 +421,17 @@ void CActiveAESink::StateMachine(int signal, Protocol *port, Message *msg)
         {
         case CSinkControlProtocol::STREAMING:
           m_extStreaming = *(bool*)msg->data;
+          m_extStreamPaused = false;
+          SetSilenceTimer();
+          if (!m_extSilenceTimer.IsTimePast())
+          {
+            m_state = S_TOP_CONFIGURED_SILENCE;
+          }
+          m_extTimeout = 0ms;
+          return;
+        case CSinkControlProtocol::STREAMPAUSED:
+          m_extStreaming = false;
+          m_extStreamPaused = true;
           SetSilenceTimer();
           if (!m_extSilenceTimer.IsTimePast())
           {
@@ -477,6 +502,13 @@ void CActiveAESink::StateMachine(int signal, Protocol *port, Message *msg)
         {
         case CSinkControlProtocol::STREAMING:
           m_extStreaming = *(bool*)msg->data;
+          m_extStreamPaused = false;
+          SetSilenceTimer();
+          m_extTimeout = 0ms;
+          return;
+        case CSinkControlProtocol::STREAMPAUSED:
+          m_extStreaming = false;
+          m_extStreamPaused = true;
           SetSilenceTimer();
           m_extTimeout = 0ms;
           return;
@@ -1280,7 +1312,13 @@ void CActiveAESink::SetSilenceTimer()
         (m_sinkFormat.m_streamInfo.m_type == CAEStreamInfo::STREAM_TYPE_DTSHD_MA ||
          m_sinkFormat.m_streamInfo.m_type == CAEStreamInfo::STREAM_TYPE_DTSHD);
 
-    m_extSilenceTimeout = (noSilenceOnPause) ? 0ms : m_silenceTimeOut;
+    if (noSilenceOnPause)
+      m_extSilenceTimeout = 0ms;
+    // Keep the device open during a pause, even after the idle timeout.
+    else if (m_extStreamPaused && m_silenceTimeOut > 0min)
+      m_extSilenceTimeout = XbmcThreads::EndTime<decltype(m_extSilenceTimeout)>::Max();
+    else
+      m_extSilenceTimeout = m_silenceTimeOut;
   }
   else
   {

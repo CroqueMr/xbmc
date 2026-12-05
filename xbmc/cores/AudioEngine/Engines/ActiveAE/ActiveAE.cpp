@@ -819,8 +819,7 @@ void CActiveAE::StateMachine(int signal, Protocol *port, Message *msg)
           if (!stream->m_paused && m_streams.size() == 1)
           {
             FlushEngine();
-            streaming = false;
-            m_sink.m_controlPort.SendOutMessage(CSinkControlProtocol::STREAMING, &streaming, sizeof(bool));
+            m_sink.m_controlPort.SendOutMessage(CSinkControlProtocol::STREAMPAUSED);
           }
           stream->m_paused = true;
           return;

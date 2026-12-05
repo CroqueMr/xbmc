@@ -56,6 +56,7 @@ public:
     CONFIGURE,
     UNCONFIGURE,
     STREAMING,
+    STREAMPAUSED,
     APPFOCUSED,
     RESERVE,
     VOLUME,
@@ -138,6 +139,7 @@ protected:
   std::chrono::milliseconds m_extSilenceTimeout;
   bool m_extAppFocused;
   bool m_extStreaming;
+  bool m_extStreamPaused{false};
   bool m_hasSubmittedAudio{false};
   bool m_extReserved{false};
   std::chrono::duration<double> m_reservedCacheTotal{};
