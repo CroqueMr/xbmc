@@ -18,6 +18,8 @@
 #include "cores/VideoPlayer/DVDCodecs/Overlay/DVDOverlayLibass.h"
 #include "cores/VideoPlayer/DVDCodecs/Overlay/DVDOverlaySpu.h"
 #include "cores/VideoPlayer/DVDCodecs/Overlay/DVDOverlayStereoUtils.h"
+#include "cores/VideoPlayer/DVDOverlayContainer.h"
+#include "cores/VideoPlayer/Interface/TimingConstants.h"
 #include "guilib/GUIComponent.h"
 #include "guilib/GUIWindowManager.h"
 #include "settings/DisplaySettings.h"
@@ -75,6 +77,53 @@ void CRenderer::AddOverlay(std::shared_ptr<CDVDOverlay> o, double pts, int index
   e.pts = pts;
   e.overlay_dvd = std::move(o);
   m_buffers[index].push_back(e);
+}
+
+void CRenderer::UpdateOverlays(CDVDOverlayContainer& container, double pts, int index)
+{
+  const bool enabled = m_subtitlesEnabled;
+  const double delay = m_subtitleDelay;
+  std::vector<SElement> overlays;
+  {
+    std::unique_lock lock(container);
+
+    // Keep cues until they expire on screen, not when a future frame is decoded.
+    if (pts != DVD_NOPTS_VALUE)
+      container.CleanUp(pts - delay);
+
+    for (const auto& overlay : *container.GetOverlays())
+    {
+      if (!overlay->bForced && !enabled)
+        continue;
+
+      const double overlayPts = overlay->bForced ? pts : pts - delay;
+      if (pts == DVD_NOPTS_VALUE || overlay->iPTSStartTime > overlayPts ||
+          (overlay->iPTSStopTime != 0 && overlay->iPTSStopTime <= overlayPts))
+        continue;
+
+      const auto add = [&](const std::shared_ptr<CDVDOverlay>& item)
+      {
+        SElement element;
+        element.pts = item->bForced ? pts : pts - delay;
+        element.overlay_dvd = item;
+        overlays.push_back(std::move(element));
+      };
+      if (overlay->IsOverlayType(DVDOVERLAY_TYPE_GROUP))
+      {
+        for (const auto& item : static_cast<const CDVDOverlayGroup&>(*overlay).m_overlays)
+          add(item);
+      }
+      else
+        add(overlay);
+    }
+  }
+
+  std::unique_lock lock(m_section);
+  if (!std::equal(overlays.begin(), overlays.end(), m_buffers[index].begin(),
+                  m_buffers[index].end(), [](const SElement& left, const SElement& right)
+                  { return left.overlay_dvd == right.overlay_dvd; }))
+    MarkDirty();
+  m_buffers[index] = std::move(overlays);
 }
 
 void CRenderer::Release(std::vector<SElement>& list)

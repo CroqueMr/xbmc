@@ -755,9 +755,8 @@ void CVideoPlayer::CreatePlayers()
   if (m_players_created)
     return;
 
-  m_VideoPlayerVideo =
-      std::make_unique<CVideoPlayerVideo>(&m_clock, &m_overlayContainer, m_messenger,
-                                          m_renderManager, *m_processInfo, m_messageQueueTimeSize);
+  m_VideoPlayerVideo = std::make_unique<CVideoPlayerVideo>(&m_clock, m_messenger, m_renderManager,
+                                                           *m_processInfo, m_messageQueueTimeSize);
   m_VideoPlayerAudio = std::make_unique<CVideoPlayerAudio>(&m_clock, m_messenger, *m_processInfo,
                                                            m_messageQueueTimeSize);
   m_VideoPlayerSubtitle =
@@ -798,7 +797,7 @@ CVideoPlayer::CVideoPlayer(IPlayerCallback& callback)
     m_pDemuxer(nullptr),
     m_pSubtitleDemuxer(nullptr),
     m_pCCDemuxer(nullptr),
-    m_renderManager(m_clock, this)
+    m_renderManager(m_clock, this, m_overlayContainer)
 {
   m_players_created = false;
 
@@ -5539,7 +5538,7 @@ void CVideoPlayer::FlushBuffers(double pts, bool accurate, bool sync)
 
   // drop queued pre-seek frames to avoid starving RenderManager's buffer pool so post-seek overlays/subtitles do not get dropped
   if (sync)
-    m_renderManager.DiscardBuffer();
+    m_renderManager.DiscardBuffer(true);
 
 #if defined(HAVE_LIBBLURAY) && defined(BD_BDJ_PRESENTATION_TIMING)
   if (IsBlurayInput())

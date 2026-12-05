@@ -25,6 +25,7 @@
 typedef struct ass_image ASS_Image;
 
 class CDVDOverlay;
+class CDVDOverlayContainer;
 class CDVDOverlayLibass;
 class CDVDOverlayImage;
 class CDVDOverlaySpu;
@@ -115,6 +116,11 @@ namespace OVERLAY {
     void Notify(const Observable& obs, const ObservableMessage msg) override;
 
     void AddOverlay(std::shared_ptr<CDVDOverlay> o, double pts, int index);
+    void UpdateOverlays(CDVDOverlayContainer& container, double pts, int index);
+    void SetSubtitlesEnabled(bool enabled) { m_subtitlesEnabled = enabled; }
+    bool IsSubtitlesEnabled() const { return m_subtitlesEnabled; }
+    void SetSubtitleDelay(double delay) { m_subtitleDelay = delay; }
+    double GetSubtitleDelay() const { return m_subtitleDelay; }
 
     /*!
      * \brief Set the shift the disc asks the subtitle plane to carry, in video pixels.
@@ -157,7 +163,7 @@ namespace OVERLAY {
     /*!
      * \brief True if any overlay in m_buffers[idx] is visible this frame.
      *
-     *  PGS/DVB and DVD SPU: ProcessOverlays only inserts at the visible PTS,
+     *  PGS/DVB and DVD SPU: UpdateOverlays only inserts at the visible PTS,
      *  so any entry in m_buffers means visible.
      *
      *  libass (TEXT/SSA): the container is added once with no stop PTS and
@@ -260,6 +266,8 @@ namespace OVERLAY {
       POSRESINFO_SAVE_CHANGES = -2,
     };
 
+    std::atomic_bool m_subtitlesEnabled{false};
+    std::atomic<double> m_subtitleDelay{0.0};
     mutable CCriticalSection m_section;
     std::vector<SElement> m_buffers[MAX_RENDER_BUFFERS + 1];
     std::map<unsigned int, std::shared_ptr<COverlay>> m_textureCache;
