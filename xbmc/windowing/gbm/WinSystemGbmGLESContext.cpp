@@ -1165,7 +1165,13 @@ void CWinSystemGbmGLESContext::PresentFrame(bool rendered, bool videoLayer)
   if (PresentPlayerLedFrame()) return;
   if (m_hdrConversion)
   {
-    if (!m_dvFrame) return;
+    if (!m_dvFrame)
+    {
+      // A repeated picture does not submit a page flip to pace the render loop.
+      if (!m_cb1SourcePreparing)
+        KODI::TIME::Sleep(10ms);
+      return;
+    }
     const auto failWideSDR = [this]() {
       m_convertedSDRYuv422 = false;
       CLog::Log(LOGWARNING, "CB1 SDR: BT.2020 HDMI output rejected; rendering BT.709 instead");
