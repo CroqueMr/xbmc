@@ -772,6 +772,7 @@ function startStudio() {
         captureFrame.dynamicPeakNits:undefined;
     return {black,white,peak,domain,source:native?.sourcePeak,circuit:native?.circuit,native,inheritedPeak,displayTarget,dynamicPeak};
   }
+  const compressionThresholdLimit=peak=>Math.max(0,Math.floor(nextNits(peak,-1)*100)/100);
   function nextNits(value,direction){
     const data=new Float32Array([value]),bits=new Uint32Array(data.buffer);
     bits[0]+=direction;
@@ -885,7 +886,7 @@ function startStudio() {
   bind('compare-view-2',()=>chooseView(2));
   const isLegacy=()=>draft?.curveEnabled===true;
   const filters={
-    compressor:['Highlight Compressor','M3 20 C6 16 7 11 11 8 S18 6 21 6','Compress bright highlights above a soft knee'],
+    compressor:['Highlight Compressor','M3 19.5 C5 17 7 14 10 11 C13 8.5 17 7.5 21 6.5','Compress bright highlights above a soft knee'],
     shadowLift:['Shadow Lift','M3 20 C5 14 8 11 13 9 L21 3','Lift shadows below a threshold with optional black lift'],
     expansion:['Highlight Expansion','M3 20 C6 20 9 21 13 18 S18 10 21 6','Increase highlight separation progressively'],
     lowShelf:['Low Shelf','M3 7 H8 C12 7 12.5 16 16.5 16 H21','Raise or lower shadows with a smooth transition'],
@@ -1002,7 +1003,7 @@ function startStudio() {
     $('dynamic-compression-controls').hidden=!dynamic;
     for(const [field,label] of dynamicFields){
       const input=$('dynamic-compression-'+field),percent=field==='strength';
-      input.max=percent?100:Math.max(0,Math.floor(nextNits(draft.targetNits,-1)*100)/100);
+      input.max=percent?100:compressionThresholdLimit(draft.targetNits);
       const value=a?.dynamicCompression?.[field];
       if(input!==document.activeElement)
         input.value=Number.isFinite(value)?decimalValue(percent?value*100:value):'';
@@ -1141,7 +1142,7 @@ function startStudio() {
       candidate.advanced.autoPeak=false;
       const dynamic=candidate.advanced.dynamicCompression;
       if(dynamic)dynamic.thresholdNits=Math.min(dynamic.thresholdNits,
-        Math.max(0,Math.floor(nextNits(value,-1)*100)/100));
+        compressionThresholdLimit(value));
     });
     if(page==='editor')restore();
   },'change');
@@ -1226,7 +1227,7 @@ function startStudio() {
           a.autoPeak=false;
           delete a.peakRollOffNits;
           if(value===dynamicCompression)
-            a.dynamicCompression={thresholdNits:Math.round(candidate.targetNits*.55),strength:.75};
+            a.dynamicCompression={thresholdNits:Math.min(25,compressionThresholdLimit(candidate.targetNits)),strength:.8};
         }else if(sameDestination(candidate.route)){
           if(a.autoPeak)candidate.targetNits=peak<10000?peak:candidate.targetNits<10000?candidate.targetNits:1000;
           a.autoPeak=false;
@@ -1338,15 +1339,16 @@ function startStudio() {
     if(type==='shadowLift'){filter.widthStops=0;filter.strength=1;filter.blackLiftNits=0;}
     return filter;
   }
+  const studioZoom=()=>Number(getComputedStyle(document.documentElement).zoom)||1;
   function openCurvePopover(toggle,menu){
-    const rect=toggle.getBoundingClientRect();
+    const rect=toggle.getBoundingClientRect(),zoom=studioZoom();
     menu.style.maxHeight='';
     menu.showPopover({source:toggle});
-    menu.style.left=Math.max(8,Math.min(rect.left,document.documentElement.clientWidth-menu.offsetWidth-8))+'px';
-    const above=rect.top-8,below=window.innerHeight-rect.bottom-8;
+    menu.style.left=Math.max(8,Math.min(rect.left/zoom,document.documentElement.clientWidth/zoom-menu.offsetWidth-8))+'px';
+    const above=rect.top/zoom-8,below=(window.innerHeight-rect.bottom)/zoom-8;
     const up=below<menu.offsetHeight&&above>below;
     menu.style.maxHeight=Math.max(up?above:below,32)+'px';
-    menu.style.top=(up?rect.top-menu.offsetHeight-4:rect.bottom+4)+'px';
+    menu.style.top=(up?rect.top/zoom-menu.offsetHeight-4:rect.bottom/zoom+4)+'px';
   }
   function openFilter(toggle,edge){
     const menu=$(toggle.getAttribute('aria-controls'));
@@ -1780,6 +1782,7 @@ function startStudio() {
     if(mode==='source'){
       if(draft.route===0)input=isDynamicBase(draft.advanced?.baseCurve)?sdrExpansionSourcePeak:100;
       else if(draft.route===1)input=Math.max(sdrExpansionSourcePeak,ctx?.sourcePeak??0);
+      else if(draft.route===2)input=1000;
       else input=sourceFilters||isDynamicBase(draft.advanced?.baseCurve)?10000:ctx?.sourcePeak??1000;
     }
     return [input,output].map((n,index)=>graphZoom[mode]?.[index]??zoomScale(n));
@@ -2158,9 +2161,9 @@ function startStudio() {
   let presentedPlayback=null,playbackSection='';
   const playbackOpen=()=>playbackMenu.matches(':popover-open');
   function placePlaybackMenu(){
-    const anchor=$('playback-trigger').getBoundingClientRect();
-    playbackMenu.style.inset=Math.ceil(anchor.bottom+10)+'px '+Math.max(12,Math.round(document.documentElement.clientWidth-anchor.right))+'px auto auto';
-    playbackMenu.style.maxHeight=Math.max(100,innerHeight-anchor.bottom-22)+'px';
+    const anchor=$('playback-trigger').getBoundingClientRect(),zoom=studioZoom();
+    playbackMenu.style.inset=Math.ceil(anchor.bottom/zoom+10)+'px '+Math.max(12,Math.round((document.documentElement.clientWidth-anchor.right)/zoom))+'px auto auto';
+    playbackMenu.style.maxHeight=Math.max(100,(innerHeight-anchor.bottom)/zoom-22)+'px';
   }
   function showPlaybackSection(section=''){
     playbackSection=section;
@@ -2833,10 +2836,11 @@ function startStudio() {
     const unavailable=settingUnavailable(item);
     $('setting-info-title').textContent=t(playbackSettingLabel(item));
     $('setting-info-body').innerHTML=notes.map(n=>'<p>'+esc(n)+'</p>').join('')+(unavailable.length?'<ul>'+unavailable.map(o=>'<li><strong>'+esc(o.label)+'</strong> — '+esc(playbackSettingsError(o.reason))+'</li>').join('')+'</ul>':'');
-    const anchor=trigger.getBoundingClientRect();settingPopover.style.left='12px';settingPopover.style.top='12px';settingPopover.showPopover();
-    const box=settingPopover.getBoundingClientRect();
-    settingPopover.style.left=Math.max(12,Math.min(anchor.left,innerWidth-box.width-12))+'px';
-    settingPopover.style.top=Math.max(12,anchor.bottom+8+box.height<=innerHeight-12?anchor.bottom+8:anchor.top-box.height-8)+'px';
+    const anchor=trigger.getBoundingClientRect(),zoom=studioZoom();
+    settingPopover.style.left='12px';settingPopover.style.top='12px';settingPopover.showPopover();
+    const below=anchor.bottom/zoom+8,above=anchor.top/zoom-settingPopover.offsetHeight-8;
+    settingPopover.style.left=Math.max(12,Math.min(anchor.left/zoom,innerWidth/zoom-settingPopover.offsetWidth-12))+'px';
+    settingPopover.style.top=Math.max(12,below+settingPopover.offsetHeight<=innerHeight/zoom-12?below:above)+'px';
     trigger.setAttribute('aria-expanded','true');
   }
   settingPopover.addEventListener('toggle',e=>{if(e.newState==='closed'&&!settingPopover.matches(':popover-open')){infoTrigger?.setAttribute('aria-expanded','false');infoTrigger=null;}});
