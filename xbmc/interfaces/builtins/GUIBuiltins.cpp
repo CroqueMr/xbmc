@@ -48,6 +48,16 @@ namespace
  *  \details params[0] = The control ID of the grouplist to reset.
  *  \return 1 if focus was reset, 0 otherwise.
  */
+#ifdef HAVE_DVBRIDGE
+static int AddFrameToTestImages(const std::vector<std::string>&)
+{
+  const auto player = CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
+  if (player)
+    player->AddFrameToTestImages();
+  return 0;
+}
+#endif
+
 static int ResetGroupList(const std::vector<std::string>& params)
 {
   CGUIComponent* gui = CServiceBroker::GetGUI();
@@ -691,6 +701,9 @@ CBuiltins::CommandMap CGUIBuiltins::GetOperations() const
            {"setguilanguage",                 {"Set GUI Language", 1, SetLanguage}},
            {"setproperty",                    {"Sets a window property for the current focused window/dialog (key,value)", 2, SetProperty}},
            {"setstereomode",                  {"Changes the stereo mode of the GUI. Params can be: toggle, next, previous, select, tomono or any of the supported stereomodes (off, split_vertical, split_horizontal, row_interleaved, hardware_based, anaglyph_cyan_red, anaglyph_green_magenta, anaglyph_yellow_blue, monoscopic)", 1, SetStereoMode}},
+#ifdef HAVE_DVBRIDGE
+           {"cb1.addframetotestimages",       {"Save the presented source video frame", 0, AddFrameToTestImages}},
+#endif
            {"takescreenshot",                 {"Takes a Screenshot", 0, Screenshot}},
            {"toggledirtyregionvisualization", {"Enables/disables dirty-region visualization", 0, ToggleDirty}},
            {"control.resetgrouplist",         {"Resets a grouplist control's focus to its first item", 1, ResetGroupList}},

@@ -162,6 +162,11 @@ public:
   virtual DEBUG_INFO_VIDEO GetDebugInfo(int idx) { return {}; }
 
 protected:
+  void SnapshotProcessingTweaks();
+  bool ProcessingTweaksActive() const { return m_processingTweaksFrame; }
+  float EffectiveBrightness() const;
+  float EffectiveContrast() const;
+  ESCALINGMETHOD EffectiveScalingMethod() const;
   void CalcDestRect(float offsetX,
                     float offsetY,
                     float width,
@@ -234,6 +239,7 @@ protected:
   AVPixelFormat m_format = AV_PIX_FMT_NONE;
 
   CVideoSettings m_videoSettings;
+  bool m_processingTweaksFrame{true};
 
 private:
   bool m_alwaysClip = false;

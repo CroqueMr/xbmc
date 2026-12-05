@@ -1040,6 +1040,9 @@ bool CGUIWindowManager::SwitchToFullScreen(bool force /* = false */)
   const auto& components = CServiceBroker::GetAppComponents();
   const auto appPlayer = components.GetComponent<CApplicationPlayer>();
 
+  if (appPlayer->CurvePreviewToken())
+    return false;
+
   // See if we're playing a game
   if (appPlayer->IsPlayingGame())
   {
@@ -1409,6 +1412,21 @@ void CGUIWindowManager::RenderPassDual() const
 
 void CGUIWindowManager::RenderEx()
 {
+  const auto player = CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
+  if (player && player->CurvePreviewToken())
+  {
+    // The CB1 renderer consumes the videowindow geometry after GUI composition.
+    constexpr int editor = 12991, comparison = 12994, video = 90;
+    auto* dialog = GetWindow(IsWindowActive(comparison) ? comparison : editor);
+    if (dialog && dialog->IsDialogRunning())
+    {
+      auto* control = dialog->GetControl(video);
+      if (control && control->IsVisible())
+        control->RenderEx();
+      return;
+    }
+  }
+
   CGUIWindow* pWindow = GetWindow(GetActiveWindow());
   if (pWindow)
     pWindow->RenderEx();

@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "VideoSourceSideData.h"
 
+#include "cores/VideoPlayer/Interface/StreamInfo.h"
 #include "utils/Base64.h"
 #include "utils/JSONVariantWriter.h"
 #include "utils/Variant.h"
@@ -120,6 +121,13 @@ bool ValidHDR10Plus(const AVDynamicHDRPlus& value)
 }
 }
 
+bool VideoSourceSideData::HDR10CompatibleDolbyBase(const AVDOVIDecoderConfigurationRecord& config)
+{
+  return config.bl_present_flag &&
+         ((config.dv_profile == 7 && config.dv_bl_signal_compatibility_id == 6) ||
+          (config.dv_profile == 8 && config.dv_bl_signal_compatibility_id == 1));
+}
+
 std::shared_ptr<const VideoSourceSideData> VideoSourceSideData::Capture(
     uint64_t generation, uint64_t serial, AVCodecID codec, const AVFrame* frame,
     const AVDOVIDecoderConfigurationRecord* config,
@@ -140,6 +148,7 @@ std::shared_ptr<const VideoSourceSideData> VideoSourceSideData::Capture(
             config->dv_bl_signal_compatibility_id > 15 || config->dv_md_compression > 3)
           return false;
         result->m_config.assign(24, 0);
+        result->m_hdr10Base = HDR10CompatibleDolbyBase(*config);
         auto& bytes = result->m_config;
         bytes[0] = config->dv_version_major; bytes[1] = config->dv_version_minor;
         bytes[2] = config->dv_profile << 1 | config->dv_level >> 5;
@@ -186,13 +195,39 @@ std::shared_ptr<const VideoSourceSideData> VideoSourceSideData::Capture(
         if (!light) result->m_rejected |= 16;
       }
     }
-    if (mastering) section(8, [&] { return Mastering(*mastering, result->m_mdcv); });
+    if (frame)
+      result->m_sampleAspectRatio = frame->sample_aspect_ratio;
+    if (mastering)
+    {
+      // Matroska can describe luminance and mastering primaries independently,
+      // while the diagnostic wire record requires both groups.
+      auto captureMetadata = *mastering;
+      uint32_t sample;
+      const auto validCoordinate = [&](AVRational value)
+      { return Scaled(value, 50000, 65535, sample); };
+      if (captureMetadata.has_primaries)
+      {
+        for (const auto& primary : captureMetadata.display_primaries)
+          for (const auto coordinate : primary)
+            captureMetadata.has_primaries &= validCoordinate(coordinate);
+        for (const auto coordinate : captureMetadata.white_point)
+          captureMetadata.has_primaries &= validCoordinate(coordinate);
+      }
+      if (captureMetadata.has_luminance)
+        captureMetadata.has_luminance =
+            Scaled(captureMetadata.min_luminance, 10000, UINT32_MAX, sample) &&
+            Scaled(captureMetadata.max_luminance, 10000, UINT32_MAX, sample);
+      if (captureMetadata.has_primaries || captureMetadata.has_luminance)
+        result->m_staticMastering = captureMetadata;
+      section(8, [&] { return Mastering(*mastering, result->m_mdcv); });
+    }
     if (light) section(16, [&]
     {
       if (light->MaxCLL > 65535 || light->MaxFALL > 65535) return false;
       std::vector<uint8_t> bytes;
       PutBE(bytes, light->MaxCLL, 2); PutBE(bytes, light->MaxFALL, 2);
       result->m_cll = std::move(bytes);
+      result->m_staticLight = *light;
       return true;
     });
     result->m_hdr10PlusPrimary = hybrid == Hybrid::HDR10Plus;
@@ -204,6 +239,13 @@ std::shared_ptr<const VideoSourceSideData> VideoSourceSideData::Capture(
     return result;
   }
   catch (const std::bad_alloc&) { return {}; } // diagnostics must not stop decoding
+}
+
+StreamHdrType VideoSourceSideData::PrimaryType(StreamHdrType stream) const
+{
+  if (HDR10PlusIsPrimary()) return StreamHdrType::HDR_TYPE_HDR10PLUS;
+  // A carried RPU or HDR10+ SEI can occur on individual pictures of another primary stream.
+  return !m_config.empty() ? StreamHdrType::HDR_TYPE_DOLBYVISION : stream;
 }
 
 const std::string& VideoSourceSideData::JSON() const

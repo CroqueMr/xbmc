@@ -13,6 +13,8 @@
 #include <cstddef>
 #include <algorithm>
 #include <cmath>
+#include <cstring>
+#include <vector>
 
 #if defined(HAS_GL) || defined(HAS_GLES)
 #include "system_gl.h"
@@ -157,6 +159,116 @@ bool ReadFramebufferRegion(int, int, unsigned int, unsigned int, int, bool, Read
 }
 
 #endif
+
+bool ReadScaledFramebufferRegion(int x, int y, unsigned int width, unsigned int height,
+                                 unsigned int maxWidth, unsigned int maxHeight,
+                                 int bitDepth, bool flipY, ReadbackBuffer& out, bool carrierPairs)
+{
+  if (!width || !height || !maxWidth || !maxHeight)
+    return false;
+
+  const double scale = std::min({1.0, double(maxWidth) / width, double(maxHeight) / height});
+  unsigned int w = std::max(1u, static_cast<unsigned int>(width * scale));
+  if (carrierPairs)
+  {
+    if ((x & 1) || (width & 1) || w < 2 || bitDepth != 8)
+      return false;
+    w &= ~1u;
+  }
+  const unsigned int h = std::max(1u, static_cast<unsigned int>(height * scale));
+  if (w == width && h == height)
+    return ReadFramebufferRegion(x, y, w, h, bitDepth, flipY, out);
+
+#if defined(HAS_GL) || HAS_GLES == 3
+  while (glGetError() != GL_NO_ERROR)
+    ;
+  GLint major = 0;
+  glGetIntegerv(GL_MAJOR_VERSION, &major);
+  if (glGetError() != GL_NO_ERROR || major < 3)
+    return false;
+
+  GLint read = 0, draw = 0, texture = 0;
+  glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read);
+  glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &draw);
+  glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture);
+  const GLboolean scissor = glIsEnabled(GL_SCISSOR_TEST);
+  if (scissor)
+    glDisable(GL_SCISSOR_TEST);
+
+#ifdef HAS_GL
+  const GLenum internalFormat = bitDepth > 8 ? GL_RGBA16 : GL_RGBA8;
+  const GLenum type = bitDepth > 8 ? GL_UNSIGNED_SHORT : GL_UNSIGNED_BYTE;
+#else
+  const GLenum internalFormat = bitDepth > 8 ? GL_RGB10_A2 : GL_RGBA8;
+  const GLenum type = bitDepth > 8 ? GL_UNSIGNED_INT_2_10_10_10_REV : GL_UNSIGNED_BYTE;
+#endif
+  GLuint target = 0, framebuffer = 0;
+  glGenTextures(1, &target);
+  glBindTexture(GL_TEXTURE_2D, target);
+  glTexImage2D(GL_TEXTURE_2D, 0, internalFormat, w, h, 0, GL_RGBA, type, nullptr);
+  glGenFramebuffers(1, &framebuffer);
+  glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer);
+  glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, target, 0);
+  bool ok = glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE &&
+            glGetError() == GL_NO_ERROR;
+  if (ok)
+  {
+    const bool splitRows = carrierPairs && width % (2 * w) == 0;
+    const unsigned int pairs = w / 2;
+    if (splitRows)
+    {
+      // An even integer reduction puts each pair's center on an even texel.
+      // A width-1 span offsets the two nearest samples inside their texels.
+      for (int side = 0; side < 2; ++side)
+        glBlitFramebuffer(x + 1 + side, y, x + width + side, y + height,
+                          side * pairs, 0, (side + 1) * pairs, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    }
+    else if (carrierPairs)
+    {
+      for (unsigned int col = 0; col < w; col += 2)
+      {
+        const int pair = x + int(uint64_t(col + 1) * width / (2 * w)) * 2;
+        glBlitFramebuffer(pair, y, pair + 2, y + height, col, 0, col + 2, h,
+                          GL_COLOR_BUFFER_BIT, GL_NEAREST);
+      }
+    }
+    else
+      glBlitFramebuffer(x, y, x + width, y + height, 0, 0, w, h,
+                        GL_COLOR_BUFFER_BIT, GL_LINEAR);
+
+    ok = glGetError() == GL_NO_ERROR;
+    if (ok)
+    {
+      glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer);
+      ok = ReadFramebufferRegion(0, 0, w, h, bitDepth, flipY, out);
+      if (ok && splitRows)
+      {
+        std::vector<uint8_t> row(size_t(w) * 4);
+        for (unsigned int i = 0; i < h; ++i)
+        {
+          auto* dest = out.pixels.get() + size_t(i) * row.size();
+          std::memcpy(row.data(), dest, row.size());
+          for (unsigned int pair = 0; pair < pairs; ++pair)
+          {
+            std::memcpy(dest + 8 * pair, row.data() + 4 * pair, 4);
+            std::memcpy(dest + 8 * pair + 4, row.data() + 4 * (pairs + pair), 4);
+          }
+        }
+      }
+    }
+  }
+  glBindFramebuffer(GL_READ_FRAMEBUFFER, read);
+  glBindFramebuffer(GL_DRAW_FRAMEBUFFER, draw);
+  glBindTexture(GL_TEXTURE_2D, texture);
+  glDeleteFramebuffers(1, &framebuffer);
+  glDeleteTextures(1, &target);
+  if (scissor)
+    glEnable(GL_SCISSOR_TEST);
+  return ok;
+#else
+  return false;
+#endif
+}
 
 } // namespace CAPTURE
 } // namespace RENDERING

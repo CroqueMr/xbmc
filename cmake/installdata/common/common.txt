@@ -10,5 +10,6 @@ system/library/*
 system/peripherals.xml
 system/playercorefactory.xml
 system/settings/*
+system/cb1-studio/*
 system/shaders/*
 userdata/*

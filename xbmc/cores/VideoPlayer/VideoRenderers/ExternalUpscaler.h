@@ -181,6 +181,7 @@ private:
 // The bundle is optional and immutable for the lifetime of this process.
 std::string ExternalLabel(int method);
 bool ExternalSkipsMinorUpscaling(int method);
+std::string ExternalNScaleVersion(int method);
 bool ExternalSupportsSignal(int method, int signal);
 std::string GenerateExternalShader(const ExternalRequest& request,
                                    unsigned maxTexture,

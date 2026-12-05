@@ -8,7 +8,9 @@
 
 #pragma once
 
+#include <array>
 #include <memory>
+#include <optional>
 #include <stdint.h>
 #include <string>
 #include <vector>
@@ -65,6 +67,7 @@ public:
   bool SupportsHDRStaticMetadataType1() const;
 
   bool SupportsEOTF(Eotf eotf) const;
+  std::optional<std::array<float, 8>> Chromaticity() const;
 
   bool SupportsDolbyVision() const { return m_dolbyVision; }
   int HDR10PlusVersion() const { return m_hdr10plusVersion; }
@@ -73,6 +76,7 @@ public:
   bool SupportsYCbCr422() const { return m_ycbcr422; }
   bool HDMIWithoutRGBDeepColor() const { return m_hdmiVendorBlock && !m_rgbDeepColor; }
   const dvbridge_sink_caps& GetDolbyVisionCaps() const { return m_dvCaps; }
+  const std::string& Model() const { return m_model; }
 
   bool SupportsColorimetry(Colorimetry colorimetry) const;
 

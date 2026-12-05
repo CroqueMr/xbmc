@@ -122,6 +122,12 @@
 			<onclick>Dialog.Close(1101)</onclick>
 			<onclick>ActivateWindow(playerprocessinfo)</onclick>
 		</control>
+		<control type="button" id="22111">
+			<include>DialogSettingButton</include>
+			<label>$LOCALIZE[44720]</label>
+			<onclick>CB1.AddFrameToTestImages</onclick>
+			<visible>Player.HasVideo</visible>
+		</control>
 	</include>
 	<include name="SettingsDialog3DContent">
 		<control type="radiobutton" id="22101">

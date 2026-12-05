@@ -21,6 +21,7 @@ namespace
 {
 constexpr auto ROOT = "/usr/share/cb1/external-upscalers";
 constexpr auto MANIFEST = "/usr/share/cb1/external-upscalers/manifest.json";
+constexpr auto MODELS_MANIFEST = "/usr/share/cb1/external-upscalers/models/manifest.json";
 constexpr auto SPECIALIZER = "/usr/share/cb1/external-upscalers/specialize.py";
 constexpr auto PYTHON = "/usr/bin/python3";
 constexpr size_t MAX_SHADER_BYTES = 1024 * 1024;
@@ -40,12 +41,9 @@ struct Slot
 };
 using Slots = std::array<Slot, EXTERNAL_LAST - EXTERNAL_FIRST + 1>;
 
-Slots LoadManifest()
+CVariant ReadManifest(const char* path)
 {
-  if (!Trusted("/usr/share/cb1", true) || !Trusted(ROOT, true) ||
-      !Trusted(SPECIALIZER, false) || access(PYTHON, X_OK) != 0)
-    return {};
-  const int fd = open(MANIFEST, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK);
+  const int fd = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK);
   if (fd < 0)
     return {};
   struct stat st{};
@@ -68,8 +66,18 @@ Slots LoadManifest()
   close(fd);
 
   CVariant json;
-  if (text.empty() || !CJSONVariantParser::Parse(text, json) || !json.isObject() ||
-      json.size() != 2 || !json["api"].isInteger() || json["api"].asInteger() != 1 ||
+  if (text.empty() || !CJSONVariantParser::Parse(text, json))
+    return {};
+  return json;
+}
+
+Slots LoadManifest()
+{
+  if (!Trusted("/usr/share/cb1", true) || !Trusted(ROOT, true) ||
+      !Trusted(SPECIALIZER, false) || access(PYTHON, X_OK) != 0)
+    return {};
+  const auto json = ReadManifest(MANIFEST);
+  if (!json.isObject() || json.size() != 2 || !json["api"].isInteger() || json["api"].asInteger() != 1 ||
       !json["slots"].isArray() || json["slots"].size() > std::tuple_size_v<Slots>)
     return {};
   Slots slots{};
@@ -219,6 +227,25 @@ bool ExternalSkipsMinorUpscaling(int method)
 
   const auto& label = Manifest()[method - EXTERNAL_FIRST].label;
   return label == "CB1 NScale" || label == "CB1 NScale Fast";
+}
+
+std::string ExternalNScaleVersion(int method)
+{
+  const auto label = ExternalLabel(method);
+  const char* profile = label == "CB1 NScale" ? "nscale" :
+      label == "CB1 NScale Fast" ? "nscale-fast" : nullptr;
+  if (!profile || !Trusted("/usr/share/cb1/external-upscalers/models", true))
+    return {};
+
+  static const CVariant manifest = ReadManifest(MODELS_MANIFEST);
+  const auto& models = manifest["models"];
+  const auto& version = manifest["version"];
+  if (!models.isArray() || !version.isString())
+    return {};
+  for (auto model = models.begin_array(); model != models.end_array(); ++model)
+    if ((*model)["profile"].asString() == profile)
+      return version.asString();
+  return {};
 }
 
 bool ExternalSupportsSignal(int method, int signal)

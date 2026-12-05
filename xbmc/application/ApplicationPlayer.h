@@ -16,6 +16,7 @@
 #include "threads/CriticalSection.h"
 #include "threads/SystemClock.h"
 
+#include <atomic>
 #include <chrono>
 #include <memory>
 #include <string>
@@ -43,6 +44,9 @@ public:
   float GetPlaySpeed() const;
   float GetPlayTempo() const;
   bool HasPlayer() const;
+  static constexpr char CURVE_PREVIEW_TOKEN[] = "cb1_curve_preview_token";
+  uint64_t CurvePreviewToken() const { return m_curvePreviewToken.load(); }
+  uint64_t PlaybackOpenSerial() const { return m_playbackOpenSerial.load(); }
   bool OpenFile(const CFileItem& item, const CPlayerOptions& options,
                 const CPlayerCoreFactory &factory,
                 const std::string &playerName, IPlayerCallback& callback);
@@ -202,6 +206,9 @@ public:
    * \copydoc IPlayer::DiscLabel
    */
   std::string DiscLabel() const;
+#ifdef HAVE_DVBRIDGE
+  void AddFrameToTestImages();
+#endif
 
   /*!
    * \copydoc IPlayer::IsTrayEmpty
@@ -215,6 +222,8 @@ private:
   void CloseFile(bool reopen = false);
 
   std::shared_ptr<IPlayer> m_pPlayer;
+  std::atomic<uint64_t> m_curvePreviewToken{0};
+  std::atomic<uint64_t> m_playbackOpenSerial{0};
   mutable CCriticalSection m_playerLock;
   CSeekHandler m_seekHandler;
 

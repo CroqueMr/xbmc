@@ -91,3 +91,39 @@ TEST(TestCaptureReadback, MasterCarrierUsesTwelveBitSignalUnits)
   EXPECT_EQ(rgb[3], 65535);
   EXPECT_EQ(rgb[7], 65535);
 }
+
+
+TEST(TestCaptureReadback, GeneratedYCbCrCarrierUsesItsDeclaredMatrices)
+{
+  // Two actual pairs from a resolved generated DV frame with distinct
+  // BT.2020 PQ colors. The serialized candidate declares ordinary limited
+  // YCbCr, not IPT, independently of the generated RPU scene statistics.
+  const uint8_t carrier[] = {145, 119, 255, 255, 112, 119, 239, 255,
+                            96, 129, 23, 255, 144, 129, 71, 255};
+  const int nonlinear[] = {9574, 0, 13802, 9574, -1540, -5348, 9574, 17610, 0};
+  const int rgbToLms[] = {7222, 8771, 390, 2654, 12430, 1300, 0, 422, 15962};
+  const float offset[] = {1.0f / 16, 0.5f, 0.5f};
+  const float lmsToBt2020[] = {3.06441879f, -2.16597676f, 0.10155818f,
+                              -0.65612108f, 1.78554118f, -0.12943749f,
+                              0.01736321f, -0.04725154f, 1.03004253f};
+  float decode[12]{}, linear[9]{};
+  for (unsigned row = 0; row < 3; ++row)
+  {
+    for (unsigned col = 0; col < 3; ++col)
+    {
+      decode[4 * row + col] = nonlinear[3 * row + col] / 8192.0f;
+      decode[4 * row + 3] -= decode[4 * row + col] * offset[col];
+      for (unsigned k = 0; k < 3; ++k)
+        linear[3 * row + col] += lmsToBt2020[3 * row + k] * rgbToLms[3 * k + col] / 16384.0f;
+    }
+  }
+  uint16_t rgb[16]{};
+  ASSERT_TRUE(DVBRIDGE::DecodeReferenceScreenshot(carrier, 2, 2, decode, linear, rgb));
+  const float expected[][3] = {{0.375f, 0.5f, 0.625f}, {0.625f, 0.5f, 0.25f}};
+  for (unsigned pixel = 0; pixel < 4; ++pixel)
+  {
+    for (unsigned channel = 0; channel < 3; ++channel)
+      EXPECT_NEAR(rgb[4 * pixel + channel] / 65535.0f, expected[pixel / 2][channel], 0.003f);
+    EXPECT_EQ(rgb[4 * pixel + 3], 65535);
+  }
+}

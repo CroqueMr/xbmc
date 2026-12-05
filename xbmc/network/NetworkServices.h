@@ -10,6 +10,8 @@
 
 #include "settings/lib/ISettingCallback.h"
 
+#include <string>
+
 class CSettings;
 #ifdef HAS_WEB_SERVER
 class CWebServer;
@@ -17,6 +19,7 @@ class CHTTPImageHandler;
 class CHTTPImageTransformationHandler;
 class CHTTPVfsHandler;
 class CHTTPJsonRpcHandler;
+class CHTTPStudioHandler;
 #ifdef HAS_WEB_INTERFACE
 #ifdef HAS_PYTHON
 class CHTTPPythonHandler;
@@ -35,6 +38,11 @@ public:
 
   bool OnSettingChanging(const std::shared_ptr<const CSetting>& setting) override;
   void OnSettingChanged(const std::shared_ptr<const CSetting>& setting) override;
+#if defined(HAVE_DVBRIDGE) && defined(HAS_WEB_SERVER)
+  void OnSettingAction(const std::shared_ptr<const CSetting>& setting) override;
+  bool ActivateStudio();
+  std::string StudioConnectionLabel() const;
+#endif
   bool OnSettingUpdate(const std::shared_ptr<CSetting>& setting,
                        const char* oldSettingId,
                        const TiXmlNode* oldSettingNode) override;
@@ -108,6 +116,9 @@ private:
   CNetworkServices const& operator=(CNetworkServices const&);
 
   bool ValidatePort(int port);
+#if defined(HAVE_DVBRIDGE) && defined(HAS_WEB_SERVER)
+  void ChangeStudioPassword();
+#endif
 
   // Construction parameters
   std::shared_ptr<CSettings> m_settings;
@@ -120,6 +131,7 @@ private:
   CHTTPImageTransformationHandler& m_httpImageTransformationHandler;
   CHTTPVfsHandler& m_httpVfsHandler;
   CHTTPJsonRpcHandler& m_httpJsonRpcHandler;
+  CHTTPStudioHandler& m_httpStudioHandler;
 #ifdef HAS_WEB_INTERFACE
 #ifdef HAS_PYTHON
   CHTTPPythonHandler& m_httpPythonHandler;

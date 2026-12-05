@@ -21,6 +21,16 @@ extern "C"
 using namespace KODI;
 using namespace UTILS;
 
+std::optional<std::array<float, 8>> CDisplayInfo::Chromaticity() const
+{
+  const auto* edid = di_info_get_edid(m_info.get());
+  const auto* coords = edid ? di_edid_get_chromaticity_coords(edid) : nullptr;
+  if (!coords)
+    return std::nullopt;
+  return std::array{coords->red_x, coords->red_y, coords->green_x, coords->green_y,
+                    coords->blue_x, coords->blue_y, coords->white_x, coords->white_y};
+}
+
 void CDisplayInfo::DiInfoDeleter::operator()(di_info* p)
 {
   di_info_destroy(p);

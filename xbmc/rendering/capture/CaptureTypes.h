@@ -11,6 +11,7 @@
 #include "guilib/iimage.h"
 #include "rendering/capture/CapturePixels.h"
 
+#include <array>
 #include <cstdint>
 #include <memory>
 
@@ -26,6 +27,9 @@ namespace RENDERING
 {
 namespace CAPTURE
 {
+
+inline constexpr unsigned StudioCaptureWidth = 960;
+inline constexpr unsigned StudioCaptureHeight = 540;
 
 //! \brief What a capture request wants copied out.
 //!
@@ -66,6 +70,25 @@ struct CaptureSpec
   unsigned int width{0};
   unsigned int height{0};
   CaptureFormat format{CaptureFormat::BGRA8};
+  //! Studio is strictly background priority; ordinary screenshots win.
+  bool studio{false};
+  bool studioPeak{false};
+};
+
+struct StudioFrameIdentity
+{
+  uint64_t generation{}, stream{}, picture{}, selectionRevision{}, profileId{}, profileRevision{};
+  bool Valid() const { return generation && stream && picture && selectionRevision; }
+  bool operator==(const StudioFrameIdentity&) const = default;
+};
+
+// Studio can deliver a confirmed raw DV carrier to its consumer without
+// doing the CPU color conversion on the presentation thread.
+struct StudioReferenceCarrier
+{
+  std::array<float, 12> decode{};
+  std::array<float, 9> linear{};
+  bool pending{false};
 };
 
 struct CaptureResult
@@ -89,6 +112,11 @@ struct CaptureResult
   AVMasteringDisplayMetadata displayMetadata{};
   bool hasLightMetadata{false};
   AVContentLightMetadata lightMetadata{};
+  StudioFrameIdentity identity;
+  float frameSourcePeakNits{-1.0f}; // Before the native circuit mapping, negative if unavailable.
+  float frameInputPeakNits{-1.0f}; // Same picture, post-circuit input, negative if unavailable.
+  float frameOutputPeakNits{-1.0f}; // Sampled film luminance after display processing, before overlays.
+  StudioReferenceCarrier referenceCarrier;
 };
 
 } // namespace CAPTURE

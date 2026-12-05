@@ -8,9 +8,14 @@
 
 #include "ApplicationPlayer.h"
 
+#include "FileItem.h"
+
 #include "ServiceBroker.h"
 #include "cores/DataCacheCore.h"
 #include "cores/IPlayer.h"
+#ifdef HAVE_DVBRIDGE
+#include "cores/VideoPlayer/CB1ToneCurveCapture.h"
+#endif
 #include "cores/VideoPlayer/VideoPlayer.h"
 #include "cores/playercorefactory/PlayerCoreFactory.h"
 #include "guilib/GUIComponent.h"
@@ -23,6 +28,25 @@
 
 using namespace KODI;
 using namespace std::chrono_literals;
+
+#ifdef HAVE_DVBRIDGE
+void CApplicationPlayer::AddFrameToTestImages()
+{
+  const auto player = std::dynamic_pointer_cast<CVideoPlayer>(GetInternal());
+  if (!player || !IsPlayingVideo() || CurvePreviewToken())
+  {
+    CB1::ToneCurves::CaptureNotice(44726);
+    return;
+  }
+  auto picture = player->ReferenceTestImage();
+  if (!picture)
+  {
+    CB1::ToneCurves::CaptureNotice(44727);
+    return;
+  }
+  CB1::ToneCurves::SaveTestImage(std::move(picture));
+}
+#endif
 
 std::shared_ptr<const IPlayer> CApplicationPlayer::GetInternal() const
 {
@@ -50,6 +74,7 @@ void CApplicationPlayer::ClosePlayer()
 
 void CApplicationPlayer::ResetPlayer()
 {
+  m_curvePreviewToken.store(0);
   // we need to do this directly on the member
   std::unique_lock lock(m_playerLock);
   m_pPlayer.reset();
@@ -88,7 +113,9 @@ bool CApplicationPlayer::OpenFile(const CFileItem& item, const CPlayerOptions& o
                                   const CPlayerCoreFactory &factory,
                                   const std::string &playerName, IPlayerCallback& callback)
 {
+  ++m_playbackOpenSerial;
   m_seekHandler.ResetAndClearSeekStepValue();
+  m_curvePreviewToken.store(0);
 
   // get player type
   std::string newPlayer;
@@ -147,7 +174,10 @@ bool CApplicationPlayer::OpenFile(const CFileItem& item, const CPlayerOptions& o
       return false;
   }
 
+  m_curvePreviewToken.store(item.GetProperty(CURVE_PREVIEW_TOKEN).asUnsignedInteger());
   bool ret = player->OpenFile(item, options);
+  if (!ret)
+    m_curvePreviewToken.store(0);
 
   m_nextItem.pItem.reset();
 

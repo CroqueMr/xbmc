@@ -51,6 +51,14 @@ bool ReadFramebufferRegion(int x,
                            bool flipY,
                            ReadbackBuffer& out);
 
+//! Read a bounded, aspect-preserving copy of the bound framebuffer. Never
+//! fall back to a full-resolution readback when GPU scaling is unavailable.
+//! carrierPairs preserves both words of each sampled TV-led pixel pair.
+bool ReadScaledFramebufferRegion(int x, int y, unsigned int width, unsigned int height,
+                                 unsigned int maxWidth, unsigned int maxHeight,
+                                 int bitDepth, bool flipY, ReadbackBuffer& out,
+                                 bool carrierPairs = false);
+
 } // namespace CAPTURE
 } // namespace RENDERING
 } // namespace KODI

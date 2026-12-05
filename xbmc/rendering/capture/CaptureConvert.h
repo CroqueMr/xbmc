@@ -10,6 +10,8 @@
 
 #include <cstdint>
 
+struct SwsContext;
+
 namespace KODI
 {
 namespace RENDERING
@@ -40,7 +42,10 @@ bool CaptureToBGRA(const CaptureResult& result,
 
 //! Convert a verified PQ or HLG composite to a full-range sRGB image at native size.
 //! Preserve deep readbacks at 16 bits and fail if color management is unavailable.
-bool CaptureToDisplaySDR(const CaptureResult& result, CaptureResult& sdr);
+//! A serialized caller may retain the conversion context; FFmpeg validates the
+//! current format and color metadata on every frame. The caller owns the context.
+bool CaptureToDisplaySDR(const CaptureResult& result, CaptureResult& sdr,
+                         SwsContext** context = nullptr);
 
 } // namespace CAPTURE
 } // namespace RENDERING

@@ -14,20 +14,26 @@
 #include "utils/EGLUtils.h"
 
 #include <array>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <tuple>
 #include <mutex>
 #ifdef HAVE_DVBRIDGE
 #include "cores/VideoPlayer/VideoRenderers/DVBridgeGLES.h"
+#include "StudioManagedCapture.h"
 #include "cores/VideoPlayer/DVDCodecs/Video/DVOutputSelection.h"
 #include "drm/DVBridgeState.h"
 #include "ModeChangeHold.h"
 #include "DVPresentStall.h"
 #include "PascalHDR10Scanout.h"
 #include "utils/DVBridgePresentation.h"
+#ifdef CB1_HAS_HDR10_AI
+#include "utils/GeneratedDVCadence.h"
+#endif
 #endif
 
+namespace CB1::ToneCurves { enum class CurveCircuit; }
 class CGuiCompositeShaderGLES;
 
 class CVaapiProxy;
@@ -55,12 +61,36 @@ public:
   bool InitWindowSystem() override;
   bool SetFullScreen(bool fullScreen, RESOLUTION_INFO& res, bool blankOtherDisplays) override;
   void PresentRender(bool rendered, bool videoLayer) override;
-  void StageVideoSource(std::shared_ptr<const VideoSourceSideData> source)
+  void StageVideoSource(std::shared_ptr<const VideoSourceSideData> source,double pts)
   {
     m_videoSourceSideData = std::move(source);
+#ifdef HAVE_DVBRIDGE
+    m_nativeSourcePts=pts;
+    m_nativeSourceStaged = true;
+#endif
   }
 #ifdef HAVE_DVBRIDGE
+  void StageTestImage(const std::shared_ptr<const VideoPicture>& picture) { m_nativeTestImage = picture; }
   bool BeginRender() override;
+  void StageNativeToneCurve(uint64_t generation, uint64_t serial, uint64_t selectionRevision,
+                            uint64_t curveId, uint64_t profileRevision, const std::string& name,
+                            CB1::ToneCurves::CurveCircuit circuit, bool pixelsChanged, bool curveAvailable,
+                            uint64_t resourceRevision = 0);
+  void AbandonNativeToneCurveFrame() { m_nativeCurveFrameAbandoned = true; }
+  static bool HDR10PlusCurveLab();
+  int HDR10PlusCurveReason(int version);
+  int HDR10PlusCurveUIReason() const {return HDR10PlusCurveLab()?m_plusUIReason.load():42660;}
+  bool HDR10PlusCurveBlocked(uint64_t generation,uint64_t selection) const;
+  int NativePlusAdmission(const std::shared_ptr<const VideoSourceSideData>& source,uint64_t selection,
+                          double pts,bool geometry);
+  bool CaptureNativePlus(const std::shared_ptr<const VideoSourceSideData>& source,uint64_t selection,
+                         uint64_t curve,uint64_t profile,double pts,bool limited);
+  void BlockHDR10PlusCurve(uint64_t generation,uint64_t selection,int reason);
+  bool NativeHDR10PlusTransport() const;
+  bool NativeKodiPQReady(uint64_t generation, CB1::ToneCurves::CurveCircuit circuit) const;
+  bool NativeToneCurveWasAccepted(uint64_t generation, CB1::ToneCurves::CurveCircuit circuit,
+                                  uint64_t id, uint64_t profileRevision, uint64_t resourceRevision = 0) const;
+  bool RejectNativeToneCurve(uint64_t generation, uint64_t selectionRevision);
   void BindNativePascalHDRFramebuffer();
   int GetOutputBitDepth() const override
   {
@@ -97,8 +127,15 @@ public:
   void BeginDVStartupEdidWait();
   bool PendingDVStartupEdid() const;
   void RefreshHDR10LinkDepth();
+  bool ToneCurveAvailable(bool hdr) const;
+  bool ToneCurveGPUAvailable() const { return m_toneCurveGPU.load(); }
+  bool ToneCurveReferenceDVAvailable() const { return m_toneCurveGPU.load() && m_referenceCurveGPU.load(); }
+  bool ToneCurvePreviewOutputReady();
+  static bool ToneCurvePreviewActive();
   DVBRIDGE::OutputCapabilities GetDVOutputCapabilities(const VideoPicture* picture,
       bool allowModeSwitch = false) const;
+  DVBRIDGE::OutputCapabilities GetDVOutputCapabilities(const VideoPicture* picture,
+      const DVBRIDGE::OutputPreferences& preferences, bool allowModeSwitch = false) const;
   bool CanRetainDVSource() const;
   bool SupportsDVOutputTiming(const RESOLUTION_INFO& mode) const;
   RESOLUTION ChooseHDR10FallbackResolution(RESOLUTION chosen) const;
@@ -112,7 +149,8 @@ public:
   bool ConsumeDVModeSwitchDeferral();
   void ObserveDVImport(DVBRIDGE::SourceBinding binding, dvbridge_geometry geometry, bool usable);
   DVBRIDGE::OutputSelection SelectedDVOutput(const VideoPicture* picture) const;
-  DVBRIDGE::OutputReason ConsumeDVPlaybackFailure(DVBRIDGE::SourceBinding binding);
+  DVBRIDGE::OutputReason ConsumeDVPlaybackFailure(DVBRIDGE::SourceBinding binding,uint64_t selectionRevision);
+  void RecordDVPlaybackFailure(DVBRIDGE::OutputReason reason,uint64_t selectionRevision);
   bool HasPendingDVBridgeRestore() const
   {
     return m_dvStopPending || m_failedHDR10SetupRestore || m_hdrDeepColorPrevious || m_hdrConversion ||
@@ -121,6 +159,12 @@ public:
   bool BeginDVBridge();
   bool PrepareDVOutputFrame(const VideoPicture& picture);
   bool PrepareRendererFrame(const VideoPicture& picture, bool& requested);
+  std::optional<bool> PreparedOrdinaryHDR() const
+  {
+    if (!m_dvOrdinaryFrame || m_dvStopPending)
+      return std::nullopt;
+    return m_dvOrdinaryHDR;
+  }
   void DeferOrdinaryVideo(std::shared_ptr<const VideoPicture> picture);
   void MarkDeferredOrdinaryVideoAttempted(const VideoPicture& picture);
   void MarkDeferredOrdinaryVideoDrawn(const VideoPicture& picture);
@@ -155,11 +199,32 @@ public:
   bool PrepareHDR10AIQueue(const VideoPicture& picture,
       std::span<const CDVBridgeGLES::Layer> queue, bool end, bool paused,
       uint64_t presentationDeadline = 0);
+  struct GeneratedPage
+  {
+    DVBRIDGE::GeneratedCurveSelection selection;
+    uint64_t picture{}, model{}, frontier{}, requiredLead{};
+    bool terminal{};
+    std::optional<CDVBridgeGLES::Layer> pilotSource;
+  };
+  std::optional<DVBRIDGE::GeneratedCurveSelection> m_generatedOwner;
+  std::optional<GeneratedPage> m_generatedPage;
+  std::optional<CDVBridgeGLES::Layer> m_pilotSource;
+  bool GuidedPilotPlaying() const;
+  CB1::GeneratedDVCadence m_generatedCadence;
+  bool m_generatedPhysical{}, m_generatedQualified{};
+  uint64_t m_generatedModel{}, m_generatedEnd{};
+  void CompleteGeneratedPage(const GeneratedPage& page, CB1::CadenceTiming timing);
+  bool FinishGeneratedCadence(bool admitted, const char* reason);
+  bool PollGeneratedCadence();
+  bool RejectGeneratedDVCurve(const VideoPicture& picture,
+      const DVBRIDGE::OutputPreferences& preferences,const char* stage);
 #endif
   bool RestoreFailedHDR10Setup();
   bool ConfigureSDRConversion(const VideoPicture& picture);
   bool SupportsSDRConversion() const;
   bool ConfigureHDR10Conversion(const VideoPicture& picture);
+  std::atomic<bool> m_toneCurveGPU{false};
+  std::atomic<bool> m_referenceCurveGPU{false};
   bool SupportsHDR10Conversion(bool requireCurrentMode = true);
   void SetDVBridgeOverlays(bool visible, bool requiresFullRaster)
   {
@@ -183,11 +248,24 @@ public:
   void EndDVPQSubtitle();
   bool DVPQSubtitlesReady() const { return m_dvPQSubtitleDraws != 0; }
   bool HasDVBridgeScreenshot() const { return m_dvState.Captured() || m_hdrConversion; }
+  float StudioInputPeak(const KODI::RENDERING::CAPTURE::StudioFrameIdentity& id) const;
+  float StudioSourcePeak(const KODI::RENDERING::CAPTURE::StudioFrameIdentity& id) const;
+  float StudioOutputPeak(const KODI::RENDERING::CAPTURE::StudioFrameIdentity& id) const;
+  void StageNativeStudioPeak(const KODI::RENDERING::CAPTURE::StudioFrameIdentity& id, float inputNits, float outputNits);
   bool IsDVBridgeScreenshotSDR() const
   {
     return HasDVBridgeScreenshot() && m_sdrConversion;
   }
   bool ReadDVBridgeScreenshot(KODI::RENDERING::CAPTURE::ReadbackBuffer& out, bool videoOnly = false);
+  bool ReadScaledDVBridgeScreenshot(KODI::RENDERING::CAPTURE::ReadbackBuffer& out,
+                                    unsigned int width, unsigned int height);
+  KODI::RENDERING::CAPTURE::StudioFrameIdentity StudioScreenshotIdentity();
+  bool StudioScreenshotConfirmed()
+  {
+    const bool accepted = m_studioCapturePending && m_studioCaptureAccepted;
+    m_studioCapturePending = m_studioCaptureAccepted = false;
+    return accepted;
+  }
   bool RenderDVBridge(const CDVBridgeGLES::Layer& layer, std::shared_ptr<AVFrame> enhancement,
                        DVBRIDGE::SourceBinding enhancementBinding,
                        const CDVMetadataBuffer& metadata,
@@ -233,12 +311,74 @@ private:
   void PublishVideoSource(bool accepted, const std::shared_ptr<const VideoSourceSideData>& source);
   std::shared_ptr<const VideoSourceSideData> m_videoSourceSideData;
 #ifdef HAVE_DVBRIDGE
+  void PublishSubmittedSource(const CDVBridgeGLES::Submission& submission);
+  std::weak_ptr<const VideoPicture> m_nativeTestImage;
+  using CaptureReceipt = CDVBridgeGLES::CaptureReceipt;
+  void ConfirmCapture(const CaptureReceipt& capture);
+  CaptureReceipt m_preparedCapture;
+  std::optional<CaptureReceipt> m_pageCapture;
+  bool m_captureActive{};
+  struct NativeCurveFrame
+  {
+    uint64_t generation{}, serial{}, selectionRevision{}, curveId{}, profileRevision{};
+    std::string name;
+    CB1::ToneCurves::CurveCircuit circuit{};
+    bool pixelsChanged{}, curveAvailable{};
+    int reason{};
+    uint64_t drawSerial{};
+    uint64_t resourceRevision{};
+  };
+  std::optional<NativeCurveFrame> m_nativeCurveDraw, m_nativeCurveAccepted;
+  double m_nativeSourcePts{};
+  bool m_nativeSourceStaged{}, m_nativeCurveFrameAbandoned{};
+  bool m_studioCapturePending{}, m_studioCaptureAccepted{};
+  StudioManagedCapture m_managedStudio;
+  bool NativePlusReady();
+  void ReleaseNativePlus();
+  struct NativePlusTap
+  {
+    std::shared_ptr<const VideoSourceSideData> source;
+    double pts{};
+    uint64_t selection{},curve{},profile{},edid{};
+    uint32_t port{};
+    dvbridge_identity identity{};
+    std::optional<std::array<uint8_t,31>> packet;
+  } m_plusTap;
+  cb1_hdr10plus_analysis* m_plusAnalysis{};
+  CFrameBufferObject m_plusScratch;
+  int m_plusWidth{},m_plusHeight{},m_plusBlockedReason{};
+  std::atomic<int> m_plusUIReason{42661};
+  bool m_plusWaiting{};
+  unsigned m_plusMisses{};
+  uint64_t m_plusMissGeneration{},m_plusMissSelection{};
+  uint64_t m_plusDraw{},m_plusBlockedGeneration{},m_plusBlockedSelection{};
+  bool NativeCurveFrameCurrent() const;
+  struct NativeKodiPQReceipt
+  {
+    uint64_t generation{};
+    CB1::ToneCurves::CurveCircuit circuit{};
+    uint32_t connector{};
+    uint64_t edid{};
+    int reason{};
+    std::chrono::steady_clock::time_point nextRead{};
+  };
+  NativeKodiPQReceipt m_nativeKodiPQ{};
+  int ReadNativeKodiPQReason() const;
+  void RecordNativeKodiPQ(NativeCurveFrame& frame);
+  bool NativeCurveSignalMatches() const;
+  bool CanPresentNativeCurve();
+  bool LeavingCorrectedKodiPQ() const;
+  bool SubmitNativeCurveRestore(CDRMAtomic& drm, const std::function<bool()>& submit);
+  bool CompleteNativeCurveFrame(bool accepted);
   bool PresentPlayerLedFrame();
   void PresentPlayerLedCpu(const DVBRIDGE::LldvTransport& transport);
   void RefreshPlayerLedRejection(const DVBRIDGE::LldvTransport& transport);
   void TrackCB1VideoPage(bool pending);
   bool CompleteDVBridgePage(int timeoutMs = 0);
   bool FinishPlayerLedFrame(const CDVBridgeGLES::PlayerLedFrame& frame, double pts);
+  void RejectPlayerLedSwitch(uint64_t generation, uint64_t revision);
+  bool RecoverPlayerLedSwitch();
+  bool ValidatePlayerLedSwitch(const VideoPicture& picture);
   std::optional<CDVBridgeGLES::PlayerLedFrame> m_playerLedPage;
   double m_playerLedPagePts{};
   int StageNativeHDR10Plus();
@@ -268,11 +408,15 @@ private:
   float m_guiSDRGamma{2.4f};
   bool ConfigureGuiCompositing(int colorTransfer, float gamma);
 #ifdef HAVE_DVBRIDGE
-  DVBRIDGE::OutputCapabilities GetDVOutputCapabilities(const VideoPicture* picture,
-      const DVBRIDGE::OutputPreferences& preferences, bool allowModeSwitch = false) const;
   DVBRIDGE::OutputSelection SelectedDVOutput(const VideoPicture* picture,
       const DVBRIDGE::OutputPreferences& preferences, DVBRIDGE::OutputCapabilities& capabilities) const;
   std::unique_ptr<CDVBridgeGLES> m_dvBridge;
+  struct NativeStudioPeaks
+  {
+    KODI::RENDERING::CAPTURE::StudioFrameIdentity identity;
+    float input, output;
+  };
+  std::optional<NativeStudioPeaks> m_nativeStudioPeak;
   std::shared_ptr<CDVBridgeGLES::Context> m_dvContext;
   bool RetireDVContext();
   bool ComposeDVPQGUI();
@@ -285,11 +429,16 @@ private:
   uint64_t m_previousSourceStream{};
   double m_previousSourcePts{};
   DVBRIDGE::SourceBinding m_preparedSource{}, m_cb1PageSource{}, m_cb1DisplayedSource{};
+  DVBRIDGE::SourceBinding m_hdr10plusCurveBinding{};
+  uint32_t m_hdr10plusCurvePort{};
+  uint64_t m_hdr10plusCurveEdid{};
   double m_preparedSourcePts{};
   double m_cb1RenderPts{}, m_preparedRenderPts{};
   bool m_dvShutdownFence{};
   bool m_dvModeSwitchDeferred{};
   bool m_dvRejectedSurface{}, m_dvRollbackFailed{};
+  bool m_dvResumePlayerLed{};
+  std::optional<DVBRIDGE::LldvTransport> m_confirmedPlayerLedTransport;
   bool PollRejectedDVSurface();
   bool PrepareOrdinaryDVOutput(const VideoPicture* picture);
   bool RecoverDVActivation();
@@ -338,10 +487,11 @@ private:
   std::optional<NativeSDRAdmission> m_nativeSDRAdmission;
   DVBRIDGE::SourceBinding m_dvFatalBinding{};
   DVBRIDGE::OutputReason m_dvFatalReason{DVBRIDGE::OutputReason::None};
+  uint64_t m_dvFatalPolicy{};
   bool m_dvFatalConsumed{};
   bool m_dvPriorHDRConversion{}, m_dvPriorGuiCompositing{};
   uint64_t m_dvPendingStream{}, m_dvPendingPolicy{}, m_dvFailedStream{}, m_dvFailedPolicy{};
-  bool m_dvOutputRetiring{}, m_dvOrdinaryFrame{};
+  bool m_dvOutputRetiring{}, m_dvOrdinaryFrame{}, m_dvOrdinaryHDR{};
   std::shared_ptr<const VideoPicture> m_deferredOrdinaryPicture;
   enum class OrdinaryDraw { Deferred, Awaiting, Attempted, Drawn };
   OrdinaryDraw m_deferredOrdinaryDraw{OrdinaryDraw::Deferred};

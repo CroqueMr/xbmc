@@ -13,20 +13,20 @@ namespace DVBRIDGE
 enum class OutputReason { None, NoDVTransport, NoHDR10Transport,
   NoGPUProcessing, SourceIneligible, TVProfileRequired, ActivationFailed, RestoreFailed,
   NoHDR10PlusTransport, SDRTargetInvalid, ProcessingPending, NoPlayerLedTransport, HDR10LinkDepthTooLow,
-  TVLedModeRejected, InsufficientAIMemory };
+  TVLedModeRejected, InsufficientAIMemory, HDR10PlusAuthoredGuidance };
 struct ModeAdmission { bool usable{}; OutputReason reason{OutputReason::None}; };
 struct OutputCapabilities
 {
   bool sourceKnown{}, isDV{}, processingKnown{}, nativeDV{}, hdr10{};
   bool stereoSource{};
   uint64_t generation{};
-  std::array<ModeAdmission, 9> processing{};
+  std::array<ModeAdmission, 10> processing{};
   bool isHLG{}; // Plain HLG only: Dolby Vision RPU/configuration takes precedence.
   bool isHDR10{};
   bool hdr10AIMemoryLimited{};
   bool hdr10PlusSource{}; // Native source classification, independent of metadata admission.
   bool isHDR10Plus{}; // Selected decoded picture, not receiver HDR10+ transport.
-  std::array<ModeAdmission, 9> hdr10Processing{};
+  std::array<ModeAdmission, 10> hdr10Processing{};
   bool hdr10plus{}, playerLed{};
   LldvDisplay lldvDisplay;
   uint64_t lldvEdidGeneration{};
@@ -85,6 +85,7 @@ struct CDVPlaybackInfo
       case DVBRIDGE::OutputReason::TVLedModeRejected: return "tv-led-hdmi-mode-rejected";
       case DVBRIDGE::OutputReason::ActivationFailed: return "activation-failed";
       case DVBRIDGE::OutputReason::RestoreFailed: return "restoration-failed";
+      case DVBRIDGE::OutputReason::HDR10PlusAuthoredGuidance: return "hdr10plus-authored-guidance";
       case DVBRIDGE::OutputReason::NoHDR10PlusTransport: return "no-hdr10plus-transport";
       default: return "none";
     }
@@ -103,52 +104,52 @@ struct CDVPlaybackInfo
   template<class Output> static const char* Policy(const Output& output)
   {
     if constexpr (requires { output.sdrExpanded; })
-      if (output.sdrExpanded) return output.flags & HDR10 ? "HDR10 : Rendering" : "Dolby Vision : Rendering";
-    if (IsHDR10PlusDV(output)) return "Dolby Vision : Rendering";
+      if (output.sdrExpanded) return output.flags & HDR10 ? "HDR10 Rendering" : "Dolby Vision Rendering";
+    if (IsHDR10PlusDV(output)) return "Dolby Vision Rendering";
     switch (output.effective)
     {
-      case 2: return "HDR10 : Rendering";
-      case 3: return "HDR10 : LLDV Reference conversion";
-      case 4: return "Dolby Vision : Adaptive HDR Mapping";
-      case 5: return "Dolby Vision : Master Reference";
-      case 6: return "Dolby Vision : Adaptive HDR Mapping";
-      case 8: return "SDR : Conversion";
-      case 7: return output.flags & HDR10PLUS ? "HDR10+ : Conversion" : "HDR10 : Rendering";
-      default: return output.flags & HDR10 ? "HDR10 : Rendering" : "Dolby Vision : Reference";
+      case 2: return "HDR10 Rendering";
+      case 3: return "HDR10 LLDV Reference";
+      case 4: return "Dolby Vision Adaptive HDR Mapping (Legacy)";
+      case 5: return "Dolby Vision Master Reference";
+      case 6: return "Dolby Vision Adaptive HDR Mapping (Legacy)";
+      case 8: return "SDR Conversion";
+      case 7: return output.flags & HDR10PLUS ? "HDR10+ Conversion" : "HDR10 Rendering";
+      default: return output.flags & HDR10 ? "HDR10 Rendering" : "Dolby Vision Reference";
     }
   }
   static const char* RequestedPolicy(int mode, bool hdr10AI = false, bool hdr10PlusDV = false)
   {
-    if ((hdr10PlusDV || hdr10AI) && mode == 1) return "Dolby Vision : Rendering";
+    if ((hdr10PlusDV || hdr10AI) && mode == 1) return "Dolby Vision Rendering";
     switch(mode)
     {
-      case 0:return "Kodi : Default";
-      case 1:return "Dolby Vision : Reference";
-      case 2:return "HDR10 : Rendering";
-      case 3:return "HDR10 : LLDV Reference conversion";
-      case 4:return "Dolby Vision : Adaptive HDR Mapping";
-      case 5:return "Dolby Vision : Master Reference";
-      case 6:return "Dolby Vision : Adaptive HDR Mapping";
-      case 7:return "HDR10+ : Conversion";
-      case 8:return "SDR : Conversion";
-      case PlayerLedMode:return "Dolby Vision : LLDV Reference";
+      case 0:return "Kodi Default";
+      case 1:return "Dolby Vision Reference";
+      case 2:return "HDR10 Rendering";
+      case 3:return "HDR10 LLDV Reference";
+      case 4:return "Dolby Vision Adaptive HDR Mapping (Legacy)";
+      case 5:return "Dolby Vision Master Reference";
+      case 6:return "Dolby Vision Adaptive HDR Mapping (Legacy)";
+      case 7:return "HDR10+ Conversion";
+      case 8:return "SDR Conversion";
+      case PlayerLedMode:return "Dolby Vision LLDV Reference";
       default:return "";
     }
   }
 
   template<class Output> static std::string Mode(const Output& output)
   {
-    if (output.effective==8 && (output.flags & SDR)) return "SDR : Conversion";
-    if (!output.flags) return "Kodi default";
+    if (output.effective==8 && (output.flags & SDR)) return "SDR Conversion";
+    if (!output.flags) return "Kodi Default";
     if constexpr (requires { output.lldv; })
       if (output.lldv) return RequestedPolicy(PlayerLedMode);
     if constexpr (requires { output.sdrExpanded; })
       if (output.sdrExpanded) return Policy(output);
     if (IsHDR10PlusDV(output)) return Policy(output);
     std::string mode = output.flags & HDR10 ? Policy(output) :
-        output.effective == 6 ? "Dolby Vision : Adaptive HDR Mapping" :
-        output.effective == 5 ? "Dolby Vision : Master Reference" :
-        output.effective == 4 ? "Dolby Vision : Adaptive HDR Mapping" : "Dolby Vision : Reference";
+        output.effective == 6 ? "Dolby Vision Adaptive HDR Mapping (Legacy)" :
+        output.effective == 5 ? "Dolby Vision Master Reference" :
+        output.effective == 4 ? "Dolby Vision Adaptive HDR Mapping (Legacy)" : "Dolby Vision Reference";
     if (output.fallback)
       mode += " / compatibility fallback";
     return mode;

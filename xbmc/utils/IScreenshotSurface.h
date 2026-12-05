@@ -20,6 +20,8 @@ class CWinSystemBase;
 struct ScreenshotContext
 {
   CWinSystemBase& winSystem;
+  unsigned int maxWidth{0};
+  unsigned int maxHeight{0};
 };
 
 class IScreenshotSurface

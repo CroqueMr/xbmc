@@ -149,6 +149,9 @@ public:
    *  Must be called after CRenderManager::FrameMove has run this frame
    *  (which calls PrepareOverlays). Reads cached state; cheap.
    */
+#ifdef HAVE_DVBRIDGE
+  std::shared_ptr<const VideoPicture> ReferenceTestImage();
+#endif
   bool HasVisibleOverlay() const { return m_overlays.HasVisibleOverlay(m_presentsource); }
 
   /**

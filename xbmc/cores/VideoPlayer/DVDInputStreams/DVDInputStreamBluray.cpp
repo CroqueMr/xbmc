@@ -678,6 +678,7 @@ void CDVDInputStreamBluray::ProcessEvent() {
 
   case BD_EVENT_TITLE:
   {
+    ++m_playlistGeneration;
     m_hdmvPresentedTime = UINT64_MAX;
     m_hdmvProgramEnded = false;
     m_hdmvEndPending = false;
@@ -704,6 +705,7 @@ void CDVDInputStreamBluray::ProcessEvent() {
     break;
   }
   case BD_EVENT_PLAYLIST:
+    ++m_playlistGeneration;
     m_hdmvPresentedTime = UINT64_MAX;
     m_hdmvProgramEnded = false;
     m_hdmvEndPending = false;

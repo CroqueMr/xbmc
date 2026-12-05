@@ -2669,11 +2669,9 @@ CSampleBuffer* CActiveAE::SyncStream(CActiveAEStream *stream)
     CLog::Log(LOGDEBUG, "ActiveAE::SyncStream - average error {:f} dropped", error);
   }
 
-  // Without resampling, the player moves its clock to the audio once the error exceeds its own
-  // limit. Audio starting late is therefore left to the player, as skipping it would lose the
-  // start of the audio. The errors of TrueHD passthrough are scaled down, so they do not tell how
-  // late the audio is.
-  const bool clockFollowsAudio{!stream->m_resampleMode && !IsTrueHDPassthrough()};
+  // Leave late PCM startup to the player rather than skipping audible samples. For
+  // passthrough, correct the error here while the stream is muted for synchronization.
+  const bool clockFollowsAudio{!stream->m_resampleMode && m_mode != MODE_RAW};
   const auto keepAudible = [&](double syncError)
   {
     return fabs(syncError) <= threshold ||

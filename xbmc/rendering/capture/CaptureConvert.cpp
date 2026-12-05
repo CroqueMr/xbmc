@@ -120,7 +120,8 @@ bool ConvertColorManaged(const CaptureResult& result,
                          unsigned int height,
                          uint8_t* buffer,
                          AVPixelFormat destination = AV_PIX_FMT_BGRA,
-                         bool displaySDR = false)
+                         bool displaySDR = false,
+                         SwsContext** context = nullptr)
 {
   std::vector<uint8_t> expanded;
   const uint8_t* srcData = src0;
@@ -144,7 +145,7 @@ bool ConvertColorManaged(const CaptureResult& result,
   {
     AVFrame* srcFrame = av_frame_alloc();
     AVFrame* dstFrame = av_frame_alloc();
-    SwsContext* sws = sws_alloc_context();
+    SwsContext* sws = context && *context ? *context : sws_alloc_context();
     if (srcFrame && dstFrame && sws)
     {
       srcFrame->width = static_cast<int>(result.width);
@@ -220,7 +221,10 @@ bool ConvertColorManaged(const CaptureResult& result,
       else
         converted = true;
     }
-    sws_free_context(&sws);
+    if (!context || !converted)
+      sws_free_context(&sws);
+    if (context)
+      *context = sws;
     av_frame_free(&srcFrame);
     av_frame_free(&dstFrame);
   }
@@ -291,7 +295,8 @@ bool CaptureToBGRA(const CaptureResult& result,
   return RawToBGRA8(result, src0, width, height, buffer);
 }
 
-bool CaptureToDisplaySDR(const CaptureResult& result, CaptureResult& sdr)
+bool CaptureToDisplaySDR(const CaptureResult& result, CaptureResult& sdr,
+                         SwsContext** context)
 {
   if (!result.pixels || !result.width || !result.height || !result.colorEncodingVerified)
     return false;
@@ -304,7 +309,7 @@ bool CaptureToDisplaySDR(const CaptureResult& result, CaptureResult& sdr)
   const auto stride = result.width * (deep ? 8 : 4);
   auto pixels = std::make_unique<uint8_t[]>(static_cast<size_t>(stride) * result.height);
   const auto* src0 = CaptureSrcRow0(lock.data(), result.stride, result.height);
-  if (!ConvertColorManaged(result, src0, result.width, result.height, pixels.get(), format, true))
+  if (!ConvertColorManaged(result, src0, result.width, result.height, pixels.get(), format, true, context))
     return false;
 
   sdr.width = result.width;

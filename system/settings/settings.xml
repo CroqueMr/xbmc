@@ -2,275 +2,6 @@
 <settings version="1">
   <section id="player" label="14200" help="38100">
     <category id="videoplayer" label="14215" help="38103">
-      <group id="99" label="40810">
-        <setting id="dvbridge.playback" type="action" label="40811" help="40815">
-          <requirement>HAVE_DVBRIDGE</requirement><level>0</level>
-          <control type="button" format="action" />
-        </setting>
-        <setting id="dvbridge.masteroutput" type="integer" label="40916" help="40917">
-          <requirement>HAVE_DVBRIDGE</requirement><level>3</level><default>0</default>
-          <dependencies><dependency type="visible" setting="dvbridge.outputmode" operator="is">4</dependency></dependencies>
-          <constraints><options><option label="40918">0</option><option label="40919">1</option></options></constraints>
-          <control type="list" format="string" />
-        </setting>
-        <setting id="dvbridge.hdr10source" type="integer" label="40865" help="40870">
-          <requirement>HAVE_CB1_HDR10_AI</requirement><level>0</level><default>0</default>
-          <constraints><options>
-            <option label="40867">1</option><option label="40868">2</option>
-            <option label="41310">0</option><option label="41130">4</option>
-          </options></constraints>
-          <control type="list" format="string"><usedetails>true</usedetails></control>
-        </setting>
-        <setting id="dvbridge.hdr10plussource" type="integer" label="41012" help="41013">
-          <requirement>HAVE_CB1_HDR10_AI</requirement><level>0</level><default>0</default>
-          <constraints><options>
-            <option label="40970">3</option><option label="41014">5</option>
-            <option label="40866">0</option><option label="41130">4</option>
-          </options></constraints>
-          <control type="list" format="string"><usedetails>true</usedetails></control>
-        </setting>
-        <setting id="dvbridge.hybridsource" type="integer" label="41500" help="41501">
-          <requirement>HAVE_DVBRIDGE</requirement><level>0</level><default>0</default>
-          <constraints><options><option label="41502">0</option><option label="41503">1</option></options></constraints>
-          <control type="list" format="string" />
-        </setting>
-        <setting id="dvbridge.hlgsource" type="integer" label="41131" help="41132">
-          <requirement>HAVE_CB1_HDR10_AI</requirement><level>0</level><default>0</default>
-          <constraints><options><option label="40867">1</option><option label="41311">0</option><option label="41130">2</option></options></constraints>
-          <control type="list" format="string"><usedetails>true</usedetails></control>
-        </setting>
-        <setting id="dvbridge.sdrsource" type="integer" label="41510" help="41512">
-          <requirement>HAVE_CB1_HDR10_AI</requirement><level>0</level><default>0</default>
-          <constraints><options>
-            <option label="41511">0</option><option label="40822">1</option><option label="40867">2</option>
-          </options></constraints>
-          <control type="list" format="string"><usedetails>true</usedetails></control>
-        </setting>
-        <setting id="dvbridge.sdrpreset" type="integer" label="41133" help="41134">
-          <requirement>HAVE_DVBRIDGE</requirement><level>0</level><default>0</default>
-          <dependencies>
-            <dependency type="visible"><or>
-              <condition setting="dvbridge.outputmode">6</condition>
-              <condition setting="dvbridge.hdr10source">4</condition>
-              <condition setting="dvbridge.hdr10plussource">4</condition>
-              <condition setting="dvbridge.hlgsource">2</condition>
-            </or></dependency>
-          </dependencies>
-          <constraints><options><option label="41135">0</option><option label="41136">1</option><option label="41137">2</option></options></constraints>
-          <control type="list" format="string" />
-        </setting>
-        <setting id="dvbridge.sdrgamut" type="action" label="41270" help="41271">
-          <requirement>HAVE_DVBRIDGE</requirement><level>0</level>
-          <control type="button" format="action" />
-        </setting>
-        <setting id="dvbridge.sdrgamutvalue" type="integer" label="41270">
-          <requirement>HAVE_DVBRIDGE</requirement><level>3</level><visible>false</visible>
-          <default>0</default>
-          <constraints><options><option label="40984">0</option><option label="41272">2</option><option label="41273">1</option></options></constraints>
-          <control type="list" format="string" />
-        </setting>
-        <setting id="dvbridge.sdrpeak" type="number" label="41138" help="41134">
-          <requirement>HAVE_DVBRIDGE</requirement><level>0</level><default>100</default>
-          <dependencies>
-            <dependency type="visible"><or>
-              <condition setting="dvbridge.outputmode">6</condition>
-              <condition setting="dvbridge.hdr10source">4</condition>
-              <condition setting="dvbridge.hdr10plussource">4</condition>
-              <condition setting="dvbridge.hlgsource">2</condition>
-            </or></dependency>
-            <dependency type="visible"><condition setting="dvbridge.sdrpreset">2</condition></dependency>
-          </dependencies>
-          <constraints><minimum>20</minimum><maximum>500</maximum><step>0.1</step></constraints>
-          <control type="edit" format="string" />
-        </setting>
-        <setting id="dvbridge.sdrgamma" type="number" label="41139" help="41134">
-          <requirement>HAVE_DVBRIDGE</requirement><level>0</level><default>2.4</default>
-          <dependencies>
-            <dependency type="visible"><or>
-              <condition setting="dvbridge.outputmode">6</condition>
-              <condition setting="dvbridge.hdr10source">4</condition>
-              <condition setting="dvbridge.hdr10plussource">4</condition>
-              <condition setting="dvbridge.hlgsource">2</condition>
-            </or></dependency>
-            <dependency type="visible"><condition setting="dvbridge.sdrpreset">2</condition></dependency>
-          </dependencies>
-          <constraints><minimum>1.8</minimum><maximum>2.8</maximum><step>0.1</step></constraints>
-          <control type="edit" format="string" />
-        </setting>
-        <setting id="dvbridge.sdrblack" type="number" label="41140" help="41134">
-          <requirement>HAVE_DVBRIDGE</requirement><level>0</level><default>0</default>
-          <dependencies>
-            <dependency type="visible"><or>
-              <condition setting="dvbridge.outputmode">6</condition>
-              <condition setting="dvbridge.hdr10source">4</condition>
-              <condition setting="dvbridge.hdr10plussource">4</condition>
-              <condition setting="dvbridge.hlgsource">2</condition>
-            </or></dependency>
-            <dependency type="visible"><condition setting="dvbridge.sdrpreset">2</condition></dependency>
-          </dependencies>
-          <constraints><minimum>0</minimum><maximum>5</maximum><step>0.001</step></constraints>
-          <control type="edit" format="string" />
-        </setting>
-        <setting id="dvbridge.lldvformat" type="action" label="41200" help="41201">
-          <requirement>HAVE_DVBRIDGE</requirement><level>0</level>
-          <control type="button" format="action" />
-        </setting>
-        <setting id="dvbridge.lldvformatvalue" type="integer" label="41200">
-          <requirement>HAVE_DVBRIDGE</requirement><level>3</level><visible>false</visible>
-          <default>0</default><constraints><minimum>0</minimum><maximum>8</maximum></constraints>
-          <control type="list" format="integer" />
-        </setting>
-        <setting id="dvbridge.outputmode" type="integer" label="40811" help="40815">
-          <requirement>HAVE_DVBRIDGE</requirement>
-          <level>0</level><visible>false</visible>
-          <default>4</default>
-          <constraints>
-            <options>
-              <option label="40812">0</option>
-              <option label="40913">4</option>
-              <option label="40914">5</option>
-              <option label="40814">2</option>
-              <option label="40813">1</option><option label="41130">6</option><option label="41221">7</option>
-            </options>
-          </constraints>
-          <control type="list" format="string"><usedetails>true</usedetails></control>
-        </setting>
-        <setting id="dvbridge.hdr10method" type="integer" label="40820" help="40821">
-          <requirement>HAVE_DVBRIDGE</requirement>
-          <level>2</level><default>0</default><visible>false</visible>
-          <constraints><options>
-            <option label="40822">0</option><option label="40823">1</option><option label="40922">2</option>
-          </options></constraints>
-          <control type="list" format="string"><usedetails>true</usedetails></control>
-        </setting>
-        <setting id="dvbridge.expertpeak" type="number" label="41030" help="41031">
-          <requirement>HAVE_DVBRIDGE</requirement><level>0</level><default>0</default>
-          <dependencies><dependency type="visible"><and><condition setting="dvbridge.outputmode" operator="is">1</condition><condition setting="dvbridge.hdr10method" operator="is">1</condition></and></dependency></dependencies>
-          <constraints><minimum>0</minimum><maximum>10000</maximum><step>0.1</step></constraints>
-          <control type="edit" format="string" />
-        </setting>
-        <setting id="dvbridge.expertblack" type="integer" label="41032" help="41033">
-          <requirement>HAVE_DVBRIDGE</requirement><level>0</level><default>0</default>
-          <dependencies><dependency type="visible"><and><condition setting="dvbridge.outputmode" operator="is">1</condition><condition setting="dvbridge.hdr10method" operator="is">1</condition></and></dependency></dependencies>
-          <constraints><options><option label="41034">0</option><option label="41035">1</option><option label="41036">2</option><option label="41037">3</option></options></constraints>
-          <control type="list" format="string" />
-        </setting>
-        <setting id="dvbridge.expertblackcustom" type="number" label="41038" help="41039">
-          <requirement>HAVE_DVBRIDGE</requirement><level>0</level><default>0</default>
-          <dependencies><dependency type="visible"><and><and><condition setting="dvbridge.outputmode" operator="is">1</condition><condition setting="dvbridge.hdr10method" operator="is">1</condition></and><condition setting="dvbridge.expertblack" operator="is">3</condition></and></dependency></dependencies>
-          <constraints><minimum>0</minimum><maximum>0.5</maximum><step>0.0001</step></constraints>
-          <control type="edit" format="string" />
-        </setting>
-        <setting id="dvbridge.expertblackcustomset" type="boolean">
-          <requirement>HAVE_DVBRIDGE</requirement><level>3</level><default>false</default><visible>false</visible>
-          <control type="toggle" />
-        </setting>
-        <setting id="dvbridge.expertgamut" type="integer" label="41040" help="41041">
-          <requirement>HAVE_DVBRIDGE</requirement><level>0</level><default>2</default>
-          <dependencies><dependency type="visible"><and><condition setting="dvbridge.outputmode" operator="is">1</condition><condition setting="dvbridge.hdr10method" operator="is">1</condition></and></dependency></dependencies>
-          <constraints><options><option label="40839">2</option><option label="40840">3</option><option label="40838">1</option></options></constraints>
-          <control type="list" format="string" />
-        </setting>
-        <setting id="dvbridge.tvpeak" type="number" label="40829" help="40830">
-          <requirement>HAVE_DVBRIDGE</requirement>
-          <level>0</level><default>0</default>
-          <dependencies><dependency type="visible"><or>
-            <and><or><condition setting="dvbridge.outputmode" operator="is">0</condition><condition setting="dvbridge.outputmode" operator="is">4</condition></or><condition setting="dvbridge.cmv40" operator="is">3</condition><condition setting="dvbridge.cmv40trigger" operator="is">0</condition></and>
-            <condition setting="dvbridge.outputmode" operator="is">3</condition>
-            <condition setting="dvbridge.outputmode" operator="is">5</condition>
-            <condition setting="dvbridge.hdr10source" operator="is">2</condition>
-          </or></dependency></dependencies>
-          <constraints><minimum>0</minimum><maximum>10000</maximum><step>1</step></constraints>
-          <control type="edit" format="number" />
-        </setting>
-        <setting id="dvbridge.tvpanel" type="integer" label="40831" help="40832">
-          <requirement>HAVE_DVBRIDGE</requirement>
-          <level>2</level><default>0</default>
-          <visible>false</visible>
-          <constraints><options><option label="40833">0</option><option label="40834">1</option><option label="40835">2</option></options></constraints>
-          <control type="spinner" format="string" />
-        </setting>
-        <setting id="dvbridge.tvgamut" type="integer" label="40836" help="40837">
-          <requirement>HAVE_DVBRIDGE</requirement>
-          <level>0</level><default>2</default>
-          <dependencies><dependency type="visible"><or>
-            <condition setting="dvbridge.outputmode" operator="is">3</condition>
-            <condition setting="dvbridge.outputmode" operator="is">5</condition>
-            <condition setting="dvbridge.hdr10source" operator="is">2</condition>
-          </or></dependency></dependencies>
-          <constraints><options><option label="40833">0</option><option label="40838">1</option><option label="40839">2</option><option label="40840">3</option></options></constraints>
-          <control type="spinner" format="string" />
-        </setting>
-        <setting id="dvbridge.enhancedinfo" type="boolean" label="40816" help="40817">
-          <requirement>HAVE_DVBRIDGE</requirement>
-          <level>2</level>
-          <default>true</default>
-          <control type="toggle" />
-        </setting>
-        <setting id="dvbridge.configureprofile" type="action" label="40853" help="40854">
-          <requirement>HAVE_DVBRIDGE</requirement><level>0</level>
-          <dependencies><dependency type="visible"><or>
-            <condition setting="dvbridge.outputmode" operator="is">3</condition>
-            <condition setting="dvbridge.outputmode" operator="is">5</condition>
-            <condition setting="dvbridge.hdr10source" operator="is">2</condition>
-          </or></dependency></dependencies>
-          <control type="button" format="action" />
-        </setting>
-        <setting id="dvbridge.startupmode" type="boolean" label="40857" help="40858">
-          <requirement>HAVE_DVBRIDGE</requirement><level>2</level><default>false</default>
-          <control type="toggle" />
-        </setting>
-        <setting id="dvbridge.disablel2" type="boolean" label="40925" help="40926">
-          <requirement>HAVE_DVBRIDGE</requirement><level>3</level><default>false</default>
-          <dependencies><dependency type="visible"><or>
-            <condition setting="dvbridge.outputmode" operator="is">0</condition>
-            <condition setting="dvbridge.outputmode" operator="is">4</condition><condition setting="dvbridge.outputmode" operator="is">7</condition>
-          </or></dependency></dependencies>
-          <control type="toggle" />
-        </setting>
-        <setting id="dvbridge.cmv40" type="integer" label="40980" help="40981">
-          <requirement>HAVE_DVBRIDGE</requirement><level>2</level><default>0</default>
-          <dependencies><dependency type="visible"><or>
-            <condition setting="dvbridge.outputmode" operator="is">0</condition>
-            <condition setting="dvbridge.outputmode" operator="is">4</condition><condition setting="dvbridge.outputmode" operator="is">7</condition>
-          </or></dependency></dependencies>
-          <constraints><options>
-            <option label="231">0</option><option label="40982">1</option>
-            <option label="40983">2</option><option label="40984">3</option><option label="40985">4</option>
-          </options></constraints>
-          <control type="spinner" format="string" />
-        </setting>
-        <setting id="dvbridge.cmv40trigger" type="integer" label="40986" help="40987">
-          <requirement>HAVE_DVBRIDGE</requirement><level>2</level><default>0</default>
-          <dependencies>
-            <dependency type="visible" setting="dvbridge.cmv40" operator="is">3</dependency>
-            <dependency type="visible"><or><condition setting="dvbridge.outputmode" operator="is">0</condition><condition setting="dvbridge.outputmode" operator="is">4</condition><condition setting="dvbridge.outputmode" operator="is">7</condition></or></dependency>
-          </dependencies>
-          <constraints><options>
-            <option label="40988">0</option><option label="40989">1000</option>
-            <option label="40990">2000</option><option label="40991">4000</option><option label="40992">10000</option>
-          </options></constraints>
-          <control type="spinner" format="string" />
-        </setting>
-        <setting id="dvbridge.cmv40headroom" type="integer" label="40993" help="40994" parent="dvbridge.cmv40">
-          <requirement>HAVE_DVBRIDGE</requirement><level>2</level><default>20</default>
-          <dependencies>
-            <dependency type="visible" setting="dvbridge.cmv40" operator="is">4</dependency>
-            <dependency type="visible"><or><condition setting="dvbridge.outputmode" operator="is">0</condition><condition setting="dvbridge.outputmode" operator="is">4</condition><condition setting="dvbridge.outputmode" operator="is">7</condition></or></dependency>
-          </dependencies>
-          <constraints><minimum>0</minimum><maximum>50</maximum><step>1</step></constraints>
-          <control type="edit" format="integer" />
-        </setting>
-        <setting id="dvbridge.felupscaling" type="integer" label="40907" help="40908">
-          <requirement>HAVE_DVBRIDGE</requirement><level>3</level><default>0</default>
-          <constraints><options><option label="40910">0</option><option label="40909">1</option><option label="40995">2</option></options></constraints>
-          <control type="list" format="string" />
-        </setting>
-        <setting id="dvbridge.resetsettings" type="action" label="41513" help="41514">
-          <requirement>HAVE_DVBRIDGE</requirement><level>0</level>
-          <control type="button" format="action" />
-        </setting>
-      </group>
       <group id="1" label="14230">
         <setting id="videoplayer.autoplaynextitem" type="list[integer]" label="13433" help="36152">
           <constraints>
@@ -418,16 +149,6 @@
           </constraints>
           <control type="spinner" format="string" />
         </setting>
-        <setting id="videoplayer.upscaler1080pandabove" type="integer" label="41302" help="41304">
-          <requirement>HAVE_DVBRIDGE</requirement><level>0</level><default>-1</default>
-          <constraints><options>cb1upscalers</options></constraints>
-          <control type="list" format="string" />
-        </setting>
-        <setting id="videoplayer.upscalerbelow1080p" type="integer" label="41303" help="41304">
-          <requirement>HAVE_DVBRIDGE</requirement><level>0</level><default>-1</default>
-          <constraints><options>cb1upscalers</options></constraints>
-          <control type="list" format="string" />
-        </setting>
         <setting id="videoplayer.usesuperresolution" type="boolean" label="13417" help="39194">
           <requirement>HAS_DX</requirement>
           <dependencies>
@@ -574,6 +295,87 @@
           <control type="toggle" />
         </setting>
       </group>
+      <group id="40" label="41518">
+        <requirement>HAVE_DVBRIDGE</requirement>
+        <setting id="videoplayer.upscalingrule" type="integer" label="41346" help="41347">
+          <requirement>HAVE_DVBRIDGE</requirement>
+          <level>0</level>
+          <default>0</default>
+          <constraints><options>
+            <option label="41348">0</option>
+            <option label="41349">1</option>
+            <option label="41350">2</option>
+            <option label="41351">3</option>
+          </options></constraints>
+          <control type="list" format="string" />
+        </setting>
+        <setting id="videoplayer.upscaler1080pandabove" type="integer" label="41302" help="41304">
+          <requirement>HAVE_DVBRIDGE</requirement>
+          <level>0</level>
+          <default>-1</default>
+          <dependencies><dependency type="visible" setting="videoplayer.upscalingrule" operator="is">1</dependency></dependencies>
+          <constraints><options>cb1upscalers</options></constraints>
+          <control type="list" format="string" />
+        </setting>
+        <setting id="videoplayer.upscalerbelow1080p" type="integer" label="41303" help="41304">
+          <requirement>HAVE_DVBRIDGE</requirement>
+          <level>0</level>
+          <default>-1</default>
+          <dependencies><dependency type="visible" setting="videoplayer.upscalingrule" operator="is">1</dependency></dependencies>
+          <constraints><options>cb1upscalers</options></constraints>
+          <control type="list" format="string" />
+        </setting>
+        <setting id="videoplayer.upscalerupto30fps" type="integer" label="41354" help="41356">
+          <requirement>HAVE_DVBRIDGE</requirement>
+          <level>0</level>
+          <default>-1</default>
+          <dependencies><dependency type="visible" setting="videoplayer.upscalingrule" operator="is">2</dependency></dependencies>
+          <constraints><options>cb1upscalers</options></constraints>
+          <control type="list" format="string" />
+        </setting>
+        <setting id="videoplayer.upscalerabove30fps" type="integer" label="41355" help="41356">
+          <requirement>HAVE_DVBRIDGE</requirement>
+          <level>0</level>
+          <default>-1</default>
+          <dependencies><dependency type="visible" setting="videoplayer.upscalingrule" operator="is">2</dependency></dependencies>
+          <constraints><options>cb1upscalers</options></constraints>
+          <control type="list" format="string" />
+        </setting>
+        <setting id="videoplayer.upscalerfolderpath" type="path" label="41317" help="41313">
+          <requirement>HAVE_DVBRIDGE</requirement>
+          <level>0</level>
+          <default></default>
+          <dependencies><dependency type="visible" setting="videoplayer.upscalingrule" operator="is">3</dependency></dependencies>
+          <constraints><allowempty>true</allowempty><writable>false</writable><sources><source>videos</source></sources></constraints>
+          <control type="button" format="path"><heading>41317</heading></control>
+        </setting>
+        <setting id="videoplayer.upscalerfoldermethod" type="integer" label="41357" help="41313">
+          <requirement>HAVE_DVBRIDGE</requirement>
+          <level>0</level>
+          <default>-1</default>
+          <dependencies><dependency type="visible" setting="videoplayer.upscalingrule" operator="is">3</dependency></dependencies>
+          <constraints><options>cb1upscalers</options></constraints>
+          <control type="list" format="string" />
+        </setting>
+        <setting id="videoplayer.upscalerdefault" type="integer" label="41352" help="41353">
+          <requirement>HAVE_DVBRIDGE</requirement>
+          <level>0</level>
+          <default>-1</default>
+          <constraints><options>cb1upscalers</options></constraints>
+          <control type="list" format="string" />
+        </setting>
+        <setting id="videoplayer.upscalerfolderrule" type="string" label="41312">
+          <requirement>HAVE_DVBRIDGE</requirement>
+          <level>4</level>
+          <default></default>
+          <constraints><allowempty>true</allowempty></constraints>
+          <control type="edit" format="string" />
+        </setting>
+        <setting id="videoplayer.upscalingmigrated" type="boolean" label="41346">
+          <requirement>HAVE_DVBRIDGE</requirement><level>4</level><default>false</default>
+          <control type="toggle" />
+        </setting>
+      </group>
       <group id="4" label="14232">
         <setting id="videoplayer.stereoscopicplaybackmode" type="integer" label="36520" help="36537">
           <level>2</level>
@@ -607,6 +409,329 @@
             <dependency type="enable" setting="videoplayer.teletextenabled" operator="is">true</dependency>
           </dependencies>
           <control type="toggle" />
+        </setting>
+      </group>
+    </category>
+    <category id="cb1playback" label="43800" help="0">
+      <group id="1">
+        <requirement>HAVE_DVBRIDGE</requirement>
+        <setting id="dvbridge.playback" type="action" label="40811" help="42815">
+          <requirement>HAVE_DVBRIDGE</requirement><level>0</level>
+          <control type="button" format="action" />
+        </setting>
+        <setting id="dvbridge.masteroutput" type="integer" label="40916" help="40917">
+          <requirement>HAVE_DVBRIDGE</requirement><level>3</level><default>0</default>
+          <dependencies><dependency type="visible" setting="dvbridge.outputmode" operator="is">4</dependency></dependencies>
+          <constraints><options><option label="40918">0</option><option label="40919">1</option></options></constraints>
+          <control type="list" format="string" />
+        </setting>
+        <setting id="dvbridge.lldvformat" parent="dvbridge.playback" type="action" label="41200" help="41201">
+          <requirement>HAVE_DVBRIDGE</requirement><level>0</level>
+          <dependencies><dependency type="visible" setting="dvbridge.outputmode" operator="is">7</dependency></dependencies>
+          <control type="button" format="action" />
+        </setting>
+        <setting id="dvbridge.hdr10source" type="integer" label="40865" help="40870">
+          <requirement>HAVE_CB1_HDR10_AI</requirement><level>0</level><default>0</default>
+          <constraints><options>
+            <option label="40867">1</option><option label="42868">2</option>
+            <option label="41310">0</option><option label="41130">4</option>
+          </options></constraints>
+          <control type="list" format="string"><usedetails>true</usedetails></control>
+        </setting>
+        <setting id="dvbridge.hdr10plussource" type="integer" label="41012" help="41013">
+          <requirement>HAVE_CB1_HDR10_AI</requirement><level>0</level><default>0</default>
+          <constraints><options>
+            <option label="40970">3</option><option label="41014">5</option>
+            <option label="40866">0</option><option label="41130">4</option>
+          </options></constraints>
+          <control type="list" format="string"><usedetails>true</usedetails></control>
+        </setting>
+        <setting id="dvbridge.hlgsource" type="integer" label="41131" help="41132">
+          <requirement>HAVE_CB1_HDR10_AI</requirement><level>0</level><default>0</default>
+          <constraints><options><option label="40867">1</option><option label="41311">0</option><option label="41130">2</option></options></constraints>
+          <control type="list" format="string"><usedetails>true</usedetails></control>
+        </setting>
+        <setting id="dvbridge.sdrsource" type="integer" label="41510" help="43512">
+          <requirement>HAVE_DVBRIDGE</requirement><level>0</level><default>0</default>
+          <constraints><options><option label="42656">0</option><option label="40867">2</option><option label="42602">6</option><option label="42629">7</option></options></constraints>
+          <control type="list" format="string"><usedetails>true</usedetails></control>
+        </setting>
+        <setting id="dvbridge.curvehdrpeak" type="number" label="42604">
+          <requirement>HAVE_DVBRIDGE</requirement><level>1</level><default>1000</default>
+          <dependencies><dependency type="visible"><or>
+            <condition setting="dvbridge.sdrsource">7</condition>
+          </or></dependency></dependencies>
+          <constraints><minimum>50</minimum><maximum>10000</maximum><step>1</step></constraints>
+          <control type="edit" format="string" />
+        </setting>
+        <setting id="dvbridge.hybridsource" type="integer" label="41500" help="41501">
+          <requirement>HAVE_DVBRIDGE</requirement><level>0</level><default>0</default>
+          <constraints><options><option label="41502">0</option><option label="41503">1</option></options></constraints>
+          <control type="list" format="string" />
+        </setting>
+        <setting id="dvbridge.legacycircuits" type="boolean" label="42727" help="42728">
+          <requirement>HAVE_DVBRIDGE</requirement><level>0</level><default>false</default>
+          <control type="toggle" />
+        </setting>
+        <setting id="dvbridge.sdrpreset" type="integer" label="41133" help="41134">
+          <requirement>HAVE_DVBRIDGE</requirement><level>0</level><default>0</default>
+          <dependencies>
+            <dependency type="visible"><or>
+              <condition setting="dvbridge.outputmode">6</condition>
+              <condition setting="dvbridge.sdrsource">6</condition>
+              <condition setting="dvbridge.hdr10source">4</condition>
+              <condition setting="dvbridge.hdr10plussource">4</condition>
+              <condition setting="dvbridge.hlgsource">2</condition>
+            </or></dependency>
+          </dependencies>
+          <constraints><options><option label="41135">0</option><option label="41136">1</option><option label="41137">2</option></options></constraints>
+          <control type="list" format="string" />
+        </setting>
+        <setting id="dvbridge.sdrgamut" type="action" label="41270" help="41271">
+          <requirement>HAVE_DVBRIDGE</requirement><level>0</level>
+          <dependencies>
+            <dependency type="visible"><or>
+              <condition setting="dvbridge.outputmode">6</condition>
+              <condition setting="dvbridge.sdrsource">6</condition>
+              <condition setting="dvbridge.hdr10source">4</condition>
+              <condition setting="dvbridge.hdr10plussource">4</condition>
+              <condition setting="dvbridge.hlgsource">2</condition>
+            </or></dependency>
+          </dependencies>
+          <control type="button" format="action" />
+        </setting>
+        <setting id="dvbridge.sdrgamutvalue" type="integer" label="41270">
+          <requirement>HAVE_DVBRIDGE</requirement><level>3</level><visible>false</visible>
+          <default>0</default>
+          <constraints><options><option label="40984">0</option><option label="41272">2</option><option label="41273">1</option></options></constraints>
+          <control type="list" format="string" />
+        </setting>
+        <setting id="dvbridge.sdrpeak" type="number" label="41138" help="41134">
+          <requirement>HAVE_DVBRIDGE</requirement><level>0</level><default>100</default>
+          <dependencies>
+            <dependency type="visible"><or>
+              <condition setting="dvbridge.outputmode">6</condition>
+              <condition setting="dvbridge.sdrsource">6</condition>
+              <condition setting="dvbridge.hdr10source">4</condition>
+              <condition setting="dvbridge.hdr10plussource">4</condition>
+              <condition setting="dvbridge.hlgsource">2</condition>
+            </or></dependency>
+            <dependency type="visible"><condition setting="dvbridge.sdrpreset">2</condition></dependency>
+          </dependencies>
+          <constraints><minimum>20</minimum><maximum>500</maximum><step>0.1</step></constraints>
+          <control type="edit" format="string" />
+        </setting>
+        <setting id="dvbridge.sdrgamma" type="number" label="41139" help="41134">
+          <requirement>HAVE_DVBRIDGE</requirement><level>0</level><default>2.4</default>
+          <dependencies>
+            <dependency type="visible"><or>
+              <condition setting="dvbridge.outputmode">6</condition>
+              <condition setting="dvbridge.sdrsource">6</condition>
+              <condition setting="dvbridge.hdr10source">4</condition>
+              <condition setting="dvbridge.hdr10plussource">4</condition>
+              <condition setting="dvbridge.hlgsource">2</condition>
+            </or></dependency>
+            <dependency type="visible"><condition setting="dvbridge.sdrpreset">2</condition></dependency>
+          </dependencies>
+          <constraints><minimum>1.8</minimum><maximum>2.8</maximum><step>0.1</step></constraints>
+          <control type="edit" format="string" />
+        </setting>
+        <setting id="dvbridge.sdrblack" type="number" label="41140" help="41134">
+          <requirement>HAVE_DVBRIDGE</requirement><level>0</level><default>0</default>
+          <dependencies>
+            <dependency type="visible"><or>
+              <condition setting="dvbridge.outputmode">6</condition>
+              <condition setting="dvbridge.sdrsource">6</condition>
+              <condition setting="dvbridge.hdr10source">4</condition>
+              <condition setting="dvbridge.hdr10plussource">4</condition>
+              <condition setting="dvbridge.hlgsource">2</condition>
+            </or></dependency>
+            <dependency type="visible"><condition setting="dvbridge.sdrpreset">2</condition></dependency>
+          </dependencies>
+          <constraints><minimum>0</minimum><maximum>5</maximum><step>0.001</step></constraints>
+          <control type="edit" format="string" />
+        </setting>
+        <setting id="dvbridge.lldvformatvalue" type="integer" label="41200">
+          <requirement>HAVE_DVBRIDGE</requirement><level>3</level><visible>false</visible>
+          <default>0</default><constraints><minimum>0</minimum><maximum>8</maximum></constraints>
+          <control type="list" format="integer" />
+        </setting>
+        <setting id="dvbridge.outputmode" type="integer" label="40811" help="42815">
+          <requirement>HAVE_DVBRIDGE</requirement>
+          <level>0</level><visible>false</visible>
+          <default>4</default>
+          <constraints>
+            <options>
+              <option label="40812">0</option>
+              <option label="40913">4</option>
+              <option label="42914">5</option>
+              <option label="40814">2</option>
+              <option label="40813">1</option><option label="41130">6</option><option label="41221">7</option>
+            </options>
+          </constraints>
+          <control type="list" format="string"><usedetails>true</usedetails></control>
+        </setting>
+        <setting id="dvbridge.hdr10method" type="integer" label="40820" help="40821">
+          <requirement>HAVE_DVBRIDGE</requirement>
+          <level>2</level><default>0</default><visible>false</visible>
+          <constraints><options>
+            <option label="40822">0</option><option label="40823">1</option><option label="40922">2</option>
+          </options></constraints>
+          <control type="list" format="string"><usedetails>true</usedetails></control>
+        </setting>
+        <setting id="dvbridge.expertpeak" type="number" label="41030" help="41031">
+          <requirement>HAVE_DVBRIDGE</requirement><level>0</level><default>0</default>
+          <dependencies><dependency type="visible"><and><condition setting="dvbridge.outputmode" operator="is">1</condition><condition setting="dvbridge.hdr10method" operator="is">1</condition></and></dependency></dependencies>
+          <constraints><minimum>0</minimum><maximum>10000</maximum><step>0.1</step></constraints>
+          <control type="edit" format="string" />
+        </setting>
+        <setting id="dvbridge.expertblack" type="integer" label="41032" help="41033">
+          <requirement>HAVE_DVBRIDGE</requirement><level>0</level><default>0</default>
+          <dependencies><dependency type="visible"><and><condition setting="dvbridge.outputmode" operator="is">1</condition><condition setting="dvbridge.hdr10method" operator="is">1</condition></and></dependency></dependencies>
+          <constraints><options><option label="41034">0</option><option label="41035">1</option><option label="41036">2</option><option label="41037">3</option></options></constraints>
+          <control type="list" format="string" />
+        </setting>
+        <setting id="dvbridge.expertblackcustom" type="number" label="41038" help="41039">
+          <requirement>HAVE_DVBRIDGE</requirement><level>0</level><default>0</default>
+          <dependencies><dependency type="visible"><and><and><condition setting="dvbridge.outputmode" operator="is">1</condition><condition setting="dvbridge.hdr10method" operator="is">1</condition></and><condition setting="dvbridge.expertblack" operator="is">3</condition></and></dependency></dependencies>
+          <constraints><minimum>0</minimum><maximum>0.5</maximum><step>0.0001</step></constraints>
+          <control type="edit" format="string" />
+        </setting>
+        <setting id="dvbridge.expertblackcustomset" type="boolean">
+          <requirement>HAVE_DVBRIDGE</requirement><level>3</level><default>false</default><visible>false</visible>
+          <control type="toggle" />
+        </setting>
+        <setting id="dvbridge.expertgamut" type="integer" label="41040" help="41041">
+          <requirement>HAVE_DVBRIDGE</requirement><level>0</level><default>2</default>
+          <dependencies><dependency type="visible"><and><condition setting="dvbridge.outputmode" operator="is">1</condition><condition setting="dvbridge.hdr10method" operator="is">1</condition></and></dependency></dependencies>
+          <constraints><options><option label="40839">2</option><option label="40840">3</option><option label="40838">1</option></options></constraints>
+          <control type="list" format="string" />
+        </setting>
+        <setting id="dvbridge.tvpeak" type="number" label="40829" help="40830">
+          <requirement>HAVE_DVBRIDGE</requirement>
+          <level>0</level><default>0</default>
+          <dependencies><dependency type="visible"><or>
+            <and><or><condition setting="dvbridge.outputmode" operator="is">0</condition><condition setting="dvbridge.outputmode" operator="is">4</condition></or><condition setting="dvbridge.cmv40" operator="is">3</condition><condition setting="dvbridge.cmv40trigger" operator="is">0</condition></and>
+            <condition on="property" name="cb1usesadaptiveprofile" setting="dvbridge.outputmode" />
+            <condition on="property" name="cb1usesadaptiveprofile" setting="dvbridge.hdr10source" />
+          </or></dependency></dependencies>
+          <constraints><minimum>0</minimum><maximum>10000</maximum><step>1</step></constraints>
+          <control type="edit" format="number" />
+        </setting>
+        <setting id="dvbridge.tvpanel" type="integer" label="40831" help="40832">
+          <requirement>HAVE_DVBRIDGE</requirement>
+          <level>2</level><default>0</default>
+          <visible>false</visible>
+          <constraints><options><option label="40833">0</option><option label="40834">1</option><option label="40835">2</option></options></constraints>
+          <control type="spinner" format="string" />
+        </setting>
+        <setting id="dvbridge.tvgamut" type="integer" label="40836" help="40837">
+          <requirement>HAVE_DVBRIDGE</requirement>
+          <level>0</level><default>2</default>
+          <dependencies><dependency type="visible"><or>
+            <condition on="property" name="cb1usesadaptiveprofile" setting="dvbridge.outputmode" />
+            <condition on="property" name="cb1usesadaptiveprofile" setting="dvbridge.hdr10source" />
+          </or></dependency></dependencies>
+          <constraints><options><option label="40833">0</option><option label="40838">1</option><option label="40839">2</option><option label="40840">3</option></options></constraints>
+          <control type="spinner" format="string" />
+        </setting>
+        <setting id="dvbridge.enhancedinfo" type="boolean" label="40816" help="40817">
+          <requirement>HAVE_DVBRIDGE</requirement>
+          <level>2</level>
+          <default>true</default>
+          <control type="toggle" />
+        </setting>
+        <setting id="dvbridge.configureprofile" type="action" label="40853" help="40854">
+          <requirement>HAVE_DVBRIDGE</requirement><level>0</level>
+          <dependencies><dependency type="visible"><or>
+            <condition on="property" name="cb1usesadaptiveprofile" setting="dvbridge.outputmode" />
+            <condition on="property" name="cb1usesadaptiveprofile" setting="dvbridge.hdr10source" />
+          </or></dependency></dependencies>
+          <control type="button" format="action" />
+        </setting>
+        <setting id="dvbridge.startupmode" type="boolean" label="40857" help="40858">
+          <requirement>HAVE_DVBRIDGE</requirement><level>2</level><default>false</default>
+          <control type="toggle" />
+        </setting>
+        <setting id="dvbridge.disablel2" type="boolean" label="40925" help="42926">
+          <requirement>HAVE_DVBRIDGE</requirement><level>3</level><default>false</default>
+          <dependencies><dependency type="visible"><or>
+            <condition setting="dvbridge.outputmode" operator="is">0</condition>
+            <condition setting="dvbridge.outputmode" operator="is">4</condition><condition setting="dvbridge.outputmode" operator="is">7</condition>
+          </or></dependency></dependencies>
+          <control type="toggle" />
+        </setting>
+        <setting id="dvbridge.cmv40" type="integer" label="40980" help="42981">
+          <requirement>HAVE_DVBRIDGE</requirement><level>2</level><default>0</default>
+          <dependencies><dependency type="visible"><or>
+            <condition setting="dvbridge.outputmode" operator="is">0</condition>
+            <condition setting="dvbridge.outputmode" operator="is">4</condition><condition setting="dvbridge.outputmode" operator="is">7</condition>
+          </or></dependency></dependencies>
+          <constraints><options>
+            <option label="231">0</option><option label="40982">1</option>
+            <option label="40983">2</option><option label="40984">3</option><option label="40985">4</option>
+          </options></constraints>
+          <control type="spinner" format="string" />
+        </setting>
+        <setting id="dvbridge.cmv40trigger" type="integer" label="40986" help="40987">
+          <requirement>HAVE_DVBRIDGE</requirement><level>2</level><default>0</default>
+          <dependencies>
+            <dependency type="visible" setting="dvbridge.cmv40" operator="is">3</dependency>
+            <dependency type="visible"><or><condition setting="dvbridge.outputmode" operator="is">0</condition><condition setting="dvbridge.outputmode" operator="is">4</condition><condition setting="dvbridge.outputmode" operator="is">7</condition></or></dependency>
+          </dependencies>
+          <constraints><options>
+            <option label="40988">0</option><option label="40989">1000</option>
+            <option label="40990">2000</option><option label="40991">4000</option><option label="40992">10000</option>
+          </options></constraints>
+          <control type="spinner" format="string" />
+        </setting>
+        <setting id="dvbridge.cmv40headroom" type="integer" label="40993" help="40994" parent="dvbridge.cmv40">
+          <requirement>HAVE_DVBRIDGE</requirement><level>2</level><default>20</default>
+          <dependencies>
+            <dependency type="visible" setting="dvbridge.cmv40" operator="is">4</dependency>
+            <dependency type="visible"><or><condition setting="dvbridge.outputmode" operator="is">0</condition><condition setting="dvbridge.outputmode" operator="is">4</condition><condition setting="dvbridge.outputmode" operator="is">7</condition></or></dependency>
+          </dependencies>
+          <constraints><minimum>0</minimum><maximum>50</maximum><step>1</step></constraints>
+          <control type="edit" format="integer" />
+        </setting>
+        <setting id="dvbridge.felupscaling" type="integer" label="40907" help="42908">
+          <requirement>HAVE_DVBRIDGE</requirement><level>3</level><default>0</default>
+          <constraints><options><option label="40910">0</option><option label="40909">1</option><option label="42995">2</option></options></constraints>
+          <control type="list" format="string" />
+        </setting>
+        <setting id="dvbridge.resetsettings" type="action" label="41513" help="41514">
+          <requirement>HAVE_DVBRIDGE</requirement><level>0</level>
+          <control type="button" format="action" />
+        </setting>
+      </group>
+    </category>
+    <category id="cb1profiles" label="43801" help="0">
+      <group id="1">
+        <requirement>HAVE_DVBRIDGE</requirement>
+        <setting id="dvbridge.processingtweaks" type="boolean" label="42663" help="42664">
+          <requirement>HAVE_DVBRIDGE</requirement><level>0</level><default>false</default>
+          <control type="toggle" />
+        </setting>
+        <setting id="dvbridge.circuitprofiles" type="action" label="42710" help="42711">
+          <requirement>HAVE_DVBRIDGE</requirement><level>0</level>
+          <control type="button" format="action" />
+        </setting>
+        <setting id="dvbridge.studio" type="boolean" label="42706" help="42707">
+          <requirement><and><condition>HAVE_DVBRIDGE</condition><condition>HAS_WEB_SERVER</condition></and></requirement>
+          <level>0</level><default>false</default>
+          <control type="toggle" />
+        </setting>
+        <setting id="dvbridge.studiourl" parent="dvbridge.studio" type="action" label="42713" help="42714">
+          <requirement><and><condition>HAVE_DVBRIDGE</condition><condition>HAS_WEB_SERVER</condition></and></requirement>
+          <level>0</level>
+          <dependencies><dependency type="visible" setting="dvbridge.studio">true</dependency></dependencies>
+          <control type="button" format="action" />
+        </setting>
+        <setting id="dvbridge.studiopassword" parent="dvbridge.studio" type="action" label="42715" help="42725">
+          <requirement><and><condition>HAVE_DVBRIDGE</condition><condition>HAS_WEB_SERVER</condition></and></requirement>
+          <level>0</level>
+          <dependencies><dependency type="visible" setting="dvbridge.studio">true</dependency></dependencies>
+          <control type="button" format="action" />
         </setting>
       </group>
     </category>
@@ -4334,11 +4459,12 @@
         <setting id="debug.cb1logdetail" type="integer" label="41225" help="41228">
           <requirement>HAVE_DVBRIDGE</requirement>
           <level>1</level>
-          <default>0</default>
+          <default>2</default>
           <constraints>
             <options>
               <option label="41226">0</option>
               <option label="41227">1</option>
+              <option label="41229">2</option>
             </options>
           </constraints>
           <control type="spinner" format="string" />

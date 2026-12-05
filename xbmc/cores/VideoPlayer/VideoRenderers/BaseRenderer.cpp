@@ -6,6 +6,10 @@
  *  See LICENSES/README.md for more information.
  */
 
+#ifdef HAVE_DVBRIDGE
+#include "cores/VideoPlayer/DVDCodecs/Video/DVOutputSettings.h"
+#endif
+
 #include "BaseRenderer.h"
 
 #include "ServiceBroker.h"
@@ -634,4 +638,26 @@ void CBaseRenderer::SettingOptionsRenderMethodsFiller(
       IntegerSettingOption(CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(13419),
                            RENDER_METHOD_SOFTWARE));
 #endif
+}
+
+void CBaseRenderer::SnapshotProcessingTweaks()
+{
+#ifdef HAVE_DVBRIDGE
+  m_processingTweaksFrame = DVBRIDGE::ProcessingTweaksEnabled();
+#endif
+}
+
+float CBaseRenderer::EffectiveBrightness() const
+{
+  return m_videoSettings.m_Brightness;
+}
+
+float CBaseRenderer::EffectiveContrast() const
+{
+  return m_videoSettings.m_Contrast;
+}
+
+ESCALINGMETHOD CBaseRenderer::EffectiveScalingMethod() const
+{
+  return m_videoSettings.m_ScalingMethod;
 }

@@ -272,7 +272,8 @@ static int64_t mem_file_seek(void *h, int64_t pos, int whence)
   return mbuf->pos;
 }
 
-CFFmpegImage::CFFmpegImage(const std::string& strMimeType) : m_strMimeType(strMimeType)
+CFFmpegImage::CFFmpegImage(const std::string& strMimeType, unsigned int jpegQuality)
+  : m_strMimeType(strMimeType), m_jpegQuality(jpegQuality)
 {
   m_hasAlpha = false;
   m_pFrame = nullptr;
@@ -968,7 +969,7 @@ bool CFFmpegImage::CreateThumbnailFromSurface(unsigned char* bufferin, unsigned 
   tdm.avOutctx->flags = AV_CODEC_FLAG_QSCALE;
   tdm.avOutctx->mb_lmin = tdm.avOutctx->qmin * FF_QP2LAMBDA;
   tdm.avOutctx->mb_lmax = tdm.avOutctx->qmax * FF_QP2LAMBDA;
-  unsigned int quality =
+  const unsigned int quality = m_jpegQuality ? m_jpegQuality :
       CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_imageQualityJpeg;
   tdm.avOutctx->global_quality =
       jpg_output ? quality * FF_QP2LAMBDA : tdm.avOutctx->qmin * FF_QP2LAMBDA;

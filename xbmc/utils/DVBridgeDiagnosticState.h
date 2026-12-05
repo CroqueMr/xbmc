@@ -22,16 +22,22 @@ inline bool DiagnosticsEnabled()
   return enabled;
 }
 
-inline std::atomic<bool> detailedDiagnostics{false};
+enum class DiagnosticDetail { Normal, Enhanced, BetaExtensive };
+inline std::atomic<DiagnosticDetail> diagnosticDetail{DiagnosticDetail::Normal};
 
-inline void SetDetailedDiagnostics(bool enabled)
+inline void SetDetailedDiagnostics(int detail)
 {
-  detailedDiagnostics.store(enabled, std::memory_order_relaxed);
+  diagnosticDetail.store(static_cast<DiagnosticDetail>(detail), std::memory_order_relaxed);
 }
 
 inline bool DetailedDiagnosticsEnabled()
 {
-  return DiagnosticsEnabled() && detailedDiagnostics.load(std::memory_order_relaxed);
+  return DiagnosticsEnabled() && diagnosticDetail.load(std::memory_order_relaxed) != DiagnosticDetail::Normal;
+}
+
+inline bool BetaExtensiveDiagnosticsEnabled()
+{
+  return DiagnosticsEnabled() && diagnosticDetail.load(std::memory_order_relaxed) == DiagnosticDetail::BetaExtensive;
 }
 
 inline uint64_t DiagnosticNowMs()

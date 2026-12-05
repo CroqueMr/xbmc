@@ -14,6 +14,7 @@
 #include "filesystem/File.h"
 #include "network/httprequesthandler/HTTPRequestHandlerUtils.h"
 #include "network/httprequesthandler/IHTTPRequestHandler.h"
+#include "network/httprequesthandler/HTTPStudioHandler.h"
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
 #include "utils/FileUtils.h"
@@ -34,6 +35,13 @@
 #endif
 
 #include <inttypes.h>
+#ifdef HAVE_DVBRIDGE
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/random.h>
+#include <array>
+#include <cerrno>
+#endif
 
 #define MAX_POST_BUFFER_SIZE 2048
 
@@ -122,12 +130,12 @@ MHD_RESULT CWebServer::AskForAuthentication(const HTTPRequest& request) const
   return ret;
 }
 
-bool CWebServer::IsAuthenticated(const HTTPRequest& request) const
+bool CWebServer::IsAuthenticated(const HTTPRequest& request, bool requireCredentials) const
 {
   std::unique_lock lock(m_critSection);
 
   if (!m_authenticationRequired)
-    return true;
+    return !requireCredentials;
 
   // try to retrieve username and password for basic authentication
   char* password = nullptr;
@@ -192,8 +200,16 @@ MHD_RESULT CWebServer::HandlePartialRequest(struct MHD_Connection* connection,
   // reset con_cls and set it if still necessary
   *con_cls = nullptr;
 
-  if (!IsAuthenticated(request))
+  const bool studio = CHTTPStudioHandler::MatchesPath(request.pathUrl);
+  if (!studio && !IsAuthenticated(request))
     return AskForAuthentication(request);
+
+  if (isNewRequest && studio)
+  {
+    const int status = CHTTPStudioHandler::Preflight(request);
+    if (status != MHD_HTTP_OK)
+      return SendErrorResponse(request, status, request.method);
+  }
 
   // check if this is the first call to AnswerToConnection for this request
   if (isNewRequest)
@@ -1257,6 +1273,30 @@ uint16_t GetDaemonPort(struct MHD_Daemon* daemon)
 
   return info->port;
 }
+#ifdef HAVE_DVBRIDGE
+std::string FormatStudioURL(const std::string& address,
+                            uint16_t port4, bool tls4, uint16_t port6, bool tls6)
+{
+  if (address.empty() || address.find('\0') != std::string::npos)
+    return {};
+  in_addr ipv4{};
+  if (inet_pton(AF_INET, address.c_str(), &ipv4) == 1)
+  {
+    const auto ip = ntohl(ipv4.s_addr);
+    if (!port4 || (ip >> 24) == 0 || (ip >> 24) == 127 || ip >= 0xe0000000u)
+      return {};
+    return StringUtils::Format("{}://{}:{}/cb1/", tls4 ? "https" : "http", address, port4);
+  }
+  in6_addr ipv6{};
+  if (!port6 || inet_pton(AF_INET6, address.c_str(), &ipv6) != 1 ||
+      IN6_IS_ADDR_UNSPECIFIED(&ipv6) || IN6_IS_ADDR_LOOPBACK(&ipv6) ||
+      IN6_IS_ADDR_LINKLOCAL(&ipv6) || IN6_IS_ADDR_MULTICAST(&ipv6) ||
+      IN6_IS_ADDR_V4MAPPED(&ipv6))
+    return {};
+  // A link-local address needs the client's scope, which Kodi cannot know.
+  return StringUtils::Format("{}://[{}]:{}/cb1/", tls6 ? "https" : "http", address, port6);
+}
+#endif
 } // namespace
 
 bool CWebServer::Start(uint16_t port, const std::string& username, const std::string& password)
@@ -1264,6 +1304,13 @@ bool CWebServer::Start(uint16_t port, const std::string& username, const std::st
   SetCredentials(username, password);
   if (!m_running)
   {
+#ifdef HAVE_DVBRIDGE
+    {
+      std::unique_lock lock(m_critSection);
+      m_studioListener4 = {};
+      m_studioListener6 = {};
+    }
+#endif
     // use a new logger containing the port in the name
     m_logger = CServiceBroker::GetLogging().GetLogger(StringUtils::Format("CWebserver[{}]", port));
 
@@ -1293,6 +1340,22 @@ bool CWebServer::Start(uint16_t port, const std::string& username, const std::st
     if (m_running)
     {
       m_port = listenPort != 0 ? listenPort : GetDaemonPort(m_daemon_ip4);
+#ifdef HAVE_DVBRIDGE
+      const auto readListener = [](MHD_Daemon* daemon) -> StudioListener {
+        const auto port = GetDaemonPort(daemon);
+        if (!port)
+          return {};
+        const auto* info = MHD_get_daemon_info(daemon, MHD_DAEMON_INFO_FLAGS);
+        return info ? StudioListener{port, (info->flags & MHD_USE_SSL) != 0} : StudioListener{};
+      };
+      const auto listener4 = readListener(m_daemon_ip4);
+      const auto listener6 = readListener(m_daemon_ip6);
+      {
+        std::unique_lock lock(m_critSection);
+        m_studioListener4 = listener4;
+        m_studioListener6 = listener6;
+      }
+#endif
       m_logger->info("Started on port {}", m_port);
     }
     else
@@ -1304,6 +1367,13 @@ bool CWebServer::Start(uint16_t port, const std::string& username, const std::st
 
 bool CWebServer::Stop()
 {
+#ifdef HAVE_DVBRIDGE
+  {
+    std::unique_lock lock(m_critSection);
+    m_studioListener4 = {};
+    m_studioListener6 = {};
+  }
+#endif
   if (!m_running)
     return true;
 
@@ -1326,6 +1396,101 @@ bool CWebServer::Stop()
   return true;
 }
 
+#ifdef HAVE_DVBRIDGE
+int CWebServer::LoginStudio(std::string_view password, std::string& token)
+{
+  const auto epoch = CHTTPStudioHandler::AccessEpoch();
+  std::unique_lock lock(m_critSection);
+  if (!m_authenticationRequired)
+    return MHD_HTTP_NOT_FOUND;
+
+  const auto now = std::chrono::steady_clock::now();
+  if (now >= m_studioLoginRetry)
+  {
+    m_studioLoginFailures = 0;
+    m_studioLoginRetry = now + std::chrono::seconds(30);
+  }
+  if (m_studioLoginFailures >= 5)
+    return MHD_HTTP_TOO_MANY_REQUESTS;
+
+  unsigned int difference = password.size() != m_authenticationPassword.size();
+  for (size_t i = 0; i < m_authenticationPassword.size(); ++i)
+    difference |= static_cast<unsigned char>(m_authenticationPassword[i]) ^
+                  (i < password.size() ? static_cast<unsigned char>(password[i]) : 0u);
+  if (difference)
+  {
+    ++m_studioLoginFailures;
+    return MHD_HTTP_UNAUTHORIZED;
+  }
+  m_studioLoginFailures = 0;
+  std::array<unsigned char, 24> bytes{};
+  size_t offset = 0;
+  while (offset < bytes.size())
+  {
+    const auto count = getrandom(bytes.data() + offset, bytes.size() - offset, 0);
+    if (count < 0 && errno == EINTR)
+      continue;
+    if (count <= 0)
+      return MHD_HTTP_SERVICE_UNAVAILABLE;
+    offset += count;
+  }
+  constexpr char hex[] = "0123456789abcdef";
+  for (const auto byte : bytes)
+  {
+    token.push_back(hex[byte >> 4]);
+    token.push_back(hex[byte & 15]);
+  }
+  std::erase_if(m_studioSessions, [&](const auto& session) {
+    return session.expires <= now || session.epoch != epoch;
+  });
+  if (m_studioSessions.size() >= 16)
+    m_studioSessions.erase(m_studioSessions.begin());
+  m_studioSessions.push_back({token, now + std::chrono::hours(8), epoch});
+  return MHD_HTTP_OK;
+}
+
+bool CWebServer::HasStudioSession(const HTTPRequest& request) const
+{
+  const char* cookie = MHD_lookup_connection_value(request.connection, MHD_COOKIE_KIND, "cb1_session");
+  if (!cookie || std::string_view(cookie).size() != 48)
+    return false;
+  const auto epoch = CHTTPStudioHandler::AccessEpoch();
+  const auto now = std::chrono::steady_clock::now();
+  std::unique_lock lock(m_critSection);
+  return m_authenticationRequired && std::ranges::any_of(m_studioSessions, [&](const auto& session) {
+    return session.epoch == epoch && session.expires > now && session.token == cookie;
+  });
+}
+
+void CWebServer::LogoutStudio(const HTTPRequest& request)
+{
+  const char* cookie = MHD_lookup_connection_value(request.connection, MHD_COOKIE_KIND, "cb1_session");
+  if (!cookie || std::string_view(cookie).size() != 48)
+    return;
+
+  std::unique_lock lock(m_critSection);
+  std::erase_if(m_studioSessions, [&](const auto& session) { return session.token == cookie; });
+}
+
+bool CWebServer::HasAuthenticatedListener() const
+{
+  std::unique_lock lock(m_critSection);
+  return m_authenticationRequired && (m_studioListener4.port || m_studioListener6.port);
+}
+
+std::string CWebServer::AuthenticatedStudioURL(const std::string& address) const
+{
+  StudioListener listener4, listener6;
+  {
+    std::unique_lock lock(m_critSection);
+    if (!m_authenticationRequired)
+      return {};
+    listener4 = m_studioListener4;
+    listener6 = m_studioListener6;
+  }
+  return FormatStudioURL(address, listener4.port, listener4.tls, listener6.port, listener6.tls);
+}
+#endif
 bool CWebServer::IsStarted()
 {
   return m_running;
@@ -1345,6 +1510,14 @@ void CWebServer::SetCredentials(const std::string& username, const std::string& 
 {
   std::unique_lock lock(m_critSection);
 
+#ifdef HAVE_DVBRIDGE
+  if (m_authenticationUsername != username || m_authenticationPassword != password)
+  {
+    m_studioSessions.clear();
+    m_studioLoginFailures = 0;
+    m_studioLoginRetry = {};
+  }
+#endif
   m_authenticationUsername = username;
   m_authenticationPassword = password;
   m_authenticationRequired = !m_authenticationPassword.empty();

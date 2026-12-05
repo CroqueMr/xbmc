@@ -7,6 +7,8 @@
  */
 
 #include "WinSystemGbm.h"
+#include "cores/VideoSourceSideData.h"
+#include <cstring>
 
 #include "GBMDPMSSupport.h"
 #include "OptionalsReg.h"
@@ -317,6 +319,9 @@ bool CWinSystemGbm::InitWindowSystem()
     {
       m_info = UTILS::CDisplayInfo::Create(edid);
       if (m_info) m_displayEdid = edid;
+#ifdef HAVE_DVBRIDGE
+      if (m_info) m_lldvModel = m_info->Model();
+#endif
     }
   }
 
@@ -1145,6 +1150,7 @@ bool CWinSystemGbm::RefreshDisplayInfoForVideo()
     {
       m_lldvEdid = edid;
       m_lldvDisplay = DVBRIDGE::ReadLldvDisplay(edid.data(), edid.size());
+      m_lldvModel = m_info && edid == m_displayEdid ? m_info->Model() : std::string{};
       m_lldvEdidConnector = id;
       ++m_lldvEdidGeneration;
       m_lldvRejectedTimings = {};
@@ -1158,6 +1164,11 @@ bool CWinSystemGbm::RefreshDisplayInfoForVideo()
     return lldvChanged;
   m_displayEdid = information ? std::move(edid) : std::vector<uint8_t>{};
   m_info = std::move(information);
+  {
+    std::lock_guard lock(m_lldvEdidMutex);
+    if (m_info && id == m_lldvEdidConnector && m_lldvEdid == m_displayEdid)
+      m_lldvModel = m_info->Model();
+  }
   DVBRIDGE::DiagnosticLog(LOGINFO,"DVBridge display refresh: connector={} changed=true",id);
   return true;
 }
@@ -1302,7 +1313,8 @@ void CWinSystemGbm::FlipPage(bool rendered, bool videoLayer, bool async)
 }
 
 bool CWinSystemGbm::FlipPage(bool rendered, bool videoLayer, bool async,
-                             const std::shared_ptr<gbm_bo>& carrier)
+                             const std::shared_ptr<gbm_bo>& carrier,
+                             bool guardFrame, uint32_t hdrBlob)
 {
   if (m_videoLayerBridge && !videoLayer)
   {
@@ -1323,7 +1335,10 @@ bool CWinSystemGbm::FlipPage(bool rendered, bool videoLayer, bool async,
     if (auto gui = CServiceBroker::GetGUI()) gui->GetWindowManager().MarkDirty();
     return false;
   }
-  const bool transactional = rendered && atomic && (carrier || atomic->HasColorRangeTransition());
+  if (guardFrame && (!rendered || !atomic))
+    return false;
+  const bool transactional = rendered && atomic &&
+      (guardFrame || carrier || atomic->HasColorRangeTransition());
   struct gbm_bo* bo = nullptr;
 
   if (rendered)
@@ -1340,6 +1355,15 @@ bool CWinSystemGbm::FlipPage(bool rendered, bool videoLayer, bool async,
 
   // A refused colour request keeps the old scanout. Release its GBM buffers
   // only after a blocking replacement has completed, as in CB1 restoration.
+  if (guardFrame)
+  {
+    if (hdrBlob && !atomic->StageFrameHDRMetadata(hdrBlob))
+    {
+      m_GBM->GetDevice().GetSurface().CompleteTransactionalBuffer(false);
+      return false;
+    }
+    atomic->SetColorRangeTransition();
+  }
   m_DRM->FlipPage(bo, rendered, videoLayer, transactional ? false : async);
   if (transactional)
   {
@@ -1886,13 +1910,15 @@ bool CWinSystemGbm::CanKeepHDR10Signal(const VideoPicture& picture) const
       connector->GetPropertyValue("Colorspace") == m_queuedColorspace;
 }
 
-bool CWinSystemGbm::PresentHDR10Handoff(const VideoPicture& picture)
+bool CWinSystemGbm::PresentHDR10Handoff(const VideoPicture& picture, bool pixelsChanged)
 {
   if (!CanKeepHDR10Signal(picture))
     return false;
 
   const auto drm = std::static_pointer_cast<CDRMAtomic>(m_DRM);
-  const auto metadata = MakeHDRMetadata(picture, m_eotf);
+  auto metadata = MakeHDRMetadata(picture, m_eotf);
+  if (pixelsChanged)
+    metadata.hdmi_metadata_type1.max_cll = metadata.hdmi_metadata_type1.max_fall = 0;
   CDRMPropertyBlob candidate(drm->GetFileDescriptor(), &metadata, sizeof(metadata));
   if (!candidate.IsValid())
     return false;
@@ -1906,6 +1932,7 @@ bool CWinSystemGbm::PresentHDR10Handoff(const VideoPicture& picture)
 
   surface.EndTransactionalMode();
   m_hdrBlob = std::move(candidate);
+  m_hdrWire = metadata;
   m_queuedHdrMetadata = m_hdrBlob.Get();
   CLog::Log(LOGDEBUG, "HDR10 handoff committed picture and metadata blob {} together", m_hdrBlob.Get());
   return true;
@@ -1919,6 +1946,7 @@ bool CWinSystemGbm::SetHDR(const VideoPicture* videoPicture)
   m_queuedHdrMetadata = 0;
   m_eotf = KODI::UTILS::Eotf::TRADITIONAL_SDR;
   m_hdrBlob.Reset();
+  m_hdrWire.reset();
   auto settingsComponent = CServiceBroker::GetSettingsComponent();
   if (!settingsComponent)
     return false;
@@ -1977,7 +2005,8 @@ bool CWinSystemGbm::SetHDR(const VideoPicture* videoPicture)
       return false;
     }
     m_eotf = eotf;
-    m_queuedHdrMetadata = m_hdrBlob.Get();
+    m_hdrWire = hdr_metadata;
+      m_queuedHdrMetadata = m_hdrBlob.Get();
     drm->SetSDRRestorePending(false);
     drm->SetActive(true);
   }
@@ -1991,6 +2020,48 @@ bool CWinSystemGbm::SetHDR(const VideoPicture* videoPicture)
 
   return m_hdrBlob.IsValid();
 }
+
+#ifdef HAVE_DVBRIDGE
+bool CWinSystemGbm::NativePQBlobCommitted(const CDRMConnector& connector) const
+{
+  return m_eotf == KODI::UTILS::Eotf::PQ && m_hdrWire && m_hdrBlob.IsValid() &&
+         connector.ReadPropertyValue("HDR_OUTPUT_METADATA") == m_hdrBlob.Get();
+}
+
+bool CWinSystemGbm::PrepareNativeCurveHDR(const VideoSourceSideData& source, bool pixelsChanged,
+                                          NativeCurveHDR& candidate) const
+{
+  if (!m_hdrWire || !m_hdrBlob.IsValid() || m_eotf != KODI::UTILS::Eotf::PQ)
+    return false;
+
+  // Kodi owns the native mastering packet. The post-curve image has unknown CLL/FALL.
+  candidate.wire = *m_hdrWire;
+  const auto* light = pixelsChanged ? nullptr : source.StaticLight();
+  auto& payload = candidate.wire.hdmi_metadata_type1;
+  payload.max_cll = light ? light->MaxCLL : 0;
+  payload.max_fall = light ? light->MaxFALL : 0;
+  if (std::memcmp(&candidate.wire, &*m_hdrWire, sizeof(candidate.wire)) != 0)
+  {
+    candidate.blob = CDRMPropertyBlob(m_DRM->GetFileDescriptor(), &candidate.wire, sizeof(candidate.wire));
+    if (!candidate.blob.IsValid())
+      return false;
+    candidate.id = candidate.blob.Get();
+  }
+  else if (auto* connector = m_DRM->GetConnector(); !connector ||
+           connector->GetPropertyValue("HDR_OUTPUT_METADATA") != m_hdrBlob.Get())
+    candidate.id = m_hdrBlob.Get();
+  return true;
+}
+
+void CWinSystemGbm::AcceptNativeCurveHDR(NativeCurveHDR& candidate)
+{
+  if (!candidate.blob.IsValid())
+    return;
+  m_hdrBlob = std::move(candidate.blob);
+  m_hdrWire = candidate.wire;
+  m_queuedHdrMetadata = m_hdrBlob.Get();
+}
+#endif
 
 bool CWinSystemGbm::RequeueOutputProperties()
 {
@@ -2193,6 +2264,32 @@ CWinSystemGbm::SDRBT2020Support CWinSystemGbm::GetSDRBT2020Support(bool nativeFo
   return SDRBT2020Support::Available;
 }
 
+std::string CWinSystemGbm::GetStudioConnectorType() const
+{
+  auto* connector = m_DRM ? m_DRM->GetConnector() : nullptr;
+  if (!connector || !connector->IsConnected())
+    return {};
+  const auto type = connector->GetType();
+  return type.starts_with("HDMI") ? "HDMI" : type;
+}
+
+std::string CWinSystemGbm::GetStudioDisplayModel(uint32_t connector, uint64_t generation) const
+{
+  std::lock_guard lock(m_lldvEdidMutex);
+  return connector && connector == m_lldvEdidConnector && generation == m_lldvEdidGeneration ?
+      m_lldvModel : std::string{};
+}
+
+std::optional<CWinSystemGbm::StudioDisplayEdid> CWinSystemGbm::GetStudioDisplayEdid(
+    uint32_t connector, uint64_t generation) const
+{
+  std::lock_guard lock(m_lldvEdidMutex);
+  if (!m_info || !connector || connector != m_lldvEdidConnector ||
+      generation != m_lldvEdidGeneration || m_lldvEdid != m_displayEdid)
+    return std::nullopt;
+  return StudioDisplayEdid{GetDisplayHDRCapabilities(), m_info->Chromaticity()};
+}
+
 DVBRIDGE::LldvConnectorStatus CWinSystemGbm::GetLldvConnectorStatus(bool snapshot) const
 {
   DVBRIDGE::LldvConnectorStatus status;
@@ -2296,8 +2393,9 @@ DVBRIDGE::LldvConnectorStatus CWinSystemGbm::GetLldvConnectorStatus(bool snapsho
       status.availableRejected = rejectedInEveryMode;
     status.connectorId = *connector->GetConnectorId();
     const auto* atomic = dynamic_cast<const CDRMAtomic*>(m_DRM.get());
-    status.timingCommitted = status.currentTiming && atomic && atomic->IsActive() &&
-                             !atomic->HasPendingCB1Page() && atomic->IsSelectedModeCommitted();
+    status.modeCommitted = status.currentTiming && atomic && atomic->IsActive() &&
+                           atomic->IsSelectedModeCommitted();
+    status.timingCommitted = status.modeCommitted && !atomic->HasPendingCB1Page();
   }
   return status;
 }

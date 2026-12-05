@@ -222,9 +222,14 @@ inline void ObserveExternalPasses(void* priv, const pl_render_info* info)
 inline bool LoadHooks(pl_gpu gpu, int method, std::vector<const pl_hook*>& hooks, bool master = false)
 {
   constexpr std::array fsr{"FSRCNNX_x2_8-0-4-1.glsl"};
-  constexpr std::array anime{"Anime4K_Clamp_Highlights.glsl", "Anime4K_Restore_CNN_M.glsl",
-      "Anime4K_Upscale_CNN_x2_M.glsl", "Anime4K_AutoDownscalePre_x2.glsl",
-      "Anime4K_AutoDownscalePre_x4.glsl", "Anime4K_Upscale_CNN_x2_S.glsl"};
+  constexpr auto clamp = "Anime4K_Clamp_Highlights.glsl";
+  constexpr auto down2 = "Anime4K_AutoDownscalePre_x2.glsl";
+  constexpr auto down4 = "Anime4K_AutoDownscalePre_x4.glsl";
+  constexpr std::array animeFast{clamp, "Anime4K_Restore_CNN_M.glsl",
+      "Anime4K_Upscale_CNN_x2_M.glsl", down2, down4, "Anime4K_Upscale_CNN_x2_S.glsl"};
+  constexpr std::array animeHQ{clamp, "Anime4K_Restore_CNN_VL.glsl",
+      "Anime4K_Upscale_CNN_x2_VL.glsl", down2, down4, "Anime4K_Upscale_CNN_x2_M.glsl"};
+  const auto& anime = method == VS_SCALINGMETHOD_ANIME4K_HQ ? animeHQ : animeFast;
   const auto files = method == VS_SCALINGMETHOD_FSRCNNX ? std::span<const char* const>{fsr}
                                                        : std::span<const char* const>{anime};
   for (const std::string_view name : files)

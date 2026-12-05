@@ -12,7 +12,9 @@
 #include "threads/CriticalSection.h"
 #include "utils/logtypes.h"
 
+#include <chrono>
 #include <memory>
+#include <string_view>
 #include <vector>
 
 namespace XFILE
@@ -47,6 +49,14 @@ public:
 
   void RegisterRequestHandler(IHTTPRequestHandler *handler);
   void UnregisterRequestHandler(IHTTPRequestHandler *handler);
+  bool IsAuthenticated(const HTTPRequest& request, bool requireCredentials = false) const;
+#ifdef HAVE_DVBRIDGE
+  bool HasAuthenticatedListener() const;
+  int LoginStudio(std::string_view password, std::string& token);
+  bool HasStudioSession(const HTTPRequest& request) const;
+  void LogoutStudio(const HTTPRequest& request);
+  std::string AuthenticatedStudioURL(const std::string& address) const;
+#endif
 
 protected:
   typedef struct ConnectionHandler
@@ -73,7 +83,6 @@ private:
   std::shared_ptr<IHTTPRequestHandler> FindRequestHandler(const HTTPRequest& request) const;
 
   MHD_RESULT AskForAuthentication(const HTTPRequest& request) const;
-  bool IsAuthenticated(const HTTPRequest& request) const;
 
   bool IsRequestCacheable(const HTTPRequest& request) const;
   bool IsRequestRanged(const HTTPRequest& request, const CDateTime &lastModified) const;
@@ -129,6 +138,24 @@ private:
   std::string m_authenticationPassword;
   std::string m_key;
   std::string m_cert;
+#ifdef HAVE_DVBRIDGE
+  struct StudioSession
+  {
+    std::string token;
+    std::chrono::steady_clock::time_point expires;
+    uint64_t epoch{};
+  };
+  std::vector<StudioSession> m_studioSessions;
+  unsigned int m_studioLoginFailures{};
+  std::chrono::steady_clock::time_point m_studioLoginRetry{};
+  struct StudioListener
+  {
+    uint16_t port{};
+    bool tls{};
+  };
+  // Snapshot only; no daemon pointer is exposed to callers.
+  StudioListener m_studioListener4, m_studioListener6;
+#endif
   mutable CCriticalSection m_critSection;
   std::vector<IHTTPRequestHandler *> m_requestHandlers;
 

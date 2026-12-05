@@ -9,6 +9,9 @@ extern "C"
 #include "cb1_hdr10plus_dovi.h"
 }
 #include <optional>
+#include <vector>
+#include <utility>
+#include <cmath>
 
 // Render-thread confined. The owning GL context must retire GPU use before destruction.
 class HDR10AISource
@@ -30,13 +33,14 @@ public:
       std::shared_ptr<const AVDynamicHDRPlus> source, double pts, uint64_t now,
       cb1_ai_result* result);
   cb1_ai_status Submit(const pl_frame* frame, DVBRIDGE::SourceBinding binding, double pts,
-      std::shared_ptr<void> lease);
+      std::shared_ptr<void> lease,std::shared_ptr<const AVDynamicHDRPlus> metadata = {},uint64_t sourceSerial = 0);
+  bool GuidedSourceMatches(DVBRIDGE::SourceBinding binding,uint64_t serial) const;
   cb1_ai_status Seal(double pts);
   void End();
   Decision Prediction(DVBRIDGE::SourceBinding binding,
       const DVBRIDGE::OutputPreferences& preferences, uint64_t now, cb1_ai_result* result,
       bool required = true);
-  bool Presented(DVBRIDGE::SourceBinding binding, bool success);
+  bool Presented(DVBRIDGE::SourceBinding binding, const cb1_ai_identity& presented, bool success);
   void DiscardBefore(DVBRIDGE::SourceBinding binding, uint64_t now);
   Decision Preparation(DVBRIDGE::SourceBinding binding, cb1_ai_status status, uint64_t now);
   bool FallbackEvent() { return m_activation.TakeFallbackEvent(); }
@@ -47,11 +51,20 @@ public:
     return Matches(binding) && preferences.revision == m_preferences.revision &&
         preferences.SameValues(m_preferences);
   }
-  bool Describes(DVBRIDGE::SourceBinding binding, const cb1_ai_result& prediction) const
+  bool OwnsPrediction(DVBRIDGE::SourceBinding binding, const cb1_ai_identity& presented) const
   {
     const auto expected = Identity(binding);
-    return Matches(binding) && expected.stream == prediction.id.stream &&
-        expected.picture == prediction.id.picture && expected.revision == prediction.id.revision;
+    return Matches(binding) && expected.stream == presented.stream &&
+        expected.picture == presented.picture && expected.revision == presented.revision;
+  }
+  bool Describes(DVBRIDGE::SourceBinding binding, const cb1_ai_result& prediction) const
+  {
+    return OwnsPrediction(binding,prediction.id);
+  }
+  bool DescribesAt(DVBRIDGE::SourceBinding binding, const cb1_ai_result& prediction, double pts) const
+  {
+    return Describes(binding,prediction) && std::isfinite(pts) &&
+        prediction.pts == pts-m_origin;
   }
   uint64_t LastSubmitted() const { return m_lastSubmitted; }
   void SetPresentationDeadline(uint64_t deadline) { m_activation.SetPresentationDeadline(deadline); }
@@ -92,7 +105,9 @@ private:
   cb1_ai_identity m_jobIdentity{};
   std::shared_ptr<void> m_lease;
   std::optional<cb1_ai_result> m_prepared, m_committed;
-  std::shared_ptr<const AVDynamicHDRPlus> m_preparedHDR10Plus, m_committedHDR10Plus;
+  std::shared_ptr<const AVDynamicHDRPlus> m_preparedHDR10Plus, m_committedHDR10Plus, m_lastSubmittedHDR10Plus;
+  std::vector<std::pair<uint64_t,uint64_t>> m_guidedSources;
+  uint64_t m_committedGuidedSerial{};
   uint64_t m_revision{};
   uint64_t m_lastSubmitted{};
   double m_origin{}, m_jobPts{};

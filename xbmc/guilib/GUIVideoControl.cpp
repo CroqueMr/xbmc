@@ -84,7 +84,9 @@ void CGUIVideoControl::Render()
     graphics.SetTransform(mat, 1.0, 1.0);
 
     KODI::UTILS::COLOR::Color alpha = composited ? opacity : graphics.MergeAlpha(0xFF000000) >> 24;
-    if (appPlayer->IsRenderingVideoLayer())
+    const bool curvePreview = appPlayer->CurvePreviewToken() && GetID() == 90 &&
+        (GetParentID() == 12991 || GetParentID() == 12994);
+    if (appPlayer->IsRenderingVideoLayer() || curvePreview)
     {
       CRect old = CServiceBroker::GetWinSystem()->GetGfxContext().GetScissors();
       CRect region = GetRenderRegion();

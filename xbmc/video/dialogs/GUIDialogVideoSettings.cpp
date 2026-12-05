@@ -8,6 +8,8 @@
 
 #include "GUIDialogVideoSettings.h"
 
+#include <algorithm>
+
 #include "GUIPassword.h"
 #include "ServiceBroker.h"
 #include "addons/Skin.h"
@@ -16,6 +18,7 @@
 #include "dialogs/GUIDialogYesNo.h"
 #ifdef HAVE_DVBRIDGE
 #include "cores/VideoPlayer/VideoRenderers/UpscalerSettings.h"
+#include "cores/VideoPlayer/VideoRenderers/UpscalerPlaybackSelection.h"
 #include "dialogs/DVPlaybackModes.h"
 #endif
 #include "guilib/GUIComponent.h"
@@ -95,7 +98,8 @@ void CGUIDialogVideoSettings::OnSettingChanged(const std::shared_ptr<const CSett
     appPlayer->SetVideoSettings(vs);
   }
 #ifdef HAVE_DVBRIDGE
-  else if (settingId == KODI::VIDEO::UPSCALER::AT_LEAST_1080P || settingId == KODI::VIDEO::UPSCALER::BELOW_1080P)
+  else if (std::ranges::find(KODI::VIDEO::UPSCALER::FILTER_SETTINGS, settingId) !=
+           KODI::VIDEO::UPSCALER::FILTER_SETTINGS.end())
   {
     const auto settings = CServiceBroker::GetSettingsComponent()->GetSettings();
     settings->SetInt(settingId, std::static_pointer_cast<const CSettingInt>(setting)->GetValue());
@@ -415,10 +419,26 @@ void CGUIDialogVideoSettings::InitializeSettings()
 #ifdef HAVE_DVBRIDGE
   using namespace KODI::VIDEO::UPSCALER;
   const auto settings = CServiceBroker::GetSettingsComponent()->GetSettings();
-  AddSpinner(groupVideo, AT_LEAST_1080P, 41302, SettingLevel::Basic,
-             settings->GetInt(AT_LEAST_1080P), FillOptions);
-  AddSpinner(groupVideo, BELOW_1080P, 41303, SettingLevel::Basic,
-             settings->GetInt(BELOW_1080P), FillOptions);
+  const auto addUpscaler = [&](const char* id, int label) {
+    AddSpinner(groupVideo, id, label, SettingLevel::Basic, settings->GetInt(id), FillOptions);
+  };
+  switch (static_cast<Rule>(settings->GetInt(RULE)))
+  {
+    case Rule::Resolution:
+      addUpscaler(AT_LEAST_1080P, 41302);
+      addUpscaler(BELOW_1080P, 41303);
+      break;
+    case Rule::FrameRate:
+      addUpscaler(AT_MOST_30_FPS, 41354);
+      addUpscaler(ABOVE_30_FPS, 41355);
+      break;
+    case Rule::Folder:
+      addUpscaler(FOLDER_FILTER, 41357);
+      break;
+    default:
+      break;
+  }
+  addUpscaler(DEFAULT_FILTER, 41352);
 #else
   /* remove unsupported methods */
   for(TranslatableIntegerSettingOptions::iterator it = entries.begin(); it != entries.end(); )

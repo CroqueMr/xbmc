@@ -11,6 +11,7 @@
 #include "ServiceBroker.h"
 #include "dialogs/GUIDialogKaiToast.h"
 #include "guilib/GUIComponent.h"
+#include "guilib/GUIKeyboardFactory.h"
 #include "guilib/GUIWindowManager.h"
 #include "interfaces/json-rpc/JSONRPC.h"
 #include "messaging/ApplicationMessenger.h"
@@ -28,10 +29,17 @@
 #include "settings/lib/SettingsManager.h"
 #include "utils/RssManager.h"
 #include "utils/SystemInfo.h"
+#include "utils/StringUtils.h"
 #include "utils/Variant.h"
 #include "utils/log.h"
 
 #include <utility>
+
+#if defined(HAVE_DVBRIDGE) && defined(HAS_WEB_SERVER) && defined(TARGET_LINUX)
+#include <arpa/inet.h>
+#include <ifaddrs.h>
+#include <net/if.h>
+#endif
 
 #ifdef TARGET_LINUX
 #include "Util.h"
@@ -58,6 +66,10 @@
 #include "network/httprequesthandler/HTTPImageTransformationHandler.h"
 #include "network/httprequesthandler/HTTPVfsHandler.h"
 #include "network/httprequesthandler/HTTPJsonRpcHandler.h"
+#include "network/httprequesthandler/HTTPStudioHandler.h"
+#if defined(HAVE_DVBRIDGE)
+#include "dialogs/DVPlaybackModes.h"
+#endif
 #ifdef HAS_WEB_INTERFACE
 #ifdef HAS_PYTHON
 #include "network/httprequesthandler/HTTPPythonHandler.h"
@@ -90,7 +102,8 @@ CNetworkServices::CNetworkServices()
   m_httpImageHandler(*new CHTTPImageHandler),
   m_httpImageTransformationHandler(*new CHTTPImageTransformationHandler),
   m_httpVfsHandler(*new CHTTPVfsHandler),
-  m_httpJsonRpcHandler(*new CHTTPJsonRpcHandler)
+  m_httpJsonRpcHandler(*new CHTTPJsonRpcHandler),
+  m_httpStudioHandler(*new CHTTPStudioHandler)
 #ifdef HAS_WEB_INTERFACE
 #ifdef HAS_PYTHON
   , m_httpPythonHandler(*new CHTTPPythonHandler)
@@ -105,6 +118,7 @@ CNetworkServices::CNetworkServices()
   m_webserver.RegisterRequestHandler(&m_httpImageTransformationHandler);
   m_webserver.RegisterRequestHandler(&m_httpVfsHandler);
   m_webserver.RegisterRequestHandler(&m_httpJsonRpcHandler);
+  m_webserver.RegisterRequestHandler(&m_httpStudioHandler);
 #ifdef HAS_WEB_INTERFACE
 #ifdef HAS_PYTHON
   m_webserver.RegisterRequestHandler(&m_httpPythonHandler);
@@ -115,7 +129,11 @@ CNetworkServices::CNetworkServices()
 #endif // HAS_WEB_SERVER
   m_settings = CServiceBroker::GetSettingsComponent()->GetSettings();
   m_settings->GetSettingsManager()->RegisterCallback(
-      this, {CSettings::SETTING_SERVICES_WEBSERVER,
+      this, {
+#if defined(HAVE_DVBRIDGE) && defined(HAS_WEB_SERVER)
+             "dvbridge.studio", "dvbridge.studiourl", "dvbridge.studiopassword",
+#endif
+             CSettings::SETTING_SERVICES_WEBSERVER,
              CSettings::SETTING_SERVICES_WEBSERVERPORT,
              CSettings::SETTING_SERVICES_WEBSERVERAUTHENTICATION,
              CSettings::SETTING_SERVICES_WEBSERVERUSERNAME,
@@ -156,6 +174,8 @@ CNetworkServices::~CNetworkServices()
   delete &m_httpVfsHandler;
   m_webserver.UnregisterRequestHandler(&m_httpJsonRpcHandler);
   delete &m_httpJsonRpcHandler;
+  m_webserver.UnregisterRequestHandler(&m_httpStudioHandler);
+  delete &m_httpStudioHandler;
   CJSONRPC::Cleanup();
 #ifdef HAS_WEB_INTERFACE
 #ifdef HAS_PYTHON
@@ -171,6 +191,230 @@ CNetworkServices::~CNetworkServices()
 #endif // HAS_WEB_SERVER
 }
 
+#if defined(HAVE_DVBRIDGE) && defined(HAS_WEB_SERVER)
+namespace
+{
+// A local, already confirmed operation may update one shared preference without
+// repeating the service dialog. Other threads still use the normal callbacks.
+thread_local const char* studioConfirmedSetting = nullptr;
+
+bool SetConfirmedStudioBool(CSettings& settings, const char* id, bool value)
+{
+  struct Reset
+  {
+    const char* previous;
+    ~Reset() { studioConfirmedSetting = previous; }
+  } reset{std::exchange(studioConfirmedSetting, id)};
+  return settings.SetBool(id, value);
+}
+
+bool ReadStudioPassword(std::string& password)
+{
+  std::string first, second;
+  if (!CGUIKeyboardFactory::ShowAndGetNewPassword(first, CVariant{42708}, false) ||
+      !CGUIKeyboardFactory::ShowAndGetNewPassword(second, CVariant{12341}, false))
+    return false;
+  if (first.empty() || first != second)
+  {
+    HELPERS::ShowOKDialogText(CVariant{12341}, CVariant{12344});
+    return false;
+  }
+  password = std::move(first);
+  return true;
+}
+}
+
+bool CNetworkServices::ActivateStudio()
+{
+  if (m_settings->GetBool("dvbridge.studio"))
+    return true;
+  const bool oldServer = m_settings->GetBool(CSettings::SETTING_SERVICES_WEBSERVER);
+  const bool oldAuth = m_settings->GetBool(CSettings::SETTING_SERVICES_WEBSERVERAUTHENTICATION);
+  const std::string oldPassword = m_settings->GetString(CSettings::SETTING_SERVICES_WEBSERVERPASSWORD);
+  const bool wasRunning = IsWebserverRunning();
+  const bool ready = oldServer && oldAuth && !oldPassword.empty() &&
+                     m_webserver.HasAuthenticatedListener();
+  if (!ready && HELPERS::ShowYesNoDialogText(42706, 42716) != DialogResponse::CHOICE_YES)
+    return false;
+
+  std::string password = oldPassword;
+  if (password.empty() && !ReadStudioPassword(password))
+    return false;
+
+  // Do not overwrite a change made by another Kodi client while a dialog was open.
+  if (m_settings->GetBool("dvbridge.studio") ||
+      oldServer != m_settings->GetBool(CSettings::SETTING_SERVICES_WEBSERVER) ||
+      oldAuth != m_settings->GetBool(CSettings::SETTING_SERVICES_WEBSERVERAUTHENTICATION) ||
+      oldPassword != m_settings->GetString(CSettings::SETTING_SERVICES_WEBSERVERPASSWORD))
+  {
+    HELPERS::ShowOKDialogText(CVariant{42706}, CVariant{42724});
+    return false;
+  }
+
+  bool passwordChanged = false, authChanged = false, serverChanged = false, studioChanged = false;
+  const auto ownsPreferences = [&]()
+  {
+    return !m_settings->GetBool("dvbridge.studio") &&
+           m_settings->GetBool(CSettings::SETTING_SERVICES_WEBSERVER) == (oldServer || serverChanged) &&
+           m_settings->GetBool(CSettings::SETTING_SERVICES_WEBSERVERAUTHENTICATION) == (oldAuth || authChanged) &&
+           m_settings->GetString(CSettings::SETTING_SERVICES_WEBSERVERPASSWORD) ==
+               (passwordChanged ? password : oldPassword);
+  };
+  const auto rollback = [&]()
+  {
+    if (studioChanged && !m_settings->SetBool("dvbridge.studio", false))
+      return false;
+    // Every setter can stop and restart the service. Recheck ownership before
+    // each undo rather than overwrite a newer shared preference.
+    if (!ownsPreferences())
+      return false;
+    if (serverChanged)
+    {
+      if (!SetConfirmedStudioBool(*m_settings, CSettings::SETTING_SERVICES_WEBSERVER, oldServer))
+        return false;
+      serverChanged = false;
+    }
+    if (!ownsPreferences())
+      return false;
+    if (authChanged)
+    {
+      if (!SetConfirmedStudioBool(*m_settings, CSettings::SETTING_SERVICES_WEBSERVERAUTHENTICATION, oldAuth))
+        return false;
+      authChanged = false;
+    }
+    if (!ownsPreferences())
+      return false;
+    if (passwordChanged)
+    {
+      if (!m_settings->SetString(CSettings::SETTING_SERVICES_WEBSERVERPASSWORD, oldPassword))
+        return false;
+      passwordChanged = false;
+    }
+    if (!ownsPreferences())
+      return false;
+    if (wasRunning && !IsWebserverRunning() && !StartWebserver())
+      return false;
+    if (!wasRunning && IsWebserverRunning() && !StopWebserver())
+      return false;
+    return m_settings->Save();
+  };
+
+  bool ok = true;
+  if (password != oldPassword)
+    ok = ownsPreferences() && (passwordChanged = m_settings->SetString(CSettings::SETTING_SERVICES_WEBSERVERPASSWORD, password));
+  if (ok && !oldAuth)
+    ok = ownsPreferences() && (authChanged = SetConfirmedStudioBool(*m_settings, CSettings::SETTING_SERVICES_WEBSERVERAUTHENTICATION, true));
+  if (ok && !oldServer)
+    ok = ownsPreferences() && (serverChanged = SetConfirmedStudioBool(*m_settings, CSettings::SETTING_SERVICES_WEBSERVER, true));
+  if (ok && !IsWebserverRunning())
+    ok = ownsPreferences() && StartWebserver();
+  if (ok && ownsPreferences() && m_webserver.HasAuthenticatedListener())
+    ok = studioChanged = m_settings->SetBool("dvbridge.studio", true);
+  else
+    ok = false;
+  if (ok && m_settings->Save())
+    return true;
+
+  HELPERS::ShowOKDialogText(CVariant{42706}, CVariant{rollback() ? 42720 : 42721});
+  return false;
+}
+
+std::string CNetworkServices::StudioConnectionLabel() const
+{
+  const auto& strings = CServiceBroker::GetResourcesComponent().GetLocalizeStrings();
+  if (!m_webserver.HasAuthenticatedListener())
+    return strings.Get(42718);
+
+  auto& network = CServiceBroker::GetNetwork();
+  std::string fallback;
+  {
+    [[maybe_unused]] auto lock = network.LockInterfaceList();
+    for (const auto* iface : network.GetInterfaceList())
+    {
+      if (!iface || !iface->IsConnected())
+        continue;
+      const auto url = m_webserver.AuthenticatedStudioURL(iface->GetCurrentIPAddress());
+      if (url.empty())
+        continue;
+      if (!iface->GetCurrentDefaultGateway().empty())
+        return url;
+      if (fallback.empty())
+        fallback = url;
+    }
+  }
+  if (!fallback.empty())
+    return fallback;
+#ifdef TARGET_LINUX
+  // Kodi's POSIX interface API reports IPv4 addresses. Also cover IPv6-only LANs.
+  ifaddrs* addresses = nullptr;
+  if (getifaddrs(&addresses) == 0)
+  {
+    const std::unique_ptr<ifaddrs, decltype(&freeifaddrs)> owner(addresses, freeifaddrs);
+    for (const auto* iface = addresses; iface; iface = iface->ifa_next)
+    {
+      if (!iface->ifa_addr || iface->ifa_addr->sa_family != AF_INET6 ||
+          !(iface->ifa_flags & IFF_UP) || (iface->ifa_flags & IFF_LOOPBACK))
+        continue;
+      char address[INET6_ADDRSTRLEN]{};
+      const auto* ipv6 = reinterpret_cast<const sockaddr_in6*>(iface->ifa_addr);
+      if (!inet_ntop(AF_INET6, &ipv6->sin6_addr, address, sizeof(address)))
+        continue;
+      const auto url = m_webserver.AuthenticatedStudioURL(address);
+      if (!url.empty())
+        return url;
+    }
+  }
+#endif
+  return strings.Get(42719);
+}
+
+void CNetworkServices::ChangeStudioPassword()
+{
+  const std::string oldPassword = m_settings->GetString(CSettings::SETTING_SERVICES_WEBSERVERPASSWORD);
+  if (HELPERS::ShowYesNoDialogText(42715, 42717) != DialogResponse::CHOICE_YES)
+    return;
+  std::string password;
+  if (!ReadStudioPassword(password))
+    return;
+  if (oldPassword != m_settings->GetString(CSettings::SETTING_SERVICES_WEBSERVERPASSWORD))
+  {
+    HELPERS::ShowOKDialogText(CVariant{42715}, CVariant{42724});
+    return;
+  }
+  if (!m_settings->SetString(CSettings::SETTING_SERVICES_WEBSERVERPASSWORD, password))
+  {
+    HELPERS::ShowOKDialogText(CVariant{42715}, CVariant{42722});
+    return;
+  }
+  if (!m_settings->Save())
+  {
+    const auto current = m_settings->GetString(CSettings::SETTING_SERVICES_WEBSERVERPASSWORD);
+    const bool restored = current == oldPassword ||
+        (current == password && m_settings->SetString(CSettings::SETTING_SERVICES_WEBSERVERPASSWORD, oldPassword));
+    HELPERS::ShowOKDialogText(CVariant{42715}, CVariant{restored && m_settings->Save() ? 42722 : 42726});
+    return;
+  }
+  HELPERS::ShowOKDialogText(CVariant{42715}, CVariant{42723});
+}
+
+void CNetworkServices::OnSettingAction(const std::shared_ptr<const CSetting>& setting)
+{
+  if (!setting || !m_settings->GetBool("dvbridge.studio"))
+    return;
+  if (setting->GetId() == "dvbridge.studiopassword")
+    ChangeStudioPassword();
+  else if (setting->GetId() == "dvbridge.studiourl")
+  {
+    const auto& strings = CServiceBroker::GetResourcesComponent().GetLocalizeStrings();
+    auto url = StudioConnectionLabel();
+    if (url.starts_with("http://") || url.starts_with("https://"))
+      url += StringUtils::Format("\n{}: {}", strings.Get(1048),
+                                m_settings->GetString(CSettings::SETTING_SERVICES_WEBSERVERUSERNAME));
+    HELPERS::ShowOKDialogText(CVariant{42713}, CVariant{url});
+  }
+}
+#endif
+
 bool CNetworkServices::OnSettingChanging(const std::shared_ptr<const CSetting>& setting)
 {
   if (setting == NULL)
@@ -178,10 +422,32 @@ bool CNetworkServices::OnSettingChanging(const std::shared_ptr<const CSetting>& 
 
   const std::string &settingId = setting->GetId();
 #ifdef HAS_WEB_SERVER
+#if defined(HAVE_DVBRIDGE)
+  if (settingId == "dvbridge.studio")
+  {
+    if (!std::static_pointer_cast<const CSettingBool>(setting)->GetValue())
+    {
+      CHTTPStudioHandler::SetOwnerAccess(false);
+      CDVPlaybackModes::SetStudioLiveAccess(false);
+      return true;
+    }
+    if (!m_settings->GetBool(CSettings::SETTING_SERVICES_WEBSERVER) ||
+        !m_settings->GetBool(CSettings::SETTING_SERVICES_WEBSERVERAUTHENTICATION) ||
+        m_settings->GetString(CSettings::SETTING_SERVICES_WEBSERVERPASSWORD).empty() ||
+        !m_webserver.HasAuthenticatedListener())
+      return false;
+    CHTTPStudioHandler::SetOwnerAccess(true);
+    CDVPlaybackModes::SetStudioLiveAccess(true);
+    return true;
+  }
+  const bool confirmedStudioChange = studioConfirmedSetting && settingId == studioConfirmedSetting;
+#else
+  constexpr bool confirmedStudioChange = false;
+#endif
   // Ask user to confirm disabling the authentication requirement, but not when the configuration
   // would be invalid when authentication was enabled (meaning that the change was triggered
   // automatically)
-  if (settingId == CSettings::SETTING_SERVICES_WEBSERVERAUTHENTICATION &&
+  if (!confirmedStudioChange && settingId == CSettings::SETTING_SERVICES_WEBSERVERAUTHENTICATION &&
       !std::static_pointer_cast<const CSettingBool>(setting)->GetValue() &&
       (!m_settings->GetBool(CSettings::SETTING_SERVICES_WEBSERVER) ||
        (m_settings->GetBool(CSettings::SETTING_SERVICES_WEBSERVER) &&
@@ -223,8 +489,14 @@ bool CNetworkServices::OnSettingChanging(const std::shared_ptr<const CSetting>& 
       }
 
       // Ask for confirmation when enabling the web server
-      if (settingId == CSettings::SETTING_SERVICES_WEBSERVER &&
-          HELPERS::ShowYesNoDialogText(19098, 36632) != DialogResponse::CHOICE_YES)
+      int confirmation = 36632;
+#if defined(HAVE_DVBRIDGE)
+      if (m_settings->GetBool(CSettings::SETTING_SERVICES_WEBSERVERAUTHENTICATION) &&
+          !m_settings->GetString(CSettings::SETTING_SERVICES_WEBSERVERPASSWORD).empty())
+        confirmation = 42709;
+#endif
+      if (!confirmedStudioChange && settingId == CSettings::SETTING_SERVICES_WEBSERVER &&
+          HELPERS::ShowYesNoDialogText(19098, confirmation) != DialogResponse::CHOICE_YES)
       {
         // Revert change, do not start server
         return false;
@@ -701,6 +973,11 @@ bool CNetworkServices::StartWebserver()
   if (!m_webserver.Start(webPort, username, password))
     return false;
 
+#if defined(HAVE_DVBRIDGE)
+  const bool studioAllowed = m_settings->GetBool("dvbridge.studio") && !password.empty();
+  CDVPlaybackModes::SetStudioLiveAccess(studioAllowed);
+  CHTTPStudioHandler::SetOwnerAccess(studioAllowed);
+#endif
 #ifdef HAS_ZEROCONF
   std::vector<std::pair<std::string, std::string> > txt;
   txt.emplace_back("txtvers", "1");
@@ -733,6 +1010,10 @@ bool CNetworkServices::IsWebserverRunning()
 bool CNetworkServices::StopWebserver()
 {
 #ifdef HAS_WEB_SERVER
+#if defined(HAVE_DVBRIDGE)
+  CHTTPStudioHandler::SetOwnerAccess(false);
+  CDVPlaybackModes::SetStudioLiveAccess(false);
+#endif
   if (!IsWebserverRunning())
     return true;
 

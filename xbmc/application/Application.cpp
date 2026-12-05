@@ -7,6 +7,9 @@
  */
 
 #include "Application.h"
+#if defined(HAVE_DVBRIDGE) && defined(HAS_WEB_SERVER)
+#include "network/httprequesthandler/HTTPStudioHandler.h"
+#endif
 
 #include "Autorun.h"
 #include "CompileInfo.h"
@@ -151,6 +154,8 @@
 #include "utils/log.h"
 #ifdef HAVE_DVBRIDGE
 #include "utils/DVBridgeOverlayTrace.h"
+#include "cores/DataCacheCore.h"
+#include "windowing/gbm/DVBridgeCapture.h"
 #endif
 #include "video/PlayerController.h"
 #include "video/VideoLibraryQueue.h"
@@ -850,7 +855,10 @@ namespace
 {
 // capture tap: serve pending requests from the finished frame before it is
 // presented.
-void ServiceCaptureTaps(CApplicationPlayer& player)
+using StudioCaptureDelivery = std::pair<std::shared_ptr<KODI::RENDERING::CAPTURE::CaptureRequest>,
+                                       KODI::RENDERING::CAPTURE::CaptureResult>;
+
+void ServiceCaptureTaps(CApplicationPlayer& player, StudioCaptureDelivery& studio)
 {
   using namespace KODI::RENDERING::CAPTURE;
 
@@ -864,6 +872,12 @@ void ServiceCaptureTaps(CApplicationPlayer& player)
   const auto& request = requests.front(); // at most one consumer per frame
 
   auto* winSystem = CServiceBroker::GetWinSystem();
+#ifdef HAVE_DVBRIDGE
+  // Managed pictures may bypass this GUI render loop entirely. Their native
+  // presentation owner captures and confirms the exact submitted picture.
+  if (request->spec.studio && winSystem && KODI::WINDOWING::GBM::HasDVBridgeScreenshot(*winSystem))
+    return;
+#endif
   auto surface = CScreenShot::CreateSurface();
   if (!winSystem || !surface)
   {
@@ -871,7 +885,22 @@ void ServiceCaptureTaps(CApplicationPlayer& player)
     return;
   }
 
-  const ScreenshotContext ctx{*winSystem};
+  if (request->spec.studio)
+  {
+#ifdef HAVE_DVBRIDGE
+    const bool compositedVideo = player.IsPlayingVideo() && player.IsRenderingVideo() &&
+        (!player.IsRenderingVideoLayer() || KODI::WINDOWING::GBM::HasDVBridgeScreenshot(*winSystem));
+#else
+    constexpr bool compositedVideo = false;
+#endif
+    if (!compositedVideo)
+    {
+      captureService->Fail(request);
+      return;
+    }
+  }
+
+  const ScreenshotContext ctx{*winSystem, request->spec.width, request->spec.height};
   if (!surface->Read(ctx))
   {
     captureService->Fail(request);
@@ -895,7 +924,32 @@ void ServiceCaptureTaps(CApplicationPlayer& player)
     return;
   }
 
-  captureService->Complete(request, result);
+  if (request->spec.studio)
+  {
+    if (!result.colorEncodingVerified || !result.width || !result.height ||
+        result.width > request->spec.width || result.height > request->spec.height)
+    {
+      captureService->Fail(request);
+      return;
+    }
+#ifdef HAVE_DVBRIDGE
+    result.identity = KODI::WINDOWING::GBM::StudioScreenshotIdentity(*winSystem);
+    if (request->spec.studioPeak)
+    {
+      result.frameInputPeakNits = KODI::WINDOWING::GBM::StudioInputPeak(*winSystem,result.identity);
+      result.frameSourcePeakNits = KODI::WINDOWING::GBM::StudioSourcePeak(*winSystem,result.identity);
+      result.frameOutputPeakNits = KODI::WINDOWING::GBM::StudioOutputPeak(*winSystem,result.identity);
+    }
+#endif
+    if (!result.identity.Valid())
+    {
+      captureService->Fail(request);
+      return;
+    }
+    studio = {request, std::move(result)};
+  }
+  else
+    captureService->Complete(request, result);
 }
 
 } // namespace
@@ -999,10 +1053,11 @@ void CApplication::Render()
   // serve pending requests from the finished frame, then fail any left
   // unserved. Both need a frame that really drew: on a skipped frame nothing
   // could be served, so FrameComplete would kill live requests.
+  StudioCaptureDelivery studio;
   if (hasRendered)
   {
-    ServiceCaptureTaps(*appPlayer);
-    if (const auto captureService = CServiceBroker::GetCaptureService())
+    ServiceCaptureTaps(*appPlayer, studio);
+    if (const auto captureService = CServiceBroker::GetCaptureService(); captureService && !studio.first)
       captureService->FrameComplete();
   }
 
@@ -1027,6 +1082,27 @@ void CApplication::Render()
     CServiceBroker::GetWinSystem()->GetGfxContext().Flip(hasRendered,
                                                        appPlayer->IsRenderingVideoLayer());
   }
+
+#ifdef HAVE_DVBRIDGE
+  if (studio.first)
+  {
+    using namespace KODI::RENDERING::CAPTURE;
+    const bool presented =
+        KODI::WINDOWING::GBM::StudioScreenshotConfirmed(*CServiceBroker::GetWinSystem());
+    const auto capture = CServiceBroker::GetCaptureService();
+    if (capture)
+    {
+      const auto info = CServiceBroker::GetDataCacheCore().GetVideoProcessingInfo();
+      const StudioFrameIdentity confirmed{info.informationGeneration, info.output.stream,
+          info.output.picture, info.output.selectionRevision, info.output.toneCurveId,
+          info.output.toneCurveRevision};
+      if (presented && confirmed == studio.second.identity)
+        capture->Complete(studio.first, std::move(studio.second));
+      else
+        capture->Fail(studio.first);
+    }
+  }
+#endif
 
   CTimeUtils::UpdateFrameTime(hasRendered);
 }
@@ -2488,6 +2564,9 @@ void CApplication::Process()
   // process messages, even if a movie is playing
   CServiceBroker::GetAppMessenger()->ProcessMessages();
   if (m_bStop) return; //we're done, everything has been unloaded
+#if defined(HAVE_DVBRIDGE) && defined(HAS_WEB_SERVER)
+  CHTTPStudioHandler::ServiceOwnerCommands();
+#endif
 
   // the main loop reaches this with no GUI message handler suspended on the stack, which
   // is what a deferred skin reload is waiting for

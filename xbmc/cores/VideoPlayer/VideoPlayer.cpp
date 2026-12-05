@@ -7,6 +7,10 @@
  */
 
 #include "VideoPlayer.h"
+#ifdef HAVE_DVBRIDGE
+#include "CB1ToneCurveCapture.h"
+#include "CB1ToneCurveRuntime.h"
+#endif
 #include "utils/DVBridgeDiagnosticLog.h"
 #ifdef HAVE_DVBRIDGE
 #include "windowing/gbm/WinSystemGbmDVContext.h"
@@ -466,7 +470,15 @@ void CSelectionStreams::Clear(StreamType type, StreamSource source)
                                   return (type == StreamType::NONE || stream.type == type) &&
                                          (source == 0 || stream.source == source);
                                 });
+  if (new_end == m_Streams.end())
+    return;
+
   m_Streams.erase(new_end, m_Streams.end());
+
+  // Get() uses the surviving order, including sidecars kept when the demuxer is replaced.
+  std::unordered_map<StreamType, int> indices;
+  for (auto& stream : m_Streams)
+    stream.type_index = indices[stream.type]++;
 }
 
 SelectionStream& CSelectionStreams::Get(StreamType type, int index)
@@ -910,8 +922,17 @@ bool CVideoPlayer::OpenFile(const CFileItem& file, const CPlayerOptions &options
 bool CVideoPlayer::CloseFile(bool reopen)
 {
 #ifdef HAVE_DVBRIDGE
+  const bool traceStop = DVBRIDGE::BetaExtensiveDiagnosticsEnabled();
+  const uint64_t stopStart = traceStop ? DVBRIDGE::DiagnosticNowMs() : 0;
+  if (traceStop)
+    CLog::Log(LOGINFO, "CB1 playback stop: phase=request reopen={}", reopen);
   ++m_requestedOpen;
-  KODI::VIDEO::UPSCALER::EndPlayback(m_cb1UpscalerToken.exchange(0));
+  {
+    std::lock_guard lock(DVBRIDGE::OutputSettingsMutex());
+    DVBRIDGE::SupersedeStudioEdit();
+  }
+  const auto closingPlayback = m_cb1UpscalerToken.exchange(0);
+  KODI::VIDEO::UPSCALER::EndPlayback(closingPlayback);
   DVBRIDGE::DiagnosticFinal("close-file");
   DVBRIDGE::PlaybackNotification::StopVideo();
 #endif
@@ -933,8 +954,18 @@ bool CVideoPlayer::CloseFile(bool reopen)
 
   m_renderManager.SetDiscMenuOnly(false);
   m_renderManager.SetDiscMenuPage({});
+#ifdef HAVE_DVBRIDGE
+  if (traceStop)
+    CLog::Log(LOGINFO, "CB1 playback stop: phase=renderer-uninit elapsed_ms={}",
+              DVBRIDGE::DiagnosticNowMs() - stopStart);
+#endif
   m_renderManager.UnInit();
 
+#ifdef HAVE_DVBRIDGE
+  if (traceStop)
+    CLog::Log(LOGINFO, "CB1 playback stop: phase=player-join elapsed_ms={}",
+              DVBRIDGE::DiagnosticNowMs() - stopStart);
+#endif
   CLog::Log(LOGINFO, "VideoPlayer: waiting for threads to exit");
 
   // wait for the main thread to finish up
@@ -950,6 +981,16 @@ bool CVideoPlayer::CloseFile(bool reopen)
     StopThread();
   }
 
+#ifdef HAVE_DVBRIDGE
+  // An unfinished switch can no longer receive a frame from this playback.
+  if (!reopen && closingPlayback)
+  {
+    std::lock_guard lock(DVBRIDGE::OutputSettingsMutex());
+    if (DVBRIDGE::pendingCurveSwitch)
+      DVBRIDGE::activeOutputSelectors = DVBRIDGE::pendingCurveSwitch->previous;
+    DVBRIDGE::CancelCurveSwitch();
+  }
+#endif
   m_Edl.Clear();
   CServiceBroker::GetDataCacheCore().Reset();
   m_processInfo->SetDataCache(&CServiceBroker::GetDataCacheCore());
@@ -957,6 +998,11 @@ bool CVideoPlayer::CloseFile(bool reopen)
   m_HasVideo = false;
   m_HasAudio = false;
 
+#ifdef HAVE_DVBRIDGE
+  if (traceStop)
+    CLog::Log(LOGINFO, "CB1 playback stop: phase=done elapsed_ms={}",
+              DVBRIDGE::DiagnosticNowMs() - stopStart);
+#endif
   CLog::Log(LOGINFO, "VideoPlayer: finished waiting");
   return true;
 }
@@ -1000,6 +1046,7 @@ bool CVideoPlayer::OpenInputStream()
   }
 
   m_bluraySubtitleVisible.reset();
+  m_bluraySubtitlePlaylist.reset();
   if (!m_pInputStream->Open())
   {
     CLog::Log(LOGERROR, "CVideoPlayer::OpenInputStream - error opening [{}]",
@@ -1225,8 +1272,28 @@ bool CVideoPlayer::IsBluraySecondary(const CDemuxStream* stream) const
 #endif
 }
 
+bool CVideoPlayer::KeepBluraySubtitleFile() const
+{
+#if defined(HAVE_LIBBLURAY)
+  return m_bluraySubtitlePlaylist && IsBlurayInput() &&
+         STREAM_SOURCE_MASK(m_CurrentSubtitle.source) == STREAM_SOURCE_TEXT &&
+         *m_bluraySubtitlePlaylist ==
+             static_cast<const CDVDInputStreamBluray&>(*m_pInputStream).GetPlaylistGeneration();
+#else
+  return false;
+#endif
+}
+
 void CVideoPlayer::OpenDefaultStreams(bool reset)
 {
+  const bool keepExternalSubtitle = KeepBluraySubtitleFile();
+  // A playlist can be superseded by navigation while the new demuxer is being probed.
+#if defined(HAVE_LIBBLURAY)
+  if (m_bluraySubtitlePlaylist && !keepExternalSubtitle &&
+      STREAM_SOURCE_MASK(m_CurrentSubtitle.source) == STREAM_SOURCE_TEXT)
+    CloseStream(m_CurrentSubtitle, false);
+#endif
+
   // if input stream dictate, we will open later
   // unless we are loading a bluray playlist directly in which case set now
   // Disc stream events may arrive while probing, before playback state is
@@ -1296,61 +1363,8 @@ void CVideoPlayer::OpenDefaultStreams(bool reset)
 
   UpdateHasVideoAudio();
 
-  // enable or disable subtitles
-  bool visible = m_processInfo->GetVideoSettings().m_SubtitleOn;
-  const bool isDefaultVideosettings =
-      m_processInfo->GetVideoSettings().m_isDefaultVideoSettings.value_or(true);
-
-  // open subtitle stream
-  SelectionStream as = m_SelectionStreams.Get(StreamType::AUDIO, GetAudioStream());
-  PredicateSubtitlePriority psp(as.language, m_processInfo->GetVideoSettings().m_SubtitleStream);
-  valid = false;
-  // We need to close CC subtitles to avoid conflicts with external sub stream
-  if (m_CurrentSubtitle.source == STREAM_SOURCE_VIDEOMUX)
-    CloseStream(m_CurrentSubtitle, false);
-
-  for (const auto& stream : m_SelectionStreams.Get(StreamType::SUBTITLE, psp))
-  {
-    if (OpenStream(m_CurrentSubtitle, stream.demuxerId, stream.id, stream.source))
-    {
-      valid = true;
-      // default settings: let the predicates control sub visibility
-      // video specific settings: respect the user's choice
-      if (isDefaultVideosettings)
-      {
-        if (!psp.relevant(stream))
-          visible = false;
-
-        // Image type subtitles (e.g. VOBSUB) can support "forced" flag on overlays (images)
-        // so you need to keep the stream open to parse "forced" flag on each image
-        // since we leave the stream open by default, it is necessary to close it
-        // if the language does not match the preferences.
-        if (!visible && StreamUtils::IsCodecSupportForcedOverlay(stream.codecId) &&
-            !stream.language.Matches(as.language))
-        {
-          valid = false;
-        }
-      }
-      break;
-    }
-  }
-
-  if (!valid)
-  {
-    CloseStream(m_CurrentSubtitle, false);
-    m_processInfo->ResetSubtitleCodecInfo();
-  }
-
-  // only set subtitle visibility if state not stored by dvd navigator, because navigator will restore it (if visible)
-  if (!std::dynamic_pointer_cast<CDVDInputStreamNavigator>(m_pInputStream) ||
-      m_playerOptions.state.empty())
-  {
-    // SetEnableStream only if not visible, when visible OpenStream already implied that stream is enabled
-    if (valid && !visible)
-      SetEnableStream(m_CurrentSubtitle, false);
-
-    SetSubtitleVisibleInternal(visible);
-  }
+  if (!keepExternalSubtitle)
+    OpenDefaultSubtitleStream();
 
   // open teletext stream
   valid   = false;
@@ -1410,6 +1424,65 @@ void CVideoPlayer::OpenDefaultStreams(bool reset)
 
   if (noBlurayMenu)
     SynchronizeDemuxer();
+}
+
+void CVideoPlayer::OpenDefaultSubtitleStream()
+{
+  // enable or disable subtitles
+  bool visible = m_processInfo->GetVideoSettings().m_SubtitleOn;
+  const bool isDefaultVideosettings =
+      m_processInfo->GetVideoSettings().m_isDefaultVideoSettings.value_or(true);
+
+  // open subtitle stream
+  SelectionStream as = m_SelectionStreams.Get(StreamType::AUDIO, GetAudioStream());
+  PredicateSubtitlePriority psp(as.language, m_processInfo->GetVideoSettings().m_SubtitleStream);
+  bool valid = false;
+  // We need to close CC subtitles to avoid conflicts with external sub stream
+  if (m_CurrentSubtitle.source == STREAM_SOURCE_VIDEOMUX)
+    CloseStream(m_CurrentSubtitle, false);
+
+  for (const auto& stream : m_SelectionStreams.Get(StreamType::SUBTITLE, psp))
+  {
+    if (OpenStream(m_CurrentSubtitle, stream.demuxerId, stream.id, stream.source))
+    {
+      valid = true;
+      // default settings: let the predicates control sub visibility
+      // video specific settings: respect the user's choice
+      if (isDefaultVideosettings)
+      {
+        if (!psp.relevant(stream))
+          visible = false;
+
+        // Image type subtitles (e.g. VOBSUB) can support "forced" flag on overlays (images)
+        // so you need to keep the stream open to parse "forced" flag on each image
+        // since we leave the stream open by default, it is necessary to close it
+        // if the language does not match the preferences.
+        if (!visible && StreamUtils::IsCodecSupportForcedOverlay(stream.codecId) &&
+            !stream.language.Matches(as.language))
+        {
+          valid = false;
+        }
+      }
+      break;
+    }
+  }
+
+  if (!valid)
+  {
+    CloseStream(m_CurrentSubtitle, false);
+    m_processInfo->ResetSubtitleCodecInfo();
+  }
+
+  // only set subtitle visibility if state not stored by dvd navigator, because navigator will restore it (if visible)
+  if (!std::dynamic_pointer_cast<CDVDInputStreamNavigator>(m_pInputStream) ||
+      m_playerOptions.state.empty())
+  {
+    // SetEnableStream only if not visible, when visible OpenStream already implied that stream is enabled
+    if (valid && !visible)
+      SetEnableStream(m_CurrentSubtitle, false);
+
+    SetSubtitleVisibleInternal(visible);
+  }
 }
 
 bool CVideoPlayer::ReadPacket(DemuxPacket*& packet, CDemuxStream*& stream)
@@ -1607,7 +1680,9 @@ static void SelectDVStartupOutput(const KODI::WINDOWING::GBM::CWinSystemGbmDVCon
   const auto caps = window ? window->GetDVOutputCapabilities(nullptr, true) :
                              DVBRIDGE::OutputCapabilities{};
   const bool canFallback = caps.hdr10 && !caps.HDR10DepthLimited();
-  DVBRIDGE::SelectOutputSettings(!canFallback || caps.nativeDV, !canFallback || caps.playerLed);
+  const auto profile = CB1::ToneCurves::RunningCurves::Get().ProfileDefaults();
+  DVBRIDGE::SelectOutputSettings(!canFallback || caps.nativeDV, !canFallback || caps.playerLed,
+                                 profile.ids, profile.authored, profile.generated);
 }
 #endif
 
@@ -1615,7 +1690,9 @@ void CVideoPlayer::Prepare()
 {
   m_errorDetail = 0;
 #ifdef HAVE_DVBRIDGE
-  m_cb1UpscalerToken.store(KODI::VIDEO::UPSCALER::BeginPlayback());
+  m_isTestImage = m_item.GetProperty(CB1::ToneCurves::TEST_IMAGE_STILL).asBoolean();
+  m_testImageEOF = false;
+  m_cb1UpscalerToken.store(KODI::VIDEO::UPSCALER::BeginPlayback(m_item.GetDynPath()));
   m_dvStartupPlaybackPending = true;
   SelectDVStartupOutput(dynamic_cast<KODI::WINDOWING::GBM::CWinSystemGbmDVContext*>(
       CServiceBroker::GetWinSystem()));
@@ -2007,6 +2084,16 @@ void CVideoPlayer::Process()
     // update player state
     UpdatePlayState(200);
 
+#ifdef HAVE_DVBRIDGE
+    if (m_testImageEOF)
+    {
+      // Keep processing player messages and startup synchronization while
+      // the editor owns the single decoded picture.
+      CThread::Sleep(25ms);
+      continue;
+    }
+#endif
+
     // make sure we run subtitle process here
     m_VideoPlayerSubtitle->Process(m_clock.GetClock() + m_State.time_offset - m_VideoPlayerVideo->GetSubtitleDelay(), m_State.time_offset);
 
@@ -2028,9 +2115,11 @@ void CVideoPlayer::Process()
         m_pDemuxer->FillBuffer(fillBuffer);
     }
 
-    // if the queues are full, no need to read more
-    if ((!m_VideoPlayerAudio->AcceptsData() && m_CurrentAudio.id >= 0) ||
-        (!m_VideoPlayerVideo->AcceptsData() && m_CurrentVideo.id >= 0))
+    // If the queues are full, no need to read more, unless the full queue belongs
+    // to a stream that replays: its replayed packets are dropped and never reach it
+    if ((!m_VideoPlayerAudio->AcceptsData() && m_CurrentAudio.id >= 0 &&
+         !m_CurrentAudio.replaying) ||
+        (!m_VideoPlayerVideo->AcceptsData() && m_CurrentVideo.id >= 0 && !m_CurrentVideo.replaying))
     {
       if (m_playSpeed == DVD_PLAYSPEED_PAUSE &&
           m_demuxerSpeed != DVD_PLAYSPEED_PAUSE)
@@ -2074,6 +2163,18 @@ void CVideoPlayer::Process()
 
     if (!pPacket)
     {
+#ifdef HAVE_DVBRIDGE
+      if (m_isTestImage && stillDrainPending && m_CurrentVideo.id >= 0)
+      {
+        // Drain the last decoded image into the renderer without tearing it down
+        // before the editor has had a chance to present and pause it.
+        m_VideoPlayerVideo->SendMessage(std::make_shared<CDVDMsg>(CDVDMsg::VIDEO_DRAIN));
+        SetCaching(CACHESTATE_DONE);
+        stillDrainPending = false;
+        m_testImageEOF = true;
+        continue;
+      }
+#endif
       // when paused, demuxer could be be returning empty
       if (m_playSpeed == DVD_PLAYSPEED_PAUSE)
         continue;
@@ -2113,14 +2214,15 @@ void CVideoPlayer::Process()
         else
           CloseStream(m_CurrentAudio, drain);
         CloseStream(m_CurrentVideo, drain);
-        CloseStream(m_CurrentSubtitle, false);
+        // The TS demuxer may reopen during a seek without changing the sidecar's timeline.
+        if (!KeepBluraySubtitleFile())
+          CloseStream(m_CurrentSubtitle, false);
         m_bdjPresentationEvents.clear();
         m_bdjDraining = false;
 
         m_syncStartPtsWait.reset();
         m_CurrentAudio.Clear();
         m_CurrentVideo.Clear();
-        m_CurrentSubtitle.Clear();
         continue;
       }
 
@@ -2186,6 +2288,13 @@ void CVideoPlayer::Process()
         CLog::Log(LOGINFO, "{} - eof reading from demuxer", __FUNCTION__);
 
       break;
+    }
+
+    // Drop the packets the demuxer replays after a subtitle stream change
+    if (IsReplayedPacket(pStream, pPacket))
+    {
+      CDVDDemuxUtils::FreeDemuxPacket(pPacket);
+      continue;
     }
 
     // see if we can find something better to play
@@ -2261,6 +2370,30 @@ bool CVideoPlayer::CheckIsCurrent(const CCurrentStream& current,
     return true;
   else
     return false;
+}
+
+bool CVideoPlayer::IsReplayedPacket(CDemuxStream* stream, DemuxPacket* packet)
+{
+  for (CCurrentStream* current : {&m_CurrentAudio, &m_CurrentVideo})
+  {
+    if (!current->replaying || !CheckIsCurrent(*current, stream, packet))
+      continue;
+
+    // A packet without timestamps can't be told from a new one, the stream keeps replaying
+    const double dts{packet->dts != DVD_NOPTS_VALUE ? packet->dts : packet->pts};
+    if (dts == DVD_NOPTS_VALUE)
+      return false;
+
+    // current->dts is the last dts the stream got, up to it the packets are replayed and
+    // the first one past it ends the replay
+    if (current->dts != DVD_NOPTS_VALUE && dts <= current->dts)
+      return true;
+
+    current->replaying = false;
+    return false;
+  }
+
+  return false;
 }
 
 void CVideoPlayer::ProcessPacket(CDemuxStream* pStream, DemuxPacket* pPacket)
@@ -2551,7 +2684,11 @@ void CVideoPlayer::HandlePlaySpeed()
   // At a natural BD-J end, the demuxer cannot refill the queues until Java
   // receives the playlist-end event. Keep draining on the playback clock.
   const bool tolerateStall =
-      m_bdjDraining || isInMenu || (m_CurrentVideo.hint.flags & StreamFlags::FLAG_STILL_IMAGES);
+      m_bdjDraining || isInMenu || (m_CurrentVideo.hint.flags & StreamFlags::FLAG_STILL_IMAGES)
+#ifdef HAVE_DVBRIDGE
+      || m_isTestImage
+#endif
+      ;
 
   if (tolerateStall && m_caching != CACHESTATE_DONE)
     SetCaching(CACHESTATE_DONE);
@@ -3421,8 +3558,24 @@ void CVideoPlayer::OnExit()
       break;
   }
 
+#ifdef HAVE_DVBRIDGE
+  const bool traceStop = DVBRIDGE::BetaExtensiveDiagnosticsEnabled();
+  const uint64_t streamCloseStart = traceStop ? DVBRIDGE::DiagnosticNowMs() : 0;
+  if (traceStop)
+    CLog::Log(LOGINFO, "CB1 playback stop: phase=audio-close");
+#endif
   CloseStream(m_CurrentAudio, !m_bAbortRequest);
+#ifdef HAVE_DVBRIDGE
+  if (traceStop)
+    CLog::Log(LOGINFO, "CB1 playback stop: phase=video-close elapsed_ms={}",
+              DVBRIDGE::DiagnosticNowMs() - streamCloseStart);
+#endif
   CloseStream(m_CurrentVideo, !m_bAbortRequest);
+#ifdef HAVE_DVBRIDGE
+  if (traceStop)
+    CLog::Log(LOGINFO, "CB1 playback stop: phase=audio-video-closed elapsed_ms={}",
+              DVBRIDGE::DiagnosticNowMs() - streamCloseStart);
+#endif
   CloseStream(m_CurrentTeletext,!m_bAbortRequest);
   CloseStream(m_CurrentRadioRDS, !m_bAbortRequest);
   CloseStream(m_CurrentAudioID3, !m_bAbortRequest);
@@ -3696,6 +3849,10 @@ void CVideoPlayer::HandleMessages()
              m_messenger.GetPacketCount(CDVDMsg::PLAYER_SEEK) == 0 &&
              m_messenger.GetPacketCount(CDVDMsg::PLAYER_SEEK_CHAPTER) == 0)
     {
+#ifdef HAVE_DVBRIDGE
+      if (m_isTestImage)
+        continue;
+#endif
       m_processInfo->SeekFinished(0);
       SetCaching(CACHESTATE_FLUSH);
 
@@ -4634,12 +4791,13 @@ void CVideoPlayer::ReopenSubtitleStream(const SelectionStream& stream)
 
   // For embedded subtitles the demuxer is ahead of playback (AV buffers
   // are full), so the subtitle packets for the current playback time have
-  // already been read and discarded. Seek back to the current time so they
-  // get re-read, mirroring what audio stream switching does.
+  // already been read and discarded. Read them again, without interrupting
+  // playback if possible, otherwise seek back to the current time like
+  // audio stream switching does.
   // A seek already queued re-reads them as well and must not be overridden.
   if (opened && STREAM_SOURCE_MASK(stream.source) == STREAM_SOURCE_DEMUX &&
       m_messenger.GetPacketCount(CDVDMsg::PLAYER_SEEK) == 0 &&
-      m_messenger.GetPacketCount(CDVDMsg::PLAYER_SEEK_CHAPTER) == 0)
+      m_messenger.GetPacketCount(CDVDMsg::PLAYER_SEEK_CHAPTER) == 0 && !RereadSubtitleData())
   {
     CDVDMsgPlayerSeek::CMode mode;
     mode.time = static_cast<double>(GetUpdatedTime());
@@ -4649,6 +4807,47 @@ void CVideoPlayer::ReopenSubtitleStream(const SelectionStream& stream)
     mode.sync = true;
     m_messenger.Put(std::make_shared<CDVDMsgPlayerSeek>(mode));
   }
+}
+
+bool CVideoPlayer::RereadSubtitleData()
+{
+  // Seeks the demuxer back on its own. The stream players keep their data, the packets
+  // the demuxer replays for them are dropped in Process(). Only for a file, other inputs
+  // seek in their own way and may reset the demuxer or restart the timeline. Not while
+  // fast-forwarding or rewinding, the demuxer discards frames there. The player time
+  // has to be the demuxer time. Returns false if not done, the player has to seek then.
+  const bool ffrw{
+      m_playSpeed != DVD_PLAYSPEED_NORMAL && m_playSpeed != DVD_PLAYSPEED_PAUSE &&
+      !m_processInfo->IsTempoAllowed(static_cast<float>(m_playSpeed) / DVD_PLAYSPEED_NORMAL)};
+  if (ffrw || m_offset_pts != 0.0 || !m_pInputStream->IsStreamType(DVDSTREAM_TYPE_FILE))
+    return false;
+#ifdef HAVE_DVBRIDGE
+  // Seeking resets the paired-layer demuxer. Restart both decoders together
+  // on the normal seek path so EL references can prime from a shared keyframe.
+  if (m_CurrentVideo.hint.doviDeclaredEL || m_CurrentVideo.hint.dovi.el_present_flag)
+    return false;
+#endif
+
+  // Replayed packets are found by dts, the demuxer has to be ahead of the clock
+  const double clock{GetCaughtUpClock()};
+  for (const CCurrentStream* current : {&m_CurrentAudio, &m_CurrentVideo})
+  {
+    if (current->id >= 0 && (current->dts == DVD_NOPTS_VALUE || current->dts < clock))
+      return false;
+  }
+
+  // The playback time has EDL cuts removed, the demuxer time hasn't
+  const std::chrono::milliseconds time{
+      m_Edl.GetTimeAfterRestoringCuts(std::chrono::milliseconds{GetUpdatedTime()})};
+
+  if (!m_pDemuxer->SeekTime(static_cast<double>(time.count()), true))
+    return false;
+
+  m_CurrentAudio.replaying = m_CurrentAudio.id >= 0;
+  m_CurrentVideo.replaying = m_CurrentVideo.id >= 0;
+
+  CLog::LogF(LOGDEBUG, "re-reading subtitle data from demuxer time {}", time.count());
+  return true;
 }
 
 void CVideoPlayer::SetSubtitleVerticalPosition(int value, bool save)
@@ -4941,9 +5140,20 @@ bool CVideoPlayer::OpenStream(CCurrentStream& current, int64_t demuxerId, int iS
     current.demuxerId = demuxerId;
     current.source = source;
     current.demuxDisabled = false;
+    current.replaying = false;
     current.hint = hint;
     current.stream = (void*)stream;
     current.lastdts = DVD_NOPTS_VALUE;
+#if defined(HAVE_LIBBLURAY)
+    if (current.type == StreamType::SUBTITLE && IsBlurayInput())
+    {
+      const auto& bluray = static_cast<const CDVDInputStreamBluray&>(*m_pInputStream);
+      if (bluray.IsNavigationPlayback() && STREAM_SOURCE_MASK(source) == STREAM_SOURCE_TEXT)
+        m_bluraySubtitlePlaylist = bluray.GetPlaylistGeneration();
+      else
+        m_bluraySubtitlePlaylist.reset();
+    }
+#endif
     if (oldId >= 0 && current.avsync != CCurrentStream::AV_SYNC_FORCE)
       current.avsync = CCurrentStream::AV_SYNC_CHECK;
     if(stream)
@@ -5013,6 +5223,10 @@ bool CVideoPlayer::OpenAudioStream(CDVDStreamInfo& hint, bool reset)
 
 bool CVideoPlayer::OpenVideoStream(CDVDStreamInfo& hint, bool reset)
 {
+#ifdef HAVE_DVBRIDGE
+  const int sourceRate = hint.fpsrate;
+  const int sourceScale = hint.fpsscale;
+#endif
   m_syncStartPtsWait.reset();
   m_CurrentVideo.starttimePending = false;
   if (m_pInputStream && m_pInputStream->IsStreamType(DVDSTREAM_TYPE_DVD))
@@ -5236,9 +5450,26 @@ bool CVideoPlayer::OpenVideoStream(CDVDStreamInfo& hint, bool reset)
     if (hint.codec == AV_CODEC_ID_MPEG2VIDEO || hint.codec == AV_CODEC_ID_H264)
       m_pCCDemuxer.reset();
 
+#ifdef HAVE_DVBRIDGE
+    std::optional<DVBRIDGE::CurveChoices> previousPeakChoices;
+    if (m_dvStartupPlaybackPending && !pMenus && !m_isTestImage && m_pInputStream &&
+        !m_pInputStream->IsRealtime() && hint.stereo_mode.empty() && !hint.interlaced &&
+        !m_bStop && m_activeOpen == m_requestedOpen.load())
+    {
+      using namespace CB1::ToneCurves;
+      const auto& mastering = hint.masteringMetadata;
+      const auto peak = mastering ? DeclaredMasteringPeak(mastering->has_luminance,
+          mastering->max_luminance.num,mastering->max_luminance.den) : std::nullopt;
+      if (const auto choices = RunningCurves::Get().StartupPeakChoices(peak);
+          choices && !m_bStop && m_activeOpen == m_requestedOpen.load())
+        previousPeakChoices = DVBRIDGE::InitializeStartupPeakChoices(*choices);
+    }
+#endif
     if (!player->OpenStream(hint))
     {
 #ifdef HAVE_DVBRIDGE
+      if (previousPeakChoices && !m_bStop && m_activeOpen == m_requestedOpen.load())
+        DVBRIDGE::InitializeStartupPeakChoices(*previousPeakChoices);
       if (lldvRateFallback && !m_bStop && m_activeOpen == m_requestedOpen.load())
       {
         // A different track may still open. Give it the original default and toast state.
@@ -5277,6 +5508,7 @@ bool CVideoPlayer::OpenVideoStream(CDVDStreamInfo& hint, bool reset)
     player->SendMessage(std::make_shared<CDVDMsg>(CDVDMsg::GENERAL_RESET), 0);
 
 #ifdef HAVE_DVBRIDGE
+  KODI::VIDEO::UPSCALER::SetSourceRate(m_cb1UpscalerToken.load(), sourceRate, sourceScale);
   m_dvStartupPlaybackPending = false;
 #endif
   m_HasVideo = true;
@@ -5506,10 +5738,12 @@ void CVideoPlayer::FlushBuffers(double pts, bool accurate, bool sync)
   }
 
   m_CurrentAudio.dts         = DVD_NOPTS_VALUE;
+  m_CurrentAudio.replaying = false;
   m_CurrentAudio.startpts    = startpts;
   m_CurrentAudio.packets = 0;
 
   m_CurrentVideo.dts         = DVD_NOPTS_VALUE;
+  m_CurrentVideo.replaying = false;
   m_CurrentVideo.startpts    = startpts;
   m_CurrentVideo.packets = 0;
 
@@ -6797,6 +7031,10 @@ void CVideoPlayer::UpdatePlayState(double timeout)
     state.canpause = true;
   }
 
+#ifdef HAVE_DVBRIDGE
+  if (m_isTestImage)
+    state.canseek = false;
+#endif
   m_processInfo->SetPlayTimes(state.startTime, state.time, state.timeMin, state.timeMax);
 
   std::unique_lock lock(m_StateSection);
@@ -6838,13 +7076,18 @@ CVideoSettings CVideoPlayer::GetVideoSettings() const
 
 void CVideoPlayer::SetVideoSettings(CVideoSettings& settings)
 {
-  m_processInfo->SetVideoSettings(settings);
-  m_renderManager.SetVideoSettings(settings);
-  m_renderManager.SetDelay(static_cast<int>(settings.m_AudioDelay * 1000.0f));
-  m_renderManager.SetSubtitleVerticalPosition(settings.m_subtitleVerticalPosition,
-                                              settings.m_subtitleVerticalPositionSave);
-  m_VideoPlayerVideo->EnableSubtitle(settings.m_SubtitleOn);
-  m_VideoPlayerVideo->SetSubtitleDelay(static_cast<int>(-settings.m_SubtitleDelay * DVD_TIME_BASE));
+  // The subtitle position is established by the overlay renderer and is not stored per file,
+  // so settings loaded for a newly opened file must not overwrite it.
+  CVideoSettings vs{settings};
+  const CVideoSettings current{m_processInfo->GetVideoSettings()};
+  vs.m_subtitleVerticalPosition = current.m_subtitleVerticalPosition;
+  vs.m_subtitleVerticalPositionSave = current.m_subtitleVerticalPositionSave;
+
+  m_processInfo->SetVideoSettings(vs);
+  m_renderManager.SetVideoSettings(vs);
+  m_renderManager.SetDelay(static_cast<int>(vs.m_AudioDelay * 1000.0f));
+  m_VideoPlayerVideo->EnableSubtitle(vs.m_SubtitleOn);
+  m_VideoPlayerVideo->SetSubtitleDelay(static_cast<int>(-vs.m_SubtitleDelay * DVD_TIME_BASE));
 }
 
 void CVideoPlayer::FrameMove()

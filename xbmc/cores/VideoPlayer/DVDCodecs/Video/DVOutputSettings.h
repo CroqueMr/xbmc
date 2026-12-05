@@ -2,11 +2,16 @@
 #pragma once
 
 #include "ServiceBroker.h"
+#include "cores/DataCacheCore.h"
+#include "cores/VideoPlayer/CB1LegacyCircuits.h"
+#include "cores/VideoPlayer/CB1StudioLiveEdit.h"
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
 #include "DVMetadataBuffer.h"
+#include <array>
 #include <atomic>
 #include <bit>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <mutex>
@@ -21,13 +26,23 @@ namespace DVBRIDGE
 enum class OutputMode : int { Standard = 0, HDR10 = 1, Disabled = 2, EnhancedDV = 3, MasterReference = 4, AdaptiveB = 5, SDR = 6, PlayerLed = 7 };
 enum class HDR10SourceMode : int
 {
-  Native = 0, ReferenceDV = 1, EnhancedDV = 2, HDR10PlusDV = 3, SDR = 4, HDR10PlusPassthrough = 5
+  Native = 0, ReferenceDV = 1, EnhancedDV = 2, HDR10PlusDV = 3, SDR = 4, HDR10PlusPassthrough = 5,
+  CurveSDR = 6, CurveHDR10 = 7
 };
 
-enum class HLGSourceMode : int { Native = 0, ReferenceDV = 1, SDR = 2 };
-enum class SDRSourceMode : int { Native = 0, HDR10 = 1, DolbyVision = 2 };
+enum class HLGSourceMode : int { Native = 0, ReferenceDV = 1, SDR = 2,
+  CurveSDR = 6, CurveHDR10 = 7 };
+enum class SDRSourceMode : int { Native = 0, HDR10 = 1, DolbyVision = 2, CurveSDR = 6, CurveHDR10 = 7 };
 
 // Decoder ingress sees the last complete frame-boundary preference snapshot.
+// Legacy behavior until Kodi loads its profile settings. The persisted fresh
+// install default is Off; the callback below replaces this startup value.
+inline std::atomic_bool processingTweaksEnabled{true};
+inline bool ProcessingTweaksEnabled(){return processingTweaksEnabled.load(std::memory_order_relaxed);}
+template<typename T> inline T EffectiveProcessingValue(T stored,T neutral)
+{
+  return ProcessingTweaksEnabled() ? stored : neutral;
+}
 inline std::atomic<OutputMode> playbackMode{OutputMode::Standard};
 inline std::atomic<HDR10SourceMode> hdr10PlaybackMode{HDR10SourceMode::Native};
 inline std::atomic<HDR10SourceMode> hdr10PlusPlaybackMode{HDR10SourceMode::Native};
@@ -36,6 +51,7 @@ inline std::atomic<HDR10SourceMode> hlgPlaybackMode{HDR10SourceMode::Native};
 #ifdef HAVE_DVBRIDGE
 inline int PolicyCode(const dvbridge_policy& policy)
 {
+  if (policy.mode==DVBRIDGE_MODE_REFERENCE_COMPACT) return 1;
   if (policy.mode==DVBRIDGE_MODE_PLAYER_LED) return 9;
   if (policy.mode==DVBRIDGE_MODE_SDR) return 8;
   if (policy.mode==DVBRIDGE_MODE_HDR10PLUS) return 7;
@@ -43,13 +59,21 @@ inline int PolicyCode(const dvbridge_policy& policy)
 }
 #endif
 
+// Slots mirror the stable circuit IDs in CB1ToneCurveLibrary.h.
+inline constexpr size_t CURVE_CIRCUIT_COUNT = 24;
+using CurveChoices = std::array<uint64_t, CURVE_CIRCUIT_COUNT>;
+
 struct OutputPreferences
 {
+  CurveChoices curveChoices{};
+  CB1::Studio::FrameDraft studioDraft;
+  bool processingTweaks{true};
   OutputMode output{OutputMode::Standard};
   HDR10SourceMode hdr10Source{HDR10SourceMode::Native};
   HDR10SourceMode hdr10PlusSource{HDR10SourceMode::Native};
   HLGSourceMode hlgSource{HLGSourceMode::Native};
   SDRSourceMode sdrSource{SDRSourceMode::Native};
+  double curveHdrPeak{1000};
   int sdrPreset{0};
   bool sdrBT2020{};
   double sdrPeak{100}, sdrGamma{2.4}, sdrBlack{0};
@@ -86,6 +110,8 @@ struct OutputPreferences
     {
       case HLGSourceMode::ReferenceDV: return HDR10SourceMode::ReferenceDV;
       case HLGSourceMode::SDR: return HDR10SourceMode::SDR;
+      case HLGSourceMode::CurveSDR: return HDR10SourceMode::CurveSDR;
+      case HLGSourceMode::CurveHDR10: return HDR10SourceMode::CurveHDR10;
       default: return HDR10SourceMode::Native;
     }
   }
@@ -104,8 +130,8 @@ struct OutputPreferences
     return output == other.output && hdr10TransportFallback == other.hdr10TransportFallback &&
         hdr10Source == other.hdr10Source &&
         hdr10PlusSource == other.hdr10PlusSource && hlgSource == other.hlgSource &&
-        sdrSource == other.sdrSource &&
-        sdrPreset == other.sdrPreset && sdrBT2020 == other.sdrBT2020 &&
+        processingTweaks == other.processingTweaks && curveHdrPeak == other.curveHdrPeak && curveChoices == other.curveChoices &&
+        sdrSource == other.sdrSource && sdrPreset == other.sdrPreset && sdrBT2020 == other.sdrBT2020 &&
         std::bit_cast<uint64_t>(sdrPeak) == std::bit_cast<uint64_t>(other.sdrPeak) &&
         std::bit_cast<uint64_t>(sdrGamma) == std::bit_cast<uint64_t>(other.sdrGamma) &&
         std::bit_cast<uint64_t>(sdrBlack) == std::bit_cast<uint64_t>(other.sdrBlack) && method == other.method &&
@@ -137,12 +163,12 @@ struct OutputPreferences
   bool L2TrimsDisabled(dvbridge_mode mode, bool hdr10AI = false) const
   {
     return disableL2Trims && !hdr10AI &&
-        (mode == DVBRIDGE_MODE_STANDARD || mode == DVBRIDGE_MODE_MASTER_REFERENCE ||
+        (mode == DVBRIDGE_MODE_STANDARD || dvbridge_mode_native_reference(mode) ||
          mode == DVBRIDGE_MODE_PLAYER_LED);
   }
   cb1_cmv40_options CMv40Options(dvbridge_mode mode, bool hdr10AI = false) const
   {
-    if (hdr10AI || (mode != DVBRIDGE_MODE_STANDARD && mode != DVBRIDGE_MODE_MASTER_REFERENCE &&
+    if (hdr10AI || (mode != DVBRIDGE_MODE_STANDARD && !dvbridge_mode_native_reference(mode) &&
                     mode != DVBRIDGE_MODE_PLAYER_LED)) return {};
     return {static_cast<cb1_cmv40_mode>(cmv40Mode), static_cast<unsigned>(cmv40Trigger),
         static_cast<unsigned>(cmv40Headroom), peak};
@@ -158,7 +184,7 @@ struct OutputPreferences
       case OutputMode::PlayerLed: result.mode = DVBRIDGE_MODE_PLAYER_LED; break;
       case OutputMode::SDR: result.mode = DVBRIDGE_MODE_SDR; break;
       case OutputMode::Disabled: result.mode = DVBRIDGE_MODE_DISABLED; break;
-      case OutputMode::Standard: result.mode = DVBRIDGE_MODE_STANDARD; break;
+      case OutputMode::Standard: result.mode = DVBRIDGE_MODE_REFERENCE_COMPACT; break;
       case OutputMode::EnhancedDV:
       case OutputMode::AdaptiveB:
         result.mode=DVBRIDGE_MODE_ENHANCED_DV;
@@ -222,6 +248,10 @@ inline std::mutex& OutputSettingsMutex()
 // Protected by OutputSettingsMutex. The settings store remains the sole default owner.
 struct OutputSelectors
 {
+  bool operator==(const OutputSelectors&) const = default;
+  bool authoredAdaptive{}, generatedAdaptive{};
+  bool& AdaptiveFor(bool authored) { return authored ? authoredAdaptive : generatedAdaptive; }
+  CurveChoices curveChoices{};
   OutputMode output{OutputMode::Standard};
   HDR10SourceMode hdr10Source{HDR10SourceMode::Native}, hdr10PlusSource{HDR10SourceMode::Native};
   HLGSourceMode hlgSource{HLGSourceMode::Native};
@@ -229,6 +259,7 @@ struct OutputSelectors
   int method{};
   bool hdr10TransportFallback{};
   bool playerLedStartup{};
+  int lldvFormat{};
   void Apply(OutputPreferences& preferences) const
   {
     preferences.output=output;
@@ -238,9 +269,567 @@ struct OutputSelectors
     preferences.hdr10PlusSource=hdr10PlusSource;
     preferences.hlgSource=hlgSource;
     preferences.sdrSource=sdrSource;
+    preferences.curveChoices=curveChoices;
+    preferences.lldvFormat=lldvFormat;
   }
 };
 inline std::optional<OutputSelectors> activeOutputSelectors;
+// Latest frame preference revision, protected with its selectors.
+inline uint64_t frameOutputRevision{};
+inline uint64_t generatedCurvePresentedRevision{};
+
+// Volatile editor transaction, owned by the existing playback selector mutex.
+// The baseline is separate from frame preferences; no remembered ID is replaced.
+inline CB1::Studio::LiveEdit studioEdit;
+inline OutputPreferences studioBaseline;
+inline std::atomic<uint64_t> studioFrameRevision{};
+inline std::atomic_bool studioWakeRequested{};
+inline std::array<uint64_t,3> studioLldvTarget{};
+inline uint64_t studioOwnerEpoch{1}, studioBaselineStoreEpoch{};
+inline std::atomic<uint64_t> studioStoreEpoch{1};
+
+inline void SupersedeStudioEdit()
+{
+  // Caller holds OutputSettingsMutex.
+  ++studioOwnerEpoch;
+  studioEdit.Obsolete();
+}
+
+inline void SetStudioLiveAccess(bool allowed)
+{
+  std::lock_guard lock(OutputSettingsMutex());
+  if (studioEdit.SetAccess(allowed))
+  {
+    ++studioOwnerEpoch;
+    studioWakeRequested.store(true,std::memory_order_relaxed);
+  }
+}
+
+inline void CancelStudioLiveEdit()
+{
+  std::lock_guard lock(OutputSettingsMutex());
+  if (studioEdit.Active())
+  {
+    SupersedeStudioEdit();
+    studioWakeRequested.store(true,std::memory_order_relaxed);
+  }
+}
+
+inline bool StudioDraftMatches(uint64_t generation, uint64_t selection, uint64_t draftRevision)
+{
+  if (!selection || studioFrameRevision.load(std::memory_order_relaxed) != selection)
+    return false;
+  std::lock_guard lock(OutputSettingsMutex());
+  const auto frame = studioEdit.Frame();
+  return frame.profile && !frame.neutral && studioEdit.generation == generation &&
+      frame.revision == selection && frame.revision == draftRevision &&
+      studioBaselineStoreEpoch == studioStoreEpoch.load(std::memory_order_relaxed) &&
+      studioEdit.Check(studioOwnerEpoch, generation, CB1::Studio::LiveEdit::Clock::now());
+}
+
+enum class CurveRecipe { Unspecified, AuthoredReference, AuthoredAdaptive, GeneratedReference, GeneratedAdaptive };
+#ifdef HAVE_DVBRIDGE
+inline CurveRecipe PreparedCurveRecipe(const dvbridge_policy& policy, bool generated)
+{
+  if (policy.mode == DVBRIDGE_MODE_STANDARD && generated)
+    return CurveRecipe::GeneratedReference;
+  if (policy.mode == DVBRIDGE_MODE_REFERENCE_COMPACT && !generated)
+    return CurveRecipe::AuthoredReference;
+  if (policy.mode == DVBRIDGE_MODE_ENHANCED_DV && policy.adaptive == DVBRIDGE_ADAPTIVE_B_FP16)
+    return generated ? CurveRecipe::GeneratedAdaptive : CurveRecipe::AuthoredAdaptive;
+  return CurveRecipe::Unspecified;
+}
+#endif
+struct PendingCurveSwitch
+{
+  OutputSelectors previous;
+  uint64_t generation{};
+  uint64_t revision{};
+  uint64_t curveId{}, profileRevision{};
+  bool saveLldvFormat{};
+  bool allowInheritedCurveRefusal{};
+  uint32_t lldvConnector{};
+  uint64_t lldvEdid{};
+  unsigned lldvTransport{};
+  CurveRecipe recipe{};
+#ifdef CB1_HAS_HDR10_AI
+  uint64_t previousRevision{};
+  bool generatedProbation{};
+#endif
+};
+inline std::optional<PendingCurveSwitch> pendingCurveSwitch;
+inline std::atomic<uint64_t> curveSwitchReceipt{0};
+inline std::optional<int> confirmedLldvDefault;
+
+// The caller holds OutputSettingsMutex when a new default supersedes a deferred write.
+inline void CancelLldvDefaultSave()
+{
+  confirmedLldvDefault.reset();
+  if (pendingCurveSwitch)
+    pendingCurveSwitch->saveLldvFormat = false;
+}
+
+inline bool AwaitingCurveSwitch(uint64_t revision)
+{
+  return revision && curveSwitchReceipt.load(std::memory_order_relaxed) == revision;
+}
+
+// The caller owns OutputSettingsMutex.
+inline void ReleaseCurveSwitch()
+{
+  pendingCurveSwitch.reset();
+  curveSwitchReceipt.store(0, std::memory_order_relaxed);
+}
+
+#ifdef CB1_HAS_HDR10_AI
+inline void ResetGeneratedProbation();
+inline void CancelDeferredGuidedCurve();
+#endif
+
+inline void CancelCurveSwitch()
+{
+#ifdef CB1_HAS_HDR10_AI
+  ResetGeneratedProbation();
+#endif
+  ReleaseCurveSwitch();
+}
+
+inline void SetProcessingTweaksEnabled(bool enabled)
+{
+  std::lock_guard lock(OutputSettingsMutex());
+  if (processingTweaksEnabled.exchange(enabled,std::memory_order_relaxed)==enabled)
+    return;
+  SupersedeStudioEdit();
+  // An unconfirmed switch cannot become the remembered state merely because
+  // the user bypassed the processing layer.
+  if (pendingCurveSwitch) activeOutputSelectors=pendingCurveSwitch->previous;
+  CancelCurveSwitch();
+  frameOutputRevision=0;
+}
+
+inline void ArmCurveSwitch(uint64_t revision)
+{
+  pendingCurveSwitch->revision = revision;
+  curveSwitchReceipt.store(revision, std::memory_order_relaxed);
+}
+
+// The caller is already changing the selection under OutputSettingsMutex.
+inline void BeginCurveSwitch(uint64_t generation, uint64_t curveId = 0,
+                             uint64_t profileRevision = 0, bool saveLldvFormat = false,
+                             uint32_t lldvConnector = 0, uint64_t lldvEdid = 0,
+                             bool allowInheritedCurveRefusal = false,
+                             CurveRecipe recipe = CurveRecipe::Unspecified,
+                             unsigned lldvTransport = 0)
+{
+  if (!activeOutputSelectors || !generation)
+    return;
+  SupersedeStudioEdit();
+#ifdef CB1_HAS_HDR10_AI
+  CancelDeferredGuidedCurve();
+#endif
+  if (!pendingCurveSwitch)
+  {
+    pendingCurveSwitch = PendingCurveSwitch{*activeOutputSelectors, generation};
+#ifdef CB1_HAS_HDR10_AI
+    pendingCurveSwitch->previousRevision = frameOutputRevision;
+#endif
+  }
+#ifdef CB1_HAS_HDR10_AI
+  pendingCurveSwitch->generatedProbation = false;
+#endif
+  pendingCurveSwitch->generation = generation;
+  pendingCurveSwitch->lldvConnector = lldvConnector;
+  pendingCurveSwitch->lldvEdid = lldvEdid;
+  pendingCurveSwitch->lldvTransport = lldvTransport;
+  pendingCurveSwitch->curveId = curveId;
+  pendingCurveSwitch->profileRevision = profileRevision;
+  pendingCurveSwitch->saveLldvFormat = saveLldvFormat;
+  pendingCurveSwitch->allowInheritedCurveRefusal = allowInheritedCurveRefusal;
+  pendingCurveSwitch->recipe = recipe;
+  ArmCurveSwitch(0);
+}
+
+#ifdef CB1_HAS_HDR10_AI
+struct GeneratedCurveSelection
+{
+  uint64_t generation{}, revision{}, stream{}, sourceRevision{};
+  size_t circuit{};
+  uint64_t profile{}, profileRevision{};
+  bool operator==(const GeneratedCurveSelection&) const = default;
+};
+
+enum class GeneratedPageAction { Ignored, Observed, Provisional, Restored };
+enum class GeneratedVerdict { Stale, Admitted, Recovering, Failed };
+
+struct GeneratedCurveTrial
+{
+  GeneratedCurveSelection candidate;
+  OutputSelectors previous;
+  uint64_t previousProfileRevision{};
+  bool presented{}, admitted{}, restoring{};
+};
+
+// Protected by OutputSettingsMutex. The last qualified selection survives a provisional page.
+inline uint64_t generatedOpeningRevision{};
+inline bool generatedOpening{};
+inline std::optional<GeneratedCurveSelection> lastGeneratedPage;
+inline std::optional<GeneratedCurveTrial> generatedTrial;
+
+struct DeferredGuidedCurve
+{
+  uint64_t token, expires;
+  GeneratedCurveSelection previous;
+  uint64_t profile, profileRevision;
+  OutputSelectors selectors;
+};
+
+inline std::optional<DeferredGuidedCurve> deferredGuidedCurve;
+inline std::atomic<bool> guidedCurveRequested{false};
+
+inline uint64_t GuidedRequestNow()
+{
+  return std::chrono::duration_cast<std::chrono::nanoseconds>(
+      std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+// The caller holds OutputSettingsMutex. A queued request has no display revision yet.
+inline void CancelDeferredGuidedCurve()
+{
+  deferredGuidedCurve.reset();
+  guidedCurveRequested.store(false, std::memory_order_relaxed);
+}
+
+inline void ResetGeneratedProbation()
+{
+  CancelDeferredGuidedCurve();
+  generatedOpeningRevision = 0;
+  generatedOpening = false;
+  lastGeneratedPage.reset();
+  generatedTrial.reset();
+}
+
+inline bool GeneratedSelectionCurrent(const GeneratedCurveSelection& frame)
+{
+  return frame.generation && frame.generation == CServiceBroker::GetDataCacheCore().GetVideoProcessingGeneration() &&
+      frame.stream && frame.sourceRevision && frame.revision && frame.revision == frameOutputRevision &&
+      activeOutputSelectors &&
+      ((frame.circuit == 17 && activeOutputSelectors->hdr10Source == HDR10SourceMode::ReferenceDV) ||
+       (frame.circuit == 19 && activeOutputSelectors->hdr10PlusSource == HDR10SourceMode::HDR10PlusDV)) &&
+      activeOutputSelectors->curveChoices[frame.circuit] == frame.profile &&
+      (!pendingCurveSwitch || pendingCurveSwitch->revision == frame.revision);
+}
+
+// Called under OutputSettingsMutex for an explicit change within the live guided circuit.
+inline bool DeferGuidedCurve(uint64_t generation, uint64_t profile, uint64_t profileRevision)
+{
+  constexpr size_t guidedCircuit = 19;
+  if (pendingCurveSwitch || !profile || !profileRevision || !lastGeneratedPage ||
+      lastGeneratedPage->generation != generation || lastGeneratedPage->circuit != guidedCircuit ||
+      lastGeneratedPage->profile || lastGeneratedPage->profileRevision ||
+      !GeneratedSelectionCurrent(*lastGeneratedPage))
+    return false;
+
+  const uint64_t now = GuidedRequestNow();
+  if (deferredGuidedCurve && now < deferredGuidedCurve->expires && deferredGuidedCurve->previous == *lastGeneratedPage &&
+      deferredGuidedCurve->selectors == *activeOutputSelectors &&
+      deferredGuidedCurve->profile == profile && deferredGuidedCurve->profileRevision == profileRevision)
+    return true;
+  static uint64_t nextToken{};
+  deferredGuidedCurve = {++nextToken, now + 2000000000, *lastGeneratedPage, profile, profileRevision, *activeOutputSelectors};
+  guidedCurveRequested.store(true, std::memory_order_relaxed);
+  return true;
+}
+
+inline bool DeferredGuidedCurveCurrent()
+{
+  if (deferredGuidedCurve && GuidedRequestNow() < deferredGuidedCurve->expires &&
+      !pendingCurveSwitch && lastGeneratedPage == deferredGuidedCurve->previous &&
+      GeneratedSelectionCurrent(deferredGuidedCurve->previous) &&
+      *activeOutputSelectors == deferredGuidedCurve->selectors)
+    return true;
+  CancelDeferredGuidedCurve();
+  return false;
+}
+
+inline std::optional<DeferredGuidedCurve> GetDeferredGuidedCurve()
+{
+  if (!guidedCurveRequested.load(std::memory_order_relaxed)) return {};
+  std::lock_guard lock(OutputSettingsMutex());
+  return DeferredGuidedCurveCurrent() ? deferredGuidedCurve : std::nullopt;
+}
+
+inline bool FinishDeferredGuidedCurve(uint64_t token, bool promote)
+{
+  std::lock_guard lock(OutputSettingsMutex());
+  if (!deferredGuidedCurve || deferredGuidedCurve->token != token || !DeferredGuidedCurveCurrent())
+    return false;
+  const auto request = *deferredGuidedCurve;
+  CancelDeferredGuidedCurve();
+  if (promote)
+  {
+    BeginCurveSwitch(request.previous.generation, request.profile, request.profileRevision);
+    activeOutputSelectors->curveChoices[request.previous.circuit] = request.profile;
+  }
+  return true;
+}
+
+inline bool GeneratedRestoreMatches(const GeneratedCurveSelection& frame)
+{
+  if (!generatedTrial || !generatedTrial->restoring || !pendingCurveSwitch ||
+      !pendingCurveSwitch->generatedProbation)
+    return false;
+  const auto& failed = generatedTrial->candidate;
+  return failed.stream == frame.stream && failed.circuit == frame.circuit &&
+      (frame.generation > failed.generation ||
+       (frame.generation == failed.generation && frame.sourceRevision == failed.sourceRevision)) &&
+      pendingCurveSwitch->curveId == frame.profile &&
+      pendingCurveSwitch->profileRevision == frame.profileRevision;
+}
+
+inline void ArmGeneratedProbation(const GeneratedCurveSelection& frame)
+{
+  auto& trial = *generatedTrial;
+  if (!pendingCurveSwitch)
+  {
+    BeginCurveSwitch(frame.generation,frame.profile,frame.profileRevision,false,0,0,false,
+                     frame.circuit == 19 ? CurveRecipe::Unspecified : CurveRecipe::GeneratedReference);
+    pendingCurveSwitch->previous = trial.previous;
+    ArmCurveSwitch(frame.revision);
+  }
+  pendingCurveSwitch->generation = frame.generation;
+  pendingCurveSwitch->generatedProbation = true;
+}
+
+inline bool BeginGeneratedProbation(const GeneratedCurveSelection& frame)
+{
+  std::lock_guard lock(OutputSettingsMutex());
+  if (!frame.profile || !frame.profileRevision || !GeneratedSelectionCurrent(frame))
+    return false;
+  if (GeneratedRestoreMatches(frame)) return true;
+  if (generatedTrial && !generatedTrial->restoring)
+  {
+    auto& trial = *generatedTrial;
+    const auto& prior = trial.candidate;
+    if (prior == frame) return true;
+    if (prior.stream == frame.stream && prior.revision == frame.revision &&
+        prior.circuit == frame.circuit && prior.profile == frame.profile &&
+        prior.profileRevision == frame.profileRevision && frame.generation > prior.generation)
+    {
+      trial.candidate = frame;
+      trial.presented = trial.admitted = false;
+      ArmGeneratedProbation(frame);
+      return true;
+    }
+  }
+  auto previous = *activeOutputSelectors;
+  uint64_t previousProfileRevision = 0;
+  if (pendingCurveSwitch)
+  {
+    const auto& pending = *pendingCurveSwitch;
+    if (pending.generatedProbation || !lastGeneratedPage ||
+        pending.curveId != frame.profile || (pending.profileRevision && pending.profileRevision != frame.profileRevision))
+      return false;
+    const auto& last = *lastGeneratedPage;
+    previous.curveChoices[frame.circuit] = last.profile;
+    if (last.generation != frame.generation || last.stream != frame.stream ||
+        last.sourceRevision != frame.sourceRevision || last.circuit != frame.circuit ||
+        last.revision != pending.previousRevision || previous != pending.previous)
+      return false;
+    previousProfileRevision = last.profileRevision;
+  }
+  else
+  {
+    if (frame.revision != generatedOpeningRevision) return false;
+    previous.curveChoices[frame.circuit] = 0;
+  }
+  generatedTrial = GeneratedCurveTrial{frame,previous,previousProfileRevision};
+  ArmGeneratedProbation(frame);
+  return true;
+}
+
+inline bool GeneratedProbationAsync(const GeneratedCurveSelection& frame)
+{
+  std::lock_guard lock(OutputSettingsMutex());
+  return generatedTrial && !generatedTrial->admitted && !generatedTrial->restoring &&
+      generatedTrial->presented && generatedTrial->candidate == frame && GeneratedSelectionCurrent(frame);
+}
+
+inline bool GeneratedRecoveryPending(uint64_t generation, uint64_t revision)
+{
+  std::lock_guard lock(OutputSettingsMutex());
+  return generatedTrial && generatedTrial->restoring && pendingCurveSwitch &&
+      pendingCurveSwitch->generatedProbation && revision && pendingCurveSwitch->revision == revision &&
+      generation == CServiceBroker::GetDataCacheCore().GetVideoProcessingGeneration();
+}
+
+inline bool GeneratedCurveSelectionConfirmed(uint64_t generation, size_t circuit,
+                                            uint64_t profile, uint64_t profileRevision)
+{
+  std::lock_guard lock(OutputSettingsMutex());
+  if (!generatedTrial || !pendingCurveSwitch || !pendingCurveSwitch->generatedProbation ||
+      generation != CServiceBroker::GetDataCacheCore().GetVideoProcessingGeneration())
+    return true;
+  const auto& trial = *generatedTrial;
+  const auto& candidate = trial.candidate;
+  if (candidate.circuit != circuit) return true;
+  if (candidate.profile == profile && candidate.profileRevision == profileRevision) return false;
+  return !trial.restoring || trial.previous.curveChoices[circuit] != profile ||
+      trial.previousProfileRevision != profileRevision;
+}
+
+inline GeneratedPageAction RecordGeneratedPage(const GeneratedCurveSelection& frame)
+{
+  std::lock_guard lock(OutputSettingsMutex());
+  if (!GeneratedSelectionCurrent(frame)) return GeneratedPageAction::Ignored;
+  if (pendingCurveSwitch && pendingCurveSwitch->generatedProbation)
+  {
+    if (GeneratedRestoreMatches(frame))
+    {
+      lastGeneratedPage = frame;
+      if (frame.profile)
+      {
+        generatedTrial->candidate = frame;
+        generatedTrial->presented = generatedTrial->admitted = true;
+        generatedTrial->restoring = false;
+      }
+      else
+        generatedTrial.reset();
+      ReleaseCurveSwitch();
+      return GeneratedPageAction::Restored;
+    }
+    if (!generatedTrial || generatedTrial->restoring || generatedTrial->candidate != frame)
+      return GeneratedPageAction::Ignored;
+    generatedTrial->presented = true;
+    return GeneratedPageAction::Provisional;
+  }
+  if (generatedTrial && generatedTrial->admitted && generatedTrial->candidate.revision == frame.revision &&
+      generatedTrial->candidate != frame)
+    return GeneratedPageAction::Ignored;
+  lastGeneratedPage = frame;
+  return GeneratedPageAction::Observed;
+}
+
+inline GeneratedVerdict FinishGeneratedProbation(const GeneratedCurveSelection& frame, bool admitted)
+{
+  std::lock_guard lock(OutputSettingsMutex());
+  if (!generatedTrial || generatedTrial->restoring || generatedTrial->candidate != frame ||
+      !GeneratedSelectionCurrent(frame))
+    return GeneratedVerdict::Stale;
+  auto& trial = *generatedTrial;
+  if (admitted)
+  {
+    if (trial.admitted) return GeneratedVerdict::Admitted;
+    if (!trial.presented || !pendingCurveSwitch || !pendingCurveSwitch->generatedProbation)
+      return GeneratedVerdict::Stale;
+    trial.admitted = true;
+    lastGeneratedPage = frame;
+    ReleaseCurveSwitch();
+    return GeneratedVerdict::Admitted;
+  }
+  // A failed restoration may retain A's selectors but must never reselect B.
+  if (trial.previous.curveChoices[frame.circuit] == frame.profile)
+  {
+    generatedTrial.reset();
+    ReleaseCurveSwitch();
+    return GeneratedVerdict::Failed;
+  }
+  activeOutputSelectors = trial.previous;
+  ReleaseCurveSwitch();
+  BeginCurveSwitch(frame.generation,trial.previous.curveChoices[frame.circuit],
+                   trial.previousProfileRevision,false,0,0,false,
+                   frame.circuit == 19 ? CurveRecipe::Unspecified : CurveRecipe::GeneratedReference);
+  pendingCurveSwitch->generatedProbation = true;
+  trial.restoring = true;
+  return GeneratedVerdict::Recovering;
+}
+#endif
+
+// A saved curve may not fit this movie's actual target or geometry.
+// A live explicit curve request (including None) remains strict.
+inline bool PermitInheritedCurveRefusal(uint64_t generation, uint64_t revision,
+                                             uint64_t requestedId)
+{
+  if (!requestedId || !AwaitingCurveSwitch(revision))
+    return false;
+  std::lock_guard lock(OutputSettingsMutex());
+  if (!pendingCurveSwitch || pendingCurveSwitch->revision != revision ||
+      generation < pendingCurveSwitch->generation ||
+      !pendingCurveSwitch->allowInheritedCurveRefusal ||
+      pendingCurveSwitch->curveId != requestedId || pendingCurveSwitch->profileRevision)
+    return false;
+  pendingCurveSwitch->curveId = 0;
+  pendingCurveSwitch->allowInheritedCurveRefusal = false;
+  return true;
+}
+
+inline bool CurveSwitchMatches(uint64_t generation, uint64_t revision,
+                               uint64_t curveId, uint64_t profileRevision,
+                               CurveRecipe actual = CurveRecipe::Unspecified, uint64_t preparedRevision = 0)
+{
+  if (!AwaitingCurveSwitch(revision))
+    return true;
+  std::lock_guard lock(OutputSettingsMutex());
+  if (!pendingCurveSwitch || pendingCurveSwitch->revision != revision)
+    return true;
+  return generation >= pendingCurveSwitch->generation &&
+      (pendingCurveSwitch->recipe == CurveRecipe::Unspecified ||
+       (pendingCurveSwitch->recipe == actual && preparedRevision == revision)) &&
+      curveId == pendingCurveSwitch->curveId &&
+      (!pendingCurveSwitch->profileRevision || profileRevision == pendingCurveSwitch->profileRevision);
+}
+
+inline bool LldvSwitchMatches(uint64_t revision, uint32_t connector, uint64_t edid,
+                              unsigned transport = 0)
+{
+  const bool live = revision && studioFrameRevision.load(std::memory_order_relaxed) == revision;
+  if (!live && !AwaitingCurveSwitch(revision))
+    return true;
+  std::lock_guard lock(OutputSettingsMutex());
+  // A prepared Studio picture may retire after A/B, Restore or closure.
+  // Session/receipt ownership cannot invalidate the same physical transport;
+  // only its actual connector, EDID or format may do so.
+  if (live && studioLldvTarget[0] &&
+      studioLldvTarget != std::array<uint64_t,3>{connector,edid,transport})
+  {
+    if (studioEdit.revision == revision)
+      studioEdit.Obsolete();
+    return false;
+  }
+  return !pendingCurveSwitch || pendingCurveSwitch->revision != revision ||
+      !pendingCurveSwitch->lldvConnector ||
+      (pendingCurveSwitch->lldvConnector == connector && pendingCurveSwitch->lldvEdid == edid &&
+       (!pendingCurveSwitch->lldvTransport || pendingCurveSwitch->lldvTransport == transport));
+}
+
+inline bool FinishCurveSwitch(uint64_t generation, uint64_t revision, bool presented,
+                              bool* saveDefault = nullptr, CurveRecipe actual = CurveRecipe::Unspecified)
+{
+  std::lock_guard lock(OutputSettingsMutex());
+  if (!pendingCurveSwitch || generation < pendingCurveSwitch->generation ||
+      !revision || pendingCurveSwitch->revision != revision)
+    return false;
+#ifdef CB1_HAS_HDR10_AI
+  if (pendingCurveSwitch->generatedProbation)
+  {
+    if (presented || generation != CServiceBroker::GetDataCacheCore().GetVideoProcessingGeneration())
+      return false;
+    generatedTrial.reset();
+  }
+#endif
+  if (presented && pendingCurveSwitch->recipe != CurveRecipe::Unspecified &&
+      pendingCurveSwitch->recipe != actual)
+    return false;
+  if (!presented)
+    activeOutputSelectors = pendingCurveSwitch->previous;
+  else if (pendingCurveSwitch->saveLldvFormat)
+  {
+    confirmedLldvDefault = activeOutputSelectors->lldvFormat;
+    if (saveDefault)
+      *saveDefault = true;
+  }
+  ReleaseCurveSwitch();
+  return true;
+}
 
 // The current file owns its selector. Reading it does not load calibration
 // settings or publish a new processing revision for every ordinary SDR frame.
@@ -251,6 +840,22 @@ inline bool NativeSDRPlayback()
 }
 
 
+inline std::optional<OutputPreferences> NativeSDRFramePreferences(size_t curveSlot)
+{
+  std::lock_guard lock(OutputSettingsMutex());
+  if (!activeOutputSelectors || activeOutputSelectors->sdrSource!=SDRSourceMode::Native || pendingCurveSwitch ||
+      !frameOutputRevision || curveSlot>=activeOutputSelectors->curveChoices.size() ||
+      (studioEdit.Active() || studioFrameRevision.load(std::memory_order_relaxed)) ||
+      (ProcessingTweaksEnabled() && activeOutputSelectors->curveChoices[curveSlot]))
+    return {};
+  OutputPreferences preferences;
+  activeOutputSelectors->Apply(preferences);
+  preferences.processingTweaks=ProcessingTweaksEnabled();
+  if (!preferences.processingTweaks) preferences.curveChoices.fill(0);
+  preferences.revision=frameOutputRevision;
+  return preferences;
+}
+
 // Caller holds OutputSettingsMutex; no selector-setting callbacks take this lock.
 inline OutputSelectors ReadDefaultOutputSelectors()
 {
@@ -258,23 +863,41 @@ inline OutputSelectors ReadDefaultOutputSelectors()
   const auto component=CServiceBroker::GetSettingsComponent();
   const auto settings=component ? component->GetSettings() : nullptr;
   if (!settings) return result;
-  const int output=settings->GetInt("dvbridge.outputmode");
+  const bool legacyEnabled=settings->GetBool("dvbridge.legacycircuits");
+  const int output=CB1::NormalizeLegacySelector("dvbridge.outputmode",
+      settings->GetInt("dvbridge.outputmode"),legacyEnabled);
   result.output=output==3 ? OutputMode::AdaptiveB :
       output>=0 && output<=static_cast<int>(OutputMode::PlayerLed) ? static_cast<OutputMode>(output) : OutputMode::Standard;
+  result.lldvFormat=confirmedLldvDefault.value_or(settings->GetInt("dvbridge.lldvformatvalue"));
   const int method=settings->GetInt("dvbridge.hdr10method");
   result.method=method>=0 && method<=2 ? method : 0;
-  const int hdr10=settings->GetInt("dvbridge.hdr10source");
-  result.hdr10Source=(hdr10>=0 && hdr10<=2) || hdr10==4 ?
+  const auto custom = [](int value) {
+    const auto mode = static_cast<HDR10SourceMode>(value);
+    return mode == HDR10SourceMode::CurveSDR || mode == HDR10SourceMode::CurveHDR10;
+  };
+  const int sdr=settings->GetInt("dvbridge.sdrsource");
+  result.sdrSource=static_cast<SDRSourceMode>(sdr==1 ? static_cast<int>(SDRSourceMode::CurveHDR10) :
+      custom(sdr) || sdr==2 ? sdr : 0);
+  const int hdr10=CB1::NormalizeLegacySelector("dvbridge.hdr10source",
+      settings->GetInt("dvbridge.hdr10source"),legacyEnabled);
+  result.hdr10Source=hdr10 == static_cast<int>(HDR10SourceMode::CurveSDR) ?
+      HDR10SourceMode::SDR : (hdr10>=0 && hdr10<=2) || hdr10==4 ?
       static_cast<HDR10SourceMode>(hdr10) : HDR10SourceMode::Native;
   const int plus=settings->GetInt("dvbridge.hdr10plussource");
   result.hdr10PlusSource=plus==3 ? HDR10SourceMode::HDR10PlusDV :
-      plus==4 ? HDR10SourceMode::SDR :
+      plus==4 || plus==static_cast<int>(HDR10SourceMode::CurveSDR) ? HDR10SourceMode::SDR :
       plus==5 ? HDR10SourceMode::HDR10PlusPassthrough : HDR10SourceMode::Native;
   const int hlg=settings->GetInt("dvbridge.hlgsource");
-  if (hlg==1 || hlg==2) result.hlgSource=static_cast<HLGSourceMode>(hlg);
-  const int sdr=settings->GetInt("dvbridge.sdrsource");
-  if (sdr==1 || sdr==2) result.sdrSource=static_cast<SDRSourceMode>(sdr);
+  if (hlg==1) result.hlgSource=HLGSourceMode::ReferenceDV;
+  if (hlg==2 || hlg==static_cast<int>(HLGSourceMode::CurveSDR)) result.hlgSource=HLGSourceMode::SDR;
   return result;
+}
+
+inline uint64_t RememberedCurveChoice(size_t slot)
+{
+  std::lock_guard lock(OutputSettingsMutex());
+  return activeOutputSelectors && slot < activeOutputSelectors->curveChoices.size() ?
+      activeOutputSelectors->curveChoices[slot] : 0;
 }
 
 #ifdef CB1_HAS_HDR10_AI
@@ -282,24 +905,19 @@ inline OutputSelectors ReadDefaultOutputSelectors()
 inline uint64_t hdr10Reselection{};
 #endif
 
-inline OutputPreferences FrameOutputSettings(bool hdr10Plus = false, bool hlg = false)
+inline OutputPreferences ReadOutputTuning()
 {
-  static OutputPreferences previous;
-#ifdef CB1_HAS_HDR10_AI
-  static uint64_t previousReselection{};
-#endif
-  std::lock_guard<std::mutex> lock(OutputSettingsMutex());
   const auto component = CServiceBroker::GetSettingsComponent();
   const auto settings = component ? component->GetSettings() : nullptr;
   OutputPreferences next;
   if (settings)
   {
+    next.curveHdrPeak=settings->GetNumber("dvbridge.curvehdrpeak");
     next.sdrPreset=settings->GetInt("dvbridge.sdrpreset");
     next.sdrBT2020=settings->GetInt("dvbridge.sdrgamutvalue")==1;
     next.sdrPeak=settings->GetNumber("dvbridge.sdrpeak");
     next.sdrGamma=settings->GetNumber("dvbridge.sdrgamma");
     next.sdrBlack=settings->GetNumber("dvbridge.sdrblack");
-    next.lldvFormat=settings->GetInt("dvbridge.lldvformatvalue");
     {
       next.expertPeak=settings->GetNumber("dvbridge.expertpeak");
       next.expertGamut=settings->GetInt("dvbridge.expertgamut");
@@ -322,16 +940,81 @@ inline OutputPreferences FrameOutputSettings(bool hdr10Plus = false, bool hlg = 
       next.cmv40Trigger != 4000 && next.cmv40Trigger != 10000) next.cmv40Trigger = 0;
   if (next.cmv40Headroom < 0 || next.cmv40Headroom > 50) next.cmv40Headroom = 20;
   if (next.felUpscaling < 0 || next.felUpscaling > 2) next.felUpscaling = 0;
+  return next;
+}
+
+inline OutputPreferences DefaultOutputSettings()
+{
+  std::lock_guard<std::mutex> lock(OutputSettingsMutex());
+  auto next = ReadOutputTuning();
+  ReadDefaultOutputSelectors().Apply(next);
+  next.processingTweaks = ProcessingTweaksEnabled();
+  return next;
+}
+
+inline OutputPreferences& LastFramePreferences()
+{
+  static OutputPreferences previous;
+  return previous;
+}
+
+// Read only the last published selector snapshot; unlike FrameOutputSettings
+// this cannot arm a pending switch or advance its revision.
+inline std::optional<OutputPreferences> InspectOutputSettings()
+{
+  std::lock_guard lock(OutputSettingsMutex());
+  const auto& previous = LastFramePreferences();
+  if (!activeOutputSelectors || !frameOutputRevision || previous.revision != frameOutputRevision)
+    return {};
+  return previous;
+}
+
+inline OutputPreferences FrameOutputSettings(bool hdr10Plus = false, bool hlg = false)
+{
+  auto& previous = LastFramePreferences();
+#ifdef CB1_HAS_HDR10_AI
+  static uint64_t previousReselection{};
+#endif
+  std::lock_guard<std::mutex> lock(OutputSettingsMutex());
+  auto next = ReadOutputTuning();
   // Only selectors belong to the file. Calibration and tuning stay live.
   (activeOutputSelectors ? *activeOutputSelectors : ReadDefaultOutputSelectors()).Apply(next);
+  next.processingTweaks=ProcessingTweaksEnabled();
+  if (!next.processingTweaks) next.curveChoices.fill(0);
   next.revision = previous.revision;
+  if (studioEdit.Active())
+  {
+    if (!activeOutputSelectors || pendingCurveSwitch || !next.SameValues(studioBaseline) ||
+        studioBaselineStoreEpoch != studioStoreEpoch.load(std::memory_order_relaxed))
+      studioEdit.Obsolete();
+    else
+      studioEdit.Check(studioOwnerEpoch, CServiceBroker::GetDataCacheCore().GetVideoProcessingGeneration(),
+                       CB1::Studio::LiveEdit::Clock::now());
+    next.studioDraft = studioEdit.Frame();
+  }
   bool changed = !next.SameValues(previous);
 #ifdef CB1_HAS_HDR10_AI
   changed |= previousReselection != hdr10Reselection;
   previousReselection = hdr10Reselection;
 #endif
-  if (changed) next.revision = NextRevision();
+  const bool newSwitch = pendingCurveSwitch && !pendingCurveSwitch->revision;
+  if (changed || newSwitch) next.revision = NextRevision();
+  else if (next.studioDraft.revision)
+    next.revision = next.studioDraft.revision;
+  else if (previous.studioDraft.revision && !studioEdit.finished)
+    next.revision = NextRevision();
+  if (pendingCurveSwitch && (changed || newSwitch))
+    ArmCurveSwitch(next.revision);
+  studioFrameRevision.store(next.studioDraft.revision,std::memory_order_relaxed);
   previous = next;
+  frameOutputRevision = next.revision;
+#ifdef CB1_HAS_HDR10_AI
+  if (generatedOpening)
+  {
+    generatedOpeningRevision = next.revision;
+    generatedOpening = false;
+  }
+#endif
   playbackMode.store(next.output);
   hdr10PlaybackMode.store(next.hdr10Source);
   hdr10PlusPlaybackMode.store(next.hdr10PlusSource);
@@ -340,6 +1023,23 @@ inline OutputPreferences FrameOutputSettings(bool hdr10Plus = false, bool hlg = 
   if (hdr10Plus) next.hdr10Source = next.HDR10Mode(true);
   if (hlg) next.hdr10Source = next.HLGMode();
   return next;
+}
+
+// Paused GUI/late render passes can reuse the old frame. A command or
+// expiration asks the existing render loop for one fresh draw, not a timer
+// thread or repeated readback. There is no lock at idle.
+inline bool RefreshPausedStudioFrame()
+{
+  bool wake = studioWakeRequested.exchange(false,std::memory_order_relaxed);
+  if (!wake && studioFrameRevision.load(std::memory_order_relaxed))
+  {
+    std::lock_guard lock(OutputSettingsMutex());
+    wake = !studioEdit.Active() ||
+        studioEdit.Expired(CB1::Studio::LiveEdit::Clock::now());
+  }
+  if (wake)
+    FrameOutputSettings();
+  return wake;
 }
 
 inline void UsePlayerLedStartupFallback()
@@ -352,11 +1052,33 @@ inline void UsePlayerLedStartupFallback()
   }
 }
 
-inline void SelectOutputSettings(bool nativeDV = true, bool playerLed = true)
+inline std::optional<bool> AdaptiveDefault(bool authored,int selector,std::optional<bool> saved)
+{
+  if (authored)
+  {
+    if (selector != 0 && selector != 3 && selector != 5) return {};
+    return saved.value_or(selector != 0);
+  }
+  if (selector != 1 && selector != 2) return {};
+  return saved.value_or(selector == 2);
+}
+
+inline void SelectOutputSettings(bool nativeDV = true,
+                                 bool playerLed = true,
+                                 const CurveChoices& curves = {},
+                                 std::optional<bool> authoredPreset = {}, std::optional<bool> generatedPreset = {})
 {
   {
     std::lock_guard lock(OutputSettingsMutex());
     auto defaults = ReadDefaultOutputSelectors();
+    defaults.curveChoices = curves;
+    defaults.authoredAdaptive = authoredPreset.value_or(defaults.output == OutputMode::EnhancedDV ||
+                                                    defaults.output == OutputMode::AdaptiveB);
+    defaults.generatedAdaptive = generatedPreset.value_or(defaults.hdr10Source == HDR10SourceMode::EnhancedDV);
+    if (const auto preset=AdaptiveDefault(true,int(defaults.output),authoredPreset); authoredPreset && preset)
+      defaults.output = *preset ? OutputMode::AdaptiveB : OutputMode::Standard;
+    if (const auto preset=AdaptiveDefault(false,int(defaults.hdr10Source),generatedPreset); generatedPreset && preset)
+      defaults.hdr10Source = *preset ? HDR10SourceMode::EnhancedDV : HDR10SourceMode::ReferenceDV;
     // Snapshot transport availability for the file before opening the decoder.
     switch (defaults.output)
     {
@@ -373,9 +1095,34 @@ inline void SelectOutputSettings(bool nativeDV = true, bool playerLed = true)
       default:
         break;
     }
+    SupersedeStudioEdit();
     activeOutputSelectors = defaults;
+    frameOutputRevision = 0;
+    generatedCurvePresentedRevision = 0;
+    CancelCurveSwitch();
+#ifdef CB1_HAS_HDR10_AI
+    generatedOpening = true;
+#endif
   }
   FrameOutputSettings();
+}
+
+// Only initial stream admission may seed rules; manual selections use the normal transaction.
+inline std::optional<CurveChoices> InitializeStartupPeakChoices(const CurveChoices& choices)
+{
+  CurveChoices previous;
+  {
+    std::lock_guard lock(OutputSettingsMutex());
+    if (!activeOutputSelectors || pendingCurveSwitch || studioEdit.Active() ||
+        activeOutputSelectors->curveChoices == choices) return {};
+    previous = activeOutputSelectors->curveChoices;
+    activeOutputSelectors->curveChoices = choices;
+#ifdef CB1_HAS_HDR10_AI
+    generatedOpening = true;
+#endif
+  }
+  FrameOutputSettings();
+  return previous;
 }
 
 inline bool EnhancedInfoEnabled()

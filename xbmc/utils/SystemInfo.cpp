@@ -673,6 +673,15 @@ std::string CSysInfo::GetKernelVersion(void)
   return kernelVersionClear;
 }
 
+std::string CSysInfo::GetOsReleaseValue(const std::string& key)
+{
+#if defined(TARGET_LINUX) && !defined(TARGET_ANDROID)
+  return getValueFromOs_release(key);
+#else
+  return {};
+#endif
+}
+
 std::string CSysInfo::GetOsName(bool emptyIfUnknown /* = false*/)
 {
   static std::string osName;

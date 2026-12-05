@@ -568,6 +568,11 @@ bool CApplicationMessageHandling::OnMessage(const CGUIMessage& message)
 
     case GUI_MSG_QUEUE_NEXT_ITEM:
     {
+      if (const auto player = m_app.GetComponent<CApplicationPlayer>(); player->CurvePreviewToken())
+      {
+        player->OnNothingToQueueNotify();
+        return true;
+      }
       // Check to see if our playlist player has a new item for us,
       // and if so, we check whether our current player wants the file
       int iNext = CServiceBroker::GetPlaylistPlayer().GetNextItemIdx();
@@ -712,8 +717,9 @@ bool CApplicationMessageHandling::OnMessage(const CGUIMessage& message)
 
       if (!isEpgPlaylistItem)
       {
-        if (!CServiceBroker::GetPlaylistPlayer().PlayNext(1, true))
-          m_app.GetComponent<CApplicationPlayer>()->ClosePlayer();
+        const auto player = m_app.GetComponent<CApplicationPlayer>();
+        if (player->CurvePreviewToken() || !CServiceBroker::GetPlaylistPlayer().PlayNext(1, true))
+          player->ClosePlayer();
 
         m_app.PlaybackCleanup();
       }

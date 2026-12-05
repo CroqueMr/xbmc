@@ -47,3 +47,10 @@ TEST(TestCB1SettingsReset, NeverResetsActions)
                          "dvbridge.lldvformat", "dvbridge.sdrgamut"})
     EXPECT_FALSE(CB1::IsResettableSetting(id, SettingType::Action)) << id;
 }
+
+TEST(TestCB1SettingsReset, PreservesStudioActivation)
+{
+  EXPECT_FALSE(CB1::IsResettableSetting("dvbridge.studio", SettingType::Boolean));
+  EXPECT_TRUE(CB1::IsResettableSetting("dvbridge.processingtweaks", SettingType::Boolean));
+  EXPECT_FALSE(CB1::IsResettableSetting("services.webserverpassword", SettingType::String));
+}

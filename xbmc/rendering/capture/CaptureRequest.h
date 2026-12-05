@@ -25,6 +25,7 @@ enum class CaptureState
 {
   PENDING, //!< submitted and not yet latched, or standing by below the stack top
   LATCHED, //!< the stack top, serviced by this frame's taps
+  IN_FLIGHT, //!< claimed by a presentation owner until its page is confirmed
   DONE,
   FAILED,
   CANCELLED,
@@ -45,6 +46,7 @@ struct CaptureRequest
   //! Cleared when the request is latched, set when a tap delivers. If it is
   //! still false at FrameComplete, a frame drew and no tap served the request.
   bool served{false};
+  bool studioPeakTaken{false}; // Diagnostic demand stays immutable.
   CEvent event;
 };
 

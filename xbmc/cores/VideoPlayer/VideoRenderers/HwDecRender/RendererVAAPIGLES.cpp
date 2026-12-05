@@ -17,6 +17,7 @@
 #include "utils/GLUtils.h"
 #include "utils/log.h"
 #ifdef HAVE_DVBRIDGE
+#include "cores/VideoPlayer/CB1ToneCurveColor.h"
 #include "ServiceBroker.h"
 #include "cores/VideoSourceSideData.h"
 #include "cores/VideoPlayer/DVDCodecs/Video/HDR10SourceType.h"
@@ -107,7 +108,8 @@ bool CRendererVAAPIGLES::Configure(const VideoPicture& picture, float fps,
 #ifdef CB1_HAS_HDR10_AI
   m_aiBuffers = m_isVAAPIBuffer && DVBRIDGE::IsHDR10Family(picture.hdrType) &&
       !picture.doviSourceInfo.profile && !(picture.iFlags & DVP_FLAG_INTERLACED) &&
-      DVBridgeOrientationSupported(orientation) ? pic->renderBufferCount : NUM_BUFFERS;
+      DVBridgeOrientationSupported(orientation) &&
+      !KODI::WINDOWING::GBM::CWinSystemGbmGLESContext::ToneCurvePreviewActive() ? pic->renderBufferCount : NUM_BUFFERS;
   m_aiLookahead=m_aiBuffers>NUM_BUFFERS;
   SetFps(fps);
 #endif
@@ -211,7 +213,8 @@ bool CRendererVAAPIGLES::ConfigChanged(const VideoPicture& picture)
   const unsigned buffers = pic->procPic.videoSurface != VA_INVALID_ID &&
       DVBRIDGE::IsHDR10Family(picture.hdrType) &&
       !picture.doviSourceInfo.profile &&
-      !(picture.iFlags & DVP_FLAG_INTERLACED) && DVBridgeOrientationSupported(m_renderOrientation) ?
+      !(picture.iFlags & DVP_FLAG_INTERLACED) && DVBridgeOrientationSupported(m_renderOrientation) &&
+      !KODI::WINDOWING::GBM::CWinSystemGbmGLESContext::ToneCurvePreviewActive() ?
       pic->renderBufferCount : NUM_BUFFERS;
   if (m_aiBuffers != buffers)
     return true;
@@ -296,7 +299,10 @@ bool CRendererVAAPIGLES::BuildDVBridgeLayer(int idx, CDVBridgeGLES::Layer& layer
   const auto& source = *buffer.doviSourcePicture;
   bool hdr10 = DVBRIDGE::IsHDR10Family(source.hdrType) &&
       source.doviSourceBinding.Valid() && !source.doviSourceInfo.profile;
-  const bool sdr = DVBRIDGE::IsSDRExpansionSource(source) && source.doviSourceBinding.Valid();
+  const bool sdr = source.doviSourceBinding.Valid() && !source.doviSourceInfo.profile &&
+      source.hdrType == StreamHdrType::HDR_TYPE_NONE &&
+      CB1::ToneCurves::ResolveSDRSourceColor(source.color_space, source.color_primaries,
+                                            source.color_transfer, m_sourceHeight <= 576).has_value();
   const bool plain = hdr10 || sdr;
   if (!plain && (!buffer.doviMetadata.Data() || buffer.doviPts == DVD_NOPTS_VALUE))
     return false;
@@ -325,7 +331,16 @@ bool CRendererVAAPIGLES::BuildDVBridgeLayer(int idx, CDVBridgeGLES::Layer& layer
   if (!texture || !buffer.doviSourcePicture) return false;
   layer.sourceInfo = buffer.doviSourcePicture->doviSourceInfo;
   layer.sourceSideData = source.sourceSideData;
+  layer.testImage = ReferenceTestImage(idx);
   layer.sourceSerial = source.sourceSideData ? source.sourceSideData->Serial() : 0;
+  const bool pq = (source.hdrType==StreamHdrType::HDR_TYPE_HDR10 ||
+      source.hdrType==StreamHdrType::HDR_TYPE_HDR10PLUS) && source.color_transfer==AVCOL_TRC_SMPTE2084;
+  const bool hlg = source.hdrType==StreamHdrType::HDR_TYPE_HLG &&
+      source.color_transfer==AVCOL_TRC_ARIB_STD_B67;
+  layer.generatedCurveSource = hdr10 && source.color_primaries==AVCOL_PRI_BT2020 &&
+      source.color_space==AVCOL_SPC_BT2020_NCL && !source.color_range &&
+      (((layer.layout==DVBRIDGE_P010 || layer.layout==DVBRIDGE_P012) && (pq || hlg)) ||
+       (layer.layout==DVBRIDGE_NV12 && hlg));
   layer.hdr10PlusSource = source.hdrType == StreamHdrType::HDR_TYPE_HDR10PLUS;
   layer.chromaLocation = source.chroma_position;
   layer.sdrInput = sdr;
@@ -541,8 +556,12 @@ bool CRendererVAAPIGLES::UploadTexture(int index)
     const auto& picture = *buf.doviSourcePicture;
     const bool hlg8 = m_vaapiFourcc == VA_FOURCC_NV12 &&
         picture.hdrType == StreamHdrType::HDR_TYPE_HLG && !picture.doviSourceInfo.profile;
+    const bool sdr = picture.doviSourceBinding.Valid() && !picture.doviSourceInfo.profile &&
+        picture.hdrType == StreamHdrType::HDR_TYPE_NONE;
     const bool usable = layout && (!hlg8 || picture.IsLimitedHLG8()) &&
-        m_textureTarget == GL_TEXTURE_2D && DVBridgeOrientationSupported(m_renderOrientation);
+        m_textureTarget == GL_TEXTURE_2D && DVBridgeOrientationSupported(m_renderOrientation) &&
+        (!sdr || CB1::ToneCurves::ResolveSDRSourceColor(picture.color_space, picture.color_primaries,
+                                                     picture.color_transfer, m_sourceHeight <= 576));
     const auto binding = buf.doviSourcePicture->doviSourceBinding.Valid() ?
         buf.doviSourcePicture->doviSourceBinding : buf.doviMetadata.Binding();
     window->ObserveDVImport(binding, DVBridgeGeometry(), usable);

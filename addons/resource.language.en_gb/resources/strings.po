@@ -21,6 +21,318 @@ msgstr ""
 #When writing a description or setting, refer to a setting name in quotes. See existing entries for guidance.
 #For example, "Press \"OK\" for \"All seasons\"" instead of "Press OK for All seasons" after first word.
 
+msgctxt "#44600"
+msgid "Tone Mapping Curve"
+msgstr ""
+
+msgctxt "#44601"
+msgid "Input"
+msgstr ""
+
+msgctxt "#44602"
+msgid "Output"
+msgstr ""
+
+msgctxt "#44603"
+msgid "Target"
+msgstr ""
+
+msgctxt "#44604"
+msgid "Test image"
+msgstr ""
+
+msgctxt "#44605"
+msgid "Full screen"
+msgstr ""
+
+msgctxt "#44606"
+msgid "Load curve…"
+msgstr ""
+
+msgctxt "#44607"
+msgid "Name"
+msgstr ""
+
+msgctxt "#44608"
+msgid "Save changes"
+msgstr ""
+
+msgctxt "#44609"
+msgid "Save as new…"
+msgstr ""
+
+msgctxt "#44610"
+msgid "Playback curve"
+msgstr ""
+
+msgctxt "#44611"
+msgid "Point"
+msgstr ""
+
+msgctxt "#44612"
+msgid "Adjustment step"
+msgstr ""
+
+msgctxt "#44613"
+msgid "Source luminance"
+msgstr ""
+
+msgctxt "#44614"
+msgid "Output luminance"
+msgstr ""
+
+msgctxt "#44615"
+msgid "Add point"
+msgstr ""
+
+msgctxt "#44616"
+msgid "Remove point"
+msgstr ""
+
+msgctxt "#44617"
+msgid "SDR"
+msgstr ""
+
+msgctxt "#44618"
+msgid "HDR"
+msgstr ""
+
+msgctxt "#44619"
+msgid "HDR10"
+msgstr ""
+
+msgctxt "#44620"
+msgid "SDR Rendering"
+msgstr ""
+
+msgctxt "#44621"
+msgid "HDR10 Rendering"
+msgstr ""
+
+msgctxt "#44622"
+msgid "Shadow detail"
+msgstr ""
+
+msgctxt "#44623"
+msgid "Highlight detail"
+msgstr ""
+
+msgctxt "#44624"
+msgid "Luminance ramp"
+msgstr ""
+
+msgctxt "#44625"
+msgid "Skin tones"
+msgstr ""
+
+msgctxt "#44626"
+msgid "Dark interior"
+msgstr ""
+
+msgctxt "#44627"
+msgid "Landscape"
+msgstr ""
+
+msgctxt "#44628"
+msgid "Circuit default"
+msgstr ""
+
+msgctxt "#44629"
+msgid "New curve"
+msgstr ""
+
+msgctxt "#44630"
+msgid "Source → output (nits)"
+msgstr ""
+
+msgctxt "#44631"
+msgid "Adapt this curve to the selected route and target?"
+msgstr ""
+
+msgctxt "#44632"
+msgid "Discard unsaved changes?"
+msgstr ""
+
+msgctxt "#44633"
+msgid "Another curve already uses this name."
+msgstr ""
+
+msgctxt "#44634"
+msgid "This curve changed. Reload it before saving."
+msgstr ""
+
+msgctxt "#44635"
+msgid "The profile could not be read or written."
+msgstr ""
+
+msgctxt "#44636"
+msgid "These values do not form a valid monotone curve."
+msgstr ""
+
+msgctxt "#44637"
+msgid "Preview unavailable for the selected route and display."
+msgstr ""
+
+msgctxt "#44638"
+msgid "No saved curves."
+msgstr ""
+
+msgctxt "#44639"
+msgid "Origin"
+msgstr ""
+
+msgctxt "#44640"
+msgid "Use left and right to adjust, or press OK to enter a value."
+msgstr ""
+
+msgctxt "#44641"
+msgid "Saved"
+msgstr ""
+
+msgctxt "#44642"
+msgid "Assigned for playback"
+msgstr ""
+
+msgctxt "#44643"
+msgid "Black and the source endpoints are fixed."
+msgstr ""
+
+msgctxt "#44644"
+msgid "Unsaved changes"
+msgstr ""
+
+msgctxt "#44645"
+msgid "Select a curve for playback"
+msgstr ""
+
+msgctxt "#44646"
+msgid "Use a different name for the copy."
+msgstr ""
+
+msgctxt "#44647"
+msgid "nits"
+msgstr ""
+
+msgctxt "#44648"
+msgid "Circuit"
+msgstr ""
+
+msgctxt "#44649"
+msgid "The active Kodi profile has changed. Reopen the editor."
+msgstr ""
+
+msgctxt "#44650"
+msgid "Luminance mapping"
+msgstr ""
+
+msgctxt "#44651"
+msgid "Output luminance (nits)"
+msgstr ""
+
+msgctxt "#44652"
+msgid "Input luminance (nits) · Perceptual scale"
+msgstr ""
+
+msgctxt "#44653"
+msgid "Selected point"
+msgstr ""
+
+msgctxt "#44654"
+msgid "Step"
+msgstr ""
+
+msgctxt "#44655"
+msgid "Target peak"
+msgstr ""
+
+msgctxt "#44656"
+msgid "White anchor"
+msgstr ""
+
+msgctxt "#44657"
+msgid "Black floor"
+msgstr ""
+
+msgctxt "#44658"
+msgid "Output gamma"
+msgstr ""
+
+msgctxt "#44659"
+msgid "Output gamut"
+msgstr ""
+
+msgctxt "#44660"
+msgid "Test pattern"
+msgstr ""
+
+msgctxt "#44661"
+msgid "More…"
+msgstr ""
+
+msgctxt "#44662"
+msgid "Curve name"
+msgstr ""
+
+msgctxt "#44663"
+msgid "Reset curve"
+msgstr ""
+
+msgctxt "#44664"
+msgid "Cancel"
+msgstr ""
+
+msgctxt "#44665"
+msgid "Reset the curve to the circuit default at this target peak?"
+msgstr ""
+
+msgctxt "#44666"
+msgid "Preparing preview…"
+msgstr ""
+
+msgctxt "#44667"
+msgid "SDR · BT.709"
+msgstr ""
+
+msgctxt "#44668"
+msgid "HDR10 · PQ"
+msgstr ""
+
+msgctxt "#44669"
+msgid "Based on"
+msgstr ""
+
+msgctxt "#44670"
+msgid "Loaded curve"
+msgstr ""
+
+msgctxt "#44671"
+msgid "nits in"
+msgstr ""
+
+msgctxt "#44672"
+msgid "nits out"
+msgstr ""
+
+msgctxt "#44673"
+msgid "Save curve"
+msgstr ""
+
+msgctxt "#44674"
+msgid "nit"
+msgstr ""
+
+msgctxt "#44675"
+msgid "White anchor must be 20 to 1,000 nits and cannot exceed the target peak."
+msgstr ""
+
+msgctxt "#44676"
+msgid "Black floor must be between 0 and 5 nits."
+msgstr ""
+
+msgctxt "#44677"
+msgid "Output gamma must be between 1.8 and 2.8."
+msgstr ""
+
 #: xbmc/addons/Addon.cpp
 #: system/settings/settings.xml
 #: addons/skin.estuary/xml/Includes.xml
@@ -26080,7 +26392,7 @@ msgstr ""
 
 #: system/settings/settings.xml
 msgctxt "#40812"
-msgid "Dolby Vision : Reference"
+msgid "Dolby Vision Reference"
 msgstr ""
 
 #: system/settings/settings.xml
@@ -26090,12 +26402,16 @@ msgstr ""
 
 #: system/settings/settings.xml
 msgctxt "#40814"
-msgid "Kodi : Default"
+msgid "Kodi Default"
 msgstr ""
 
 #: system/settings/settings.xml
 msgctxt "#40815"
-msgid "Choose the default playback circuit for Dolby Vision sources, including HLG-based Dolby Vision. New files use this default. Playback-menu choices apply only to the current file. Kodi default uses native Kodi playback."
+msgid "Choose the default playback circuit for Dolby Vision sources, including HLG-based Dolby Vision. New files use this default. Playback-menu choices apply only to the current file. Kodi Default uses native Kodi playback."
+msgstr ""
+
+msgctxt "#42815"
+msgid "Choose the default playback circuit for Dolby Vision sources, including HLG-based Dolby Vision. New files use this default. Playback-menu choices apply only to the current file. Kodi Default uses native Kodi playback. Master Reference retains full processing precision. Reference uses optimized 16-bit storage for custom profiles when supported and allows FEL filter selection."
 msgstr ""
 
 #: system/settings/settings.xml
@@ -26115,7 +26431,11 @@ msgstr ""
 
 #: system/settings/settings.xml
 msgctxt "#40819"
-msgid "Dolby Vision : Adaptive HDR Mapping"
+msgid "Dolby Vision Adaptive HDR Mapping"
+msgstr ""
+
+msgctxt "#42819"
+msgid "Dolby Vision Adaptive HDR Mapping (Legacy)"
 msgstr ""
 
 msgctxt "#40820"
@@ -26127,7 +26447,7 @@ msgid "HDR10 Rendering uses source metadata. LLDV Reference : HDR10 Output maps 
 msgstr ""
 
 msgctxt "#40922"
-msgid "HDR10+ : Conversion"
+msgid "HDR10+ Conversion"
 msgstr ""
 
 msgctxt "#40923"
@@ -26142,12 +26462,16 @@ msgctxt "#40926"
 msgid "Reference and Master Reference only. L8 trims remain active."
 msgstr ""
 
+msgctxt "#42926"
+msgid "Applies to Reference, Master Reference and LLDV Reference. L8 trims remain active."
+msgstr ""
+
 msgctxt "#40822"
-msgid "HDR10 : Rendering"
+msgid "HDR10 Rendering"
 msgstr ""
 
 msgctxt "#40823"
-msgid "HDR10 : LLDV Reference conversion"
+msgid "HDR10 LLDV Reference"
 msgstr ""
 
 msgctxt "#40829"
@@ -26284,19 +26608,23 @@ msgid "HDR10 default playback"
 msgstr ""
 
 msgctxt "#40866"
-msgid "Kodi : Default"
+msgid "Kodi Default"
 msgstr ""
 
 msgctxt "#40867"
-msgid "Dolby Vision : Rendering"
+msgid "Dolby Vision Rendering"
 msgstr ""
 
 msgctxt "#40868"
-msgid "Dolby Vision : Adaptive HDR Mapping"
+msgid "Dolby Vision Adaptive HDR Mapping"
+msgstr ""
+
+msgctxt "#42868"
+msgid "Dolby Vision Adaptive HDR Mapping (Legacy)"
 msgstr ""
 
 msgctxt "#40870"
-msgid "Choose the default playback circuit for HDR10 sources. New files use this default. Playback-menu choices apply only to the current file. Adaptive requires a TV profile. Kodi default uses native Kodi playback."
+msgid "Choose the default playback circuit for HDR10 sources. New files use this default. Playback-menu choices apply only to the current file. Adaptive requires a TV profile. Kodi Default uses native Kodi playback."
 msgstr ""
 
 msgctxt "#40876"
@@ -26319,6 +26647,10 @@ msgctxt "#40880"
 msgid "Dolby Vision Adaptive HDR"
 msgstr ""
 
+msgctxt "#42880"
+msgid "Dolby Vision Adaptive HDR (Legacy)"
+msgstr ""
+
 msgctxt "#40881"
 msgid "Master Reference is recommended over LLDV."
 msgstr ""
@@ -26331,12 +26663,20 @@ msgctxt "#40908"
 msgid "FEL upscaling: VAAPI, GPU bilinear or Reference GPU. Master Reference always uses Reference GPU. If VAAPI is unavailable, GPU bilinear is used."
 msgstr ""
 
+msgctxt "#42908"
+msgid "FEL upscaling: VAAPI, GPU bilinear or Master GPU. Master Reference always uses Master GPU. If VAAPI is unavailable, GPU bilinear is used."
+msgstr ""
+
 msgctxt "#40909"
 msgid "Bilinear (GPU)"
 msgstr ""
 
 msgctxt "#40995"
 msgid "Reference (GPU)"
+msgstr ""
+
+msgctxt "#42995"
+msgid "Master (GPU)"
 msgstr ""
 
 msgctxt "#40911"
@@ -26352,11 +26692,15 @@ msgid "VAAPI"
 msgstr ""
 
 msgctxt "#40913"
-msgid "Dolby Vision : Master Reference"
+msgid "Dolby Vision Master Reference"
 msgstr ""
 
 msgctxt "#40914"
-msgid "Dolby Vision : Adaptive HDR Mapping"
+msgid "Dolby Vision Adaptive HDR Mapping"
+msgstr ""
+
+msgctxt "#42914"
+msgid "Dolby Vision Adaptive HDR Mapping (Legacy)"
 msgstr ""
 
 msgctxt "#40915"
@@ -26396,15 +26740,15 @@ msgid "HDR10+ default playback"
 msgstr ""
 
 msgctxt "#41013"
-msgid "Choose the default playback circuit for HDR10+ sources. New files use this default. Playback-menu choices apply only to the current file. Kodi default uses native Kodi playback."
+msgid "Choose the default playback circuit for HDR10+ sources. New files use this default. Playback-menu choices apply only to the current file. Kodi Default uses native Kodi playback."
 msgstr ""
 
 msgctxt "#41014"
-msgid "HDR10+ : Native"
+msgid "HDR10+ Native"
 msgstr ""
 
 msgctxt "#40970"
-msgid "Dolby Vision : Rendering"
+msgid "Dolby Vision Rendering"
 msgstr ""
 
 msgctxt "#40940"
@@ -26505,6 +26849,10 @@ msgstr ""
 
 msgctxt "#40981"
 msgid "Adds CM4 metadata without changing video pixels or removing L2 trims. TV rendering may change. Reference and Master only."
+msgstr ""
+
+msgctxt "#42981"
+msgid "Adds CM4 metadata without changing video pixels or removing L2 trims. TV rendering may change. Applies to Reference, Master and Player Led."
 msgstr ""
 
 msgctxt "#40982"
@@ -26624,7 +26972,7 @@ msgid "Ignore Level 5 margins only for files already cropped without matching me
 msgstr ""
 
 msgctxt "#41130"
-msgid "SDR : Conversion"
+msgid "SDR Conversion"
 msgstr ""
 
 msgctxt "#41131"
@@ -26632,7 +26980,7 @@ msgid "HLG default playback"
 msgstr ""
 
 msgctxt "#41132"
-msgid "Choose the default playback circuit for original HLG video. Playback-menu choices apply only to the current file. Kodi default uses native HLG playback. SDR Rendering uses the configured HDR/DV to SDR target."
+msgid "Choose the default playback circuit for original HLG video. Playback-menu choices apply only to the current file. Kodi Default uses native HLG playback. SDR Rendering uses the configured HDR/DV to SDR target."
 msgstr ""
 
 msgctxt "#41133"
@@ -26680,7 +27028,7 @@ msgid "LLDV output format"
 msgstr ""
 
 msgctxt "#41201"
-msgid "Choose the format preference for Dolby Vision : LLDV Reference. Availability depends on the display, driver and current HDMI timing."
+msgid "Choose the format preference for Dolby Vision LLDV Reference. Availability depends on the display, driver and current HDMI timing."
 msgstr ""
 
 msgctxt "#41202"
@@ -26752,7 +27100,7 @@ msgid "Active · forced · experimental"
 msgstr ""
 
 msgctxt "#41221"
-msgid "Dolby Vision : LLDV Reference"
+msgid "Dolby Vision LLDV Reference"
 msgstr ""
 
 msgctxt "#41222"
@@ -26780,7 +27128,11 @@ msgid "Enhanced"
 msgstr ""
 
 msgctxt "#41228"
-msgid "Normal keeps CB1 warnings, errors and key playback and display events. Enhanced includes detailed CB1 diagnostics. Kodi debug logging is controlled separately."
+msgid "Normal keeps key CB1 events. Enhanced adds detailed diagnostics. Beta extensive also records render queue state on buffer timeouts without Kodi debug logging."
+msgstr ""
+
+msgctxt "#41229"
+msgid "Beta extensive"
 msgstr ""
 
 msgctxt "#41270"
@@ -26992,7 +27344,7 @@ msgid "Invalid EDID target gamut"
 msgstr ""
 
 msgctxt "#41301"
-msgid "Kodi default"
+msgid "Kodi Default"
 msgstr ""
 
 msgctxt "#41302"
@@ -27004,7 +27356,7 @@ msgid "Upscaler – Below 1080p"
 msgstr ""
 
 msgctxt "#41304"
-msgid "Select the filter based on the source video resolution. Kodi default keeps the existing video scaling settings."
+msgid "Select the filter based on the source video resolution. Kodi Default keeps the existing video scaling settings."
 msgstr ""
 
 msgctxt "#41305"
@@ -27052,11 +27404,11 @@ msgid "FSR 1 (EASU + RCAS)"
 msgstr ""
 
 msgctxt "#41310"
-msgid "HDR10 : Native"
+msgid "HDR10 Native"
 msgstr ""
 
 msgctxt "#41311"
-msgid "HLG : Native"
+msgid "HLG Native"
 msgstr ""
 
 msgctxt "#41500"
@@ -27097,6 +27449,683 @@ msgstr ""
 
 msgctxt "#41512"
 msgid "Choose native SDR or expand SDR to HDR10 (1000 nits) or Dolby Vision (600 nits)."
+msgstr ""
+
+msgctxt "#43512"
+msgid "Choose native SDR, fixed HDR10 or Dolby Vision expansion, or a curve-managed SDR/HDR10 output."
+msgstr ""
+
+#. CB1 tone curve editor
+msgctxt "#42600"
+msgid "SDR default playback"
+msgstr ""
+
+#. CB1 tone curve editor
+msgctxt "#42601"
+msgid "Processing profiles…"
+msgstr ""
+
+#. CB1 tone curve editor
+msgctxt "#42602"
+msgid "SDR Rendering"
+msgstr ""
+
+#. CB1 tone curve editor
+msgctxt "#42603"
+msgid "HDR10 Rendering"
+msgstr ""
+
+#. CB1 tone curve editor
+msgctxt "#42604"
+msgid "HDR10 curve target peak"
+msgstr ""
+
+#. CB1 tone curve editor
+msgctxt "#42605"
+msgid "This output needs an available GPU and a compatible display mode."
+msgstr ""
+
+#. CB1 tone curve editor
+msgctxt "#42606"
+msgid "Input"
+msgstr ""
+
+#. CB1 tone curve editor
+msgctxt "#42607"
+msgid "Output"
+msgstr ""
+
+#. CB1 tone curve editor
+msgctxt "#42608"
+msgid "Circuit"
+msgstr ""
+
+#. CB1 tone curve editor
+msgctxt "#42609"
+msgid "Tone mapping curve"
+msgstr ""
+
+#. CB1 tone curve editor
+msgctxt "#42610"
+msgid "Load curve…"
+msgstr ""
+
+#. CB1 tone curve editor
+msgctxt "#42611"
+msgid "Save changes"
+msgstr ""
+
+#. CB1 tone curve editor
+msgctxt "#42612"
+msgid "Save as new"
+msgstr ""
+
+#. CB1 tone curve editor
+msgctxt "#42613"
+msgid "Set as playback curve"
+msgstr ""
+
+#. CB1 tone curve editor
+msgctxt "#42614"
+msgid "Circuit default"
+msgstr ""
+
+#. CB1 tone curve editor
+msgctxt "#42615"
+msgid "Curve name"
+msgstr ""
+
+#. CB1 tone curve editor
+msgctxt "#42616"
+msgid "Target peak (nits)"
+msgstr ""
+
+#. CB1 tone curve editor
+msgctxt "#42617"
+msgid "Edit control point"
+msgstr ""
+
+#. CB1 tone curve editor
+msgctxt "#42618"
+msgid "Source luminance (nits)"
+msgstr ""
+
+#. CB1 tone curve editor
+msgctxt "#42619"
+msgid "Output luminance (nits)"
+msgstr ""
+
+#. CB1 tone curve editor
+msgctxt "#42620"
+msgid "The curve could not be saved. Check the name or the control points."
+msgstr ""
+
+#. CB1 tone curve editor
+msgctxt "#42621"
+msgid "Duplicate curve name."
+msgstr ""
+
+#. CB1 tone curve comparison
+msgctxt "#42622"
+msgid "Adjusted"
+msgstr ""
+
+#. CB1 tone curve comparison
+msgctxt "#42623"
+msgid "OK to compare · Back to the editor"
+msgstr ""
+
+msgctxt "#42624"
+msgid "Applying curve..."
+msgstr ""
+
+msgctxt "#44720"
+msgid "Add frame to test images"
+msgstr ""
+
+msgctxt "#44721"
+msgid "Frame added to test images."
+msgstr ""
+
+msgctxt "#44722"
+msgid "Only progressive SDR and static HDR10 up to 3840 × 2160 are supported."
+msgstr ""
+
+msgctxt "#44723"
+msgid "The decoder could not provide a lossless frame in a pixel format supported by the curve editor."
+msgstr ""
+
+msgctxt "#44724"
+msgid "Another frame capture is being saved."
+msgstr ""
+
+msgctxt "#44725"
+msgid "Unable to write the lossless test image."
+msgstr ""
+
+msgctxt "#44726"
+msgid "Play a video before capturing a test image."
+msgstr ""
+
+msgctxt "#44727"
+msgid "No accepted source frame is available for capture."
+msgstr ""
+
+msgctxt "#44728"
+msgid "Saved captures"
+msgstr ""
+
+msgctxt "#44729"
+msgid "No saved captures match the selected input format."
+msgstr ""
+
+#. CB1 Quick Switch
+msgctxt "#42625"
+msgid "Processing profiles"
+msgstr ""
+
+#. CB1 Quick Switch
+msgctxt "#42626"
+msgid "Default"
+msgstr ""
+
+#. CB1 Quick Switch
+msgctxt "#42627"
+msgid "The profile or display mode is no longer available."
+msgstr ""
+
+#. CB1 Quick Switch
+msgctxt "#42628"
+msgid "Profile does not match the display target."
+msgstr ""
+
+#. CB1 Quick Switch
+msgctxt "#42629"
+msgid "HDR10 Conversion"
+msgstr ""
+
+msgctxt "#42656"
+msgid "SDR Native"
+msgstr ""
+
+#. CB1 Quick Switch
+msgctxt "#42630"
+msgid "Processing profiles ›"
+msgstr ""
+
+#. CB1 Quick Switch
+msgctxt "#42631"
+msgid "This circuit keeps its own tone mapping."
+msgstr ""
+
+#. CB1 Quick Switch
+msgctxt "#42632"
+msgid "‹ Circuits"
+msgstr ""
+
+#. CB1 Quick Switch
+msgctxt "#42633"
+msgid "Default processing profile"
+msgstr ""
+
+#. CB1 Quick Switch
+msgctxt "#42634"
+msgid "Start this circuit to detect its display target."
+msgstr ""
+
+#. CB1 Quick Switch — private preview
+msgctxt "#42635"
+msgid "Processing profiles"
+msgstr ""
+
+#. CB1 Quick Switch — private preview
+msgctxt "#42636"
+msgid "Processing profiles ›"
+msgstr ""
+
+msgctxt "#42637"
+msgid "Display target checked at playback"
+msgstr ""
+
+msgctxt "#42638"
+msgid "Static HDR10 output required"
+msgstr ""
+
+msgctxt "#42639"
+msgid "HDR10-compatible base layer required"
+msgstr ""
+
+msgctxt "#42640"
+msgid "Static HDR10 output unconfirmed"
+msgstr ""
+
+msgctxt "#42641"
+msgid "10-bit HDR10 link unconfirmed"
+msgstr ""
+
+msgctxt "#42642"
+msgid "Curve unavailable for this video layout"
+msgstr ""
+
+msgctxt "#42660"
+msgid "HDR10+ curve testing is disabled"
+msgstr ""
+
+msgctxt "#42661"
+msgid "HDR10+ output could not confirm this frame"
+msgstr ""
+
+msgctxt "#42662"
+msgid "Authored HDR10+ guidance requires the original image"
+msgstr ""
+
+msgctxt "#42663"
+msgid "Enable processing profiles"
+msgstr ""
+
+msgctxt "#42664"
+msgid "Apply optional processing profiles. Off keeps the selected circuit and remembered profiles without applying their adjustments."
+msgstr ""
+
+
+msgctxt "#42665"
+msgid "Processing profiles · Bypassed"
+msgstr ""
+
+msgctxt "#42666"
+msgid "Adjustments unavailable for this circuit"
+msgstr ""
+
+
+msgctxt "#42667"
+msgid "Neutral profile — select Default"
+msgstr ""
+
+
+msgctxt "#42668"
+msgid "Native tone mapping retained"
+msgstr ""
+
+
+msgctxt "#42669"
+msgid "No highlight headroom"
+msgstr ""
+
+
+msgctxt "#42670"
+msgid "Peak exceeds display target"
+msgstr ""
+
+
+msgctxt "#42671"
+msgid "Calibration LUT target mismatch"
+msgstr ""
+
+#. CB1 processing profiles
+msgctxt "#42672"
+msgid "- Processing profile"
+msgstr ""
+
+#. CB1 processing profiles
+msgctxt "#42673"
+msgid "Display target unavailable"
+msgstr ""
+
+#. CB1 processing profiles
+msgctxt "#42674"
+msgid "Profile conversion"
+msgstr ""
+
+#. CB1 processing profiles
+msgctxt "#42675"
+msgid "Profile target (nits)"
+msgstr ""
+
+#. CB1 processing profiles
+msgctxt "#42676"
+msgid "Invalid target for this conversion."
+msgstr ""
+
+#. CB1 processing profiles
+msgctxt "#42677"
+msgid "Advanced preset"
+msgstr ""
+
+#. CB1 processing profiles
+msgctxt "#42678"
+msgid "Open shadows"
+msgstr ""
+
+#. CB1 processing profiles
+msgctxt "#42679"
+msgid "Soft highlights"
+msgstr ""
+
+#. CB1 processing profiles
+msgctxt "#42680"
+msgid "Open shadows + soft highlights"
+msgstr ""
+
+#. CB1 processing profiles
+msgctxt "#42681"
+msgid "Deep shadows"
+msgstr ""
+
+#. CB1 processing profiles
+msgctxt "#42682"
+msgid "Copy settings from"
+msgstr ""
+
+#. CB1 processing profiles
+msgctxt "#42683"
+msgid "Choose settings to copy"
+msgstr ""
+
+#. CB1 processing profiles
+msgctxt "#42684"
+msgid "Quick Tone Mapping — shadows"
+msgstr ""
+
+#. CB1 processing profiles
+msgctxt "#42685"
+msgid "Quick Tone Mapping — highlights"
+msgstr ""
+
+#. CB1 processing profiles
+msgctxt "#42686"
+msgid "Reference levels"
+msgstr ""
+
+#. CB1 processing profiles
+msgctxt "#42688"
+msgid "These settings are not compatible with the destination profile."
+msgstr ""
+
+#. CB1 processing profiles
+msgctxt "#42689"
+msgid "Could not save this profile."
+msgstr ""
+
+#. CB1 processing profiles
+msgctxt "#42690"
+msgid "SDR to SDR"
+msgstr ""
+
+#. CB1 processing profiles
+msgctxt "#42691"
+msgid "SDR to HDR"
+msgstr ""
+
+#. CB1 processing profiles
+msgctxt "#42692"
+msgid "HDR to SDR"
+msgstr ""
+
+#. CB1 processing profiles
+msgctxt "#42693"
+msgid "HDR to HDR"
+msgstr ""
+
+#. CB1 processing profiles
+msgctxt "#42694"
+msgid "Luminance"
+msgstr ""
+
+#. CB1 processing profiles
+msgctxt "#42695"
+msgid "Color"
+msgstr ""
+
+#. CB1 processing profiles
+msgctxt "#42696"
+msgid "Calibration"
+msgstr ""
+
+#. CB1 processing profiles
+msgctxt "#42697"
+msgid "CLF 1D"
+msgstr ""
+
+#. CB1 processing profiles
+msgctxt "#42698"
+msgid "Create from preset"
+msgstr ""
+
+#. CB1 processing profiles
+msgctxt "#42699"
+msgid "Legacy curve editor"
+msgstr ""
+
+#. CB1 processing profiles
+msgctxt "#42700"
+msgid "Rename"
+msgstr ""
+
+#. CB1 processing profiles
+msgctxt "#42701"
+msgid "Duplicate"
+msgstr ""
+
+#. CB1 processing profiles
+msgctxt "#42702"
+msgid "Copy adjustments into new profile"
+msgstr ""
+
+#. CB1 processing profiles
+msgctxt "#42703"
+msgid "Delete"
+msgstr ""
+
+#. CB1 processing profiles
+msgctxt "#42704"
+msgid "Delete this profile and remove its saved assignments?"
+msgstr ""
+
+#. CB1 processing profiles
+msgctxt "#42705"
+msgid "Display target changed. Select the profile again."
+msgstr ""
+
+#. CB1 Studio
+msgctxt "#42706"
+msgid "Activate CB1 Studio"
+msgstr ""
+
+#. CB1 Studio
+msgctxt "#42707"
+msgid "Allow remote control from CB1 Studio using the authenticated Kodi web server."
+msgstr ""
+
+#. CB1 Studio
+msgctxt "#42708"
+msgid "Set a password to connect to CB1 Studio."
+msgstr ""
+
+#. CB1 Studio
+msgctxt "#42709"
+msgid "A password is required to connect. Enable remote control?"
+msgstr ""
+
+#. CB1 processing profiles
+msgctxt "#42710"
+msgid "Circuit profiles"
+msgstr ""
+
+#. CB1 processing profiles
+msgctxt "#42711"
+msgid "Assign a saved processing profile to any supported playback circuit. This does not change the default playback circuit."
+msgstr ""
+
+#. CB1 processing profiles
+msgctxt "#42712"
+msgid "Adaptive preset assignment is not available here."
+msgstr ""
+
+#. CB1 Studio
+msgctxt "#42713"
+msgid "Connection URL"
+msgstr ""
+
+#. CB1 Studio
+msgctxt "#42714"
+msgid "Open this address in a browser and sign in with your Kodi web server credentials."
+msgstr ""
+
+#. CB1 Studio
+msgctxt "#42715"
+msgid "Change password"
+msgstr ""
+
+#. CB1 Studio
+msgctxt "#42716"
+msgid "CB1 Studio uses the Kodi web server and its shared credentials. Other remote clients may need to sign in again. Continue?"
+msgstr ""
+
+#. CB1 Studio
+msgctxt "#42717"
+msgid "This changes the Kodi web server password for all remote clients. Continue?"
+msgstr ""
+
+#. CB1 Studio
+msgctxt "#42718"
+msgid "Web server unavailable"
+msgstr ""
+
+#. CB1 Studio
+msgctxt "#42719"
+msgid "No network address"
+msgstr ""
+
+#. CB1 Studio
+msgctxt "#42720"
+msgid "CB1 Studio could not be activated. Check the Kodi web server settings."
+msgstr ""
+
+#. CB1 Studio
+msgctxt "#42721"
+msgid "CB1 Studio could not restore all web server settings. Check Services > Control."
+msgstr ""
+
+#. CB1 Studio
+msgctxt "#42722"
+msgid "The password could not be saved. Check the Kodi web server settings."
+msgstr ""
+
+#. CB1 Studio
+msgctxt "#42723"
+msgid "Password updated. Reconnect using your new password."
+msgstr ""
+
+#. CB1 Studio
+msgctxt "#42724"
+msgid "Web server settings changed. Please try again."
+msgstr ""
+
+#. CB1 Studio
+msgctxt "#42725"
+msgid "Set a new Kodi web server password. You do not need to know the old password."
+msgstr ""
+
+#. CB1 Studio
+msgctxt "#42726"
+msgid "The previous password could not be restored. Check Kodi web server credentials."
+msgstr ""
+
+msgctxt "#42727"
+msgid "Enable legacy circuits"
+msgstr ""
+
+#. Description of the legacy circuit selector
+msgctxt "#42728"
+msgid "Show legacy rendering circuits without custom processing profile support. Disabling restores normal defaults for the next playback."
+msgstr ""
+
+msgctxt "#42729"
+msgid "Fixed"
+msgstr ""
+
+msgctxt "#42730"
+msgid "By mastering peak"
+msgstr ""
+
+msgctxt "#42731"
+msgid "Mastering peak rules"
+msgstr ""
+
+msgctxt "#42732"
+msgid "Add threshold"
+msgstr ""
+
+msgctxt "#42733"
+msgid "Threshold in nits"
+msgstr ""
+
+msgctxt "#42734"
+msgid "Use fixed profile"
+msgstr ""
+
+msgctxt "#42735"
+msgid "No profile"
+msgstr ""
+
+msgctxt "#42736"
+msgid "Unknown mastering peak"
+msgstr ""
+
+msgctxt "#42737"
+msgid "Up to {} nits"
+msgstr ""
+
+msgctxt "#42738"
+msgid "Over {} and up to {} nits"
+msgstr ""
+
+msgctxt "#42739"
+msgid "Above {} nits"
+msgstr ""
+
+msgctxt "#42740"
+msgid "All known mastering peaks"
+msgstr ""
+
+msgctxt "#42741"
+msgid "Enter a whole number from {} to {} nits."
+msgstr ""
+
+msgctxt "#42742"
+msgid "Rules changed elsewhere. Reopen this circuit to edit the latest rules."
+msgstr ""
+
+msgctxt "#42743"
+msgid "Profile unavailable"
+msgstr ""
+
+msgctxt "#42744"
+msgid "{:g} nits"
+msgstr ""
+
+msgctxt "#42745"
+msgid "Above the last threshold"
+msgstr ""
+
+msgctxt "#42746"
+msgid "Remove threshold"
+msgstr ""
+
+msgctxt "#42747"
+msgid "Processing profile"
+msgstr ""
+
+msgctxt "#42748"
+msgid "By mastering peak · {} thresholds"
+msgstr ""
+
+msgctxt "#42749"
+msgid "Profile selection"
+msgstr ""
+
+msgctxt "#42750"
+msgid "Profiles"
 msgstr ""
 
 msgctxt "#41513"
@@ -27954,4 +28983,85 @@ msgstr ""
 #. CB1 decoded source colour description
 msgctxt "#41756"
 msgid "Grayscale"
+msgstr ""
+
+msgctxt "#41312"
+msgid "Folder-specific upscaler"
+msgstr ""
+
+msgctxt "#41313"
+msgid "Applies to the selected Kodi folder and its subfolders. Useful for 2D anime."
+msgstr ""
+
+msgctxt "#41314"
+msgid "Anime4K"
+msgstr ""
+
+msgctxt "#41315"
+msgid "Clear rule"
+msgstr ""
+
+msgctxt "#41316"
+msgid "Upscaler"
+msgstr ""
+
+msgctxt "#41317"
+msgid "Choose folder"
+msgstr ""
+
+msgctxt "#41346"
+msgid "Upscaling rule"
+msgstr ""
+
+msgctxt "#41347"
+msgid "Choose one rule for selecting the upscaler. Changes apply when the next video opens."
+msgstr ""
+
+msgctxt "#41348"
+msgid "Same filter"
+msgstr ""
+
+msgctxt "#41349"
+msgid "By resolution"
+msgstr ""
+
+msgctxt "#41350"
+msgid "By video frame rate"
+msgstr ""
+
+msgctxt "#41351"
+msgid "By folder"
+msgstr ""
+
+msgctxt "#41352"
+msgid "Default upscaler"
+msgstr ""
+
+msgctxt "#41353"
+msgid "Used with Same filter, or when the selected rule does not provide an available upscaler."
+msgstr ""
+
+msgctxt "#41354"
+msgid "30 fps or lower"
+msgstr ""
+
+msgctxt "#41355"
+msgid "Above 30 fps"
+msgstr ""
+
+msgctxt "#41356"
+msgid "Uses the frame rate of the source video. The default upscaler is used if it is unknown."
+msgstr ""
+
+msgctxt "#41357"
+msgid "Folder upscaler"
+msgstr ""
+
+# CB1 player settings categories
+msgctxt "#43800"
+msgid "CB1 Playback"
+msgstr ""
+
+msgctxt "#43801"
+msgid "CB1 Profiles & Studio"
 msgstr ""

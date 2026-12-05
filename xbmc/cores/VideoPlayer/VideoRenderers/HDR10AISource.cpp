@@ -13,7 +13,8 @@ void HDR10AISource::ReleaseRetired()
   m_job = m_active = m_fallback = m_resetPending = false;
   m_lease.reset();
   m_prepared.reset();m_committed.reset();
-  m_preparedHDR10Plus.reset();m_committedHDR10Plus.reset();m_metadataOnly=false;
+  m_preparedHDR10Plus.reset();m_committedHDR10Plus.reset();m_lastSubmittedHDR10Plus.reset();m_metadataOnly=false;
+  m_guidedSources.clear();m_committedGuidedSerial=0;
   m_activation.Stop();
 }
 
@@ -60,7 +61,8 @@ cb1_ai_status HDR10AISource::Begin(pl_gpu gpu, const char* bundle,
     m_origin = pts;
     m_revision = DVBRIDGE::NextRevisionAfter(std::max(preferences.revision,binding.revision));
     m_prepared.reset();m_committed.reset();m_preparedBinding = {};
-    m_preparedHDR10Plus.reset();m_committedHDR10Plus.reset();
+    m_preparedHDR10Plus.reset();m_committedHDR10Plus.reset();m_lastSubmittedHDR10Plus.reset();
+    m_guidedSources.clear();m_committedGuidedSerial=0;
     m_metadataOnly=metadataOnly;
     m_fallback = false;
     m_active = preferences.hdr10Source != DVBRIDGE::HDR10SourceMode::Native;
@@ -128,14 +130,30 @@ cb1_ai_status HDR10AISource::Begin(pl_gpu gpu, const char* bundle,
 }
 
 cb1_ai_status HDR10AISource::Submit(const pl_frame* frame, DVBRIDGE::SourceBinding binding,
-    double pts, std::shared_ptr<void> lease)
+    double pts, std::shared_ptr<void> lease,std::shared_ptr<const AVDynamicHDRPlus> metadata,uint64_t sourceSerial)
 {
   if (!Matches(binding) || m_fallback || !m_context || !std::isfinite(pts) || pts < m_origin)
     return RecordStatus("analysis-submit",CB1_AI_INVALID);
   const auto collected = Collect();
   if (collected != CB1_AI_READY) return collected;
   const auto submissions = Metrics().gpu_submissions;
-  const auto status = cb1_hdr10_ai_submit(m_context,frame,Identity(binding),pts-m_origin);
+  if (metadata && m_lastSubmitted && binding.picture==m_lastSubmitted)
+    return RecordStatus("guided-repeat",metadata==m_lastSubmittedHDR10Plus && pts-m_origin==m_jobPts &&
+        GuidedSourceMatches(binding,sourceSerial) ?
+        CB1_AI_READY : CB1_AI_INVALID);
+  // Match the temporal model's 256-record bound without retaining decoder surfaces.
+  if (metadata && (!sourceSerial || m_guidedSources.size()>=256))
+    return RecordStatus("guided-lookahead",CB1_AI_INVALID);
+  const bool cut=metadata && (!m_lastSubmittedHDR10Plus ||
+      !cb1_hdr10plus_dovi_same_scene(m_lastSubmittedHDR10Plus.get(),metadata.get()));
+  const auto status = metadata ?
+      cb1_hdr10_ai_submit_guided(m_context,frame,Identity(binding),pts-m_origin,cut) :
+      cb1_hdr10_ai_submit(m_context,frame,Identity(binding),pts-m_origin);
+  if (status==CB1_AI_PENDING && metadata)
+  {
+    m_lastSubmittedHDR10Plus=std::move(metadata);
+    m_guidedSources.emplace_back(binding.picture,sourceSerial);
+  }
   // Failed partial batches still read the decoder surface until retirement.
   if (status == CB1_AI_PENDING || Metrics().gpu_submissions != submissions)
   {
@@ -201,8 +219,10 @@ HDR10AISource::Decision HDR10AISource::Prediction(DVBRIDGE::SourceBinding bindin
   return decision;
 }
 
-bool HDR10AISource::Presented(DVBRIDGE::SourceBinding binding, bool success)
+bool HDR10AISource::Presented(DVBRIDGE::SourceBinding binding,
+    const cb1_ai_identity& presented, bool success)
 {
+  if (!OwnsPrediction(binding,presented)) return false;
   if (Matches(binding) && m_committed && m_committed->id.picture == binding.picture)
   {
     if (!success) m_fallback = true;
@@ -214,6 +234,9 @@ bool HDR10AISource::Presented(DVBRIDGE::SourceBinding binding, bool success)
     if (binding == m_preparedBinding && !success) m_fallback = true;
     return false;
   }
+  const auto record=std::find_if(m_guidedSources.begin(),m_guidedSources.end(),
+      [&](const auto& item){return item.first==binding.picture;});
+  m_committedGuidedSerial=record==m_guidedSources.end() ? 0 : record->second;
   m_committed = m_prepared;
   m_committedHDR10Plus=m_preparedHDR10Plus;
   return true;
@@ -255,8 +278,20 @@ HDR10AISource::Decision HDR10AISource::DescribeHDR10Plus(DVBRIDGE::SourceBinding
   return decision;
 }
 
+bool HDR10AISource::GuidedSourceMatches(DVBRIDGE::SourceBinding binding,uint64_t serial) const
+{
+  if (!serial || !Matches(binding)) return false;
+  if (m_committed && m_committed->id.picture==binding.picture && m_committedGuidedSerial==serial)
+    return true;
+  return std::find(m_guidedSources.begin(),m_guidedSources.end(),
+                   std::make_pair(binding.picture,serial))!=m_guidedSources.end();
+}
+
 void HDR10AISource::DiscardBefore(DVBRIDGE::SourceBinding binding, uint64_t now)
 {
+  if (!m_guidedSources.empty() && Matches(binding))
+    m_guidedSources.erase(m_guidedSources.begin(),std::lower_bound(m_guidedSources.begin(),m_guidedSources.end(),
+        binding.picture,[](const auto& item,uint64_t picture){return item.first<picture;}));
   if (Matches(binding) && AwaitingPresentation() &&
       binding.picture > m_preparedBinding.picture)
   {

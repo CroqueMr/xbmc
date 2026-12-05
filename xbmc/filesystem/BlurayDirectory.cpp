@@ -153,15 +153,16 @@ bool GetPlaylistInfoFromDisc(const CURL& url,
   {
     const std::string path{GetCachePath(url, realPath)};
 
-    // Check cache
-    if (!CServiceBroker::GetBlurayDiscCache()->GetPlaylistStreamInfo(path, playlist, streams))
+    // Read once for each clip, as the playlists of a disc's extras often play parts of one
+    const std::string clipFiles{GetStreamClipFiles(bpi)};
+    if (!CServiceBroker::GetBlurayDiscCache()->GetClipStreamInfo(path, clipFiles, streams))
     {
       // Retrieve from disc
       if (!CM2TSParser::GetStreams(url, bpi, streams))
         return false;
 
       // Cache and return
-      CServiceBroker::GetBlurayDiscCache()->SetPlaylistStreamInfo(path, playlist, streams);
+      CServiceBroker::GetBlurayDiscCache()->SetClipStreamInfo(path, clipFiles, streams);
     }
   }
 
@@ -178,7 +179,8 @@ bool GetPlaylistsFromDisc(const CURL& url,
 {
   const CURL url2{URIUtils::AddFileToFolder(url.GetHostName(), "BDMV", "PLAYLIST", "")};
   CDirectory::CHints hints;
-  hints.flags = flags;
+  // Only the names are needed, each playlist being read in full below
+  hints.flags = flags | DIR_FLAG_NO_FILE_INFO;
   CFileItemList allTitles;
   if (!CDirectory::GetDirectory(url2, allTitles, hints))
     return false;

@@ -20,6 +20,7 @@
 #include <mutex>
 #ifdef HAVE_DVBRIDGE
 #include "cores/VideoPlayer/VideoRenderers/DVBridgeGLES.h"
+#include "StudioManagedCapture.h"
 #include "cores/VideoPlayer/DVDCodecs/Video/DVOutputSelection.h"
 #include "drm/DVBridgeState.h"
 #include "ModeChangeHold.h"
@@ -184,11 +185,27 @@ public:
   void EndDVPQSubtitle();
   bool DVPQSubtitlesReady() const { return m_dvPQSubtitleDraws != 0; }
   bool HasDVBridgeScreenshot() const { return m_dvState.Captured() || m_hdrConversion; }
+  float StudioInputPeak(const KODI::RENDERING::CAPTURE::StudioFrameIdentity& id) const
+  { return m_dvBridge && HasDVBridgeScreenshot() && m_dvBridge->StudioScreenshotIdentity() == id ? m_dvBridge->StudioInputPeak() : -1.0f; }
+  float StudioSourcePeak(const KODI::RENDERING::CAPTURE::StudioFrameIdentity& id) const
+  { return m_dvBridge && HasDVBridgeScreenshot() && m_dvBridge->StudioScreenshotIdentity() == id ? m_dvBridge->StudioSourcePeak() : -1.0f; }
+  float StudioOutputPeak(const KODI::RENDERING::CAPTURE::StudioFrameIdentity& id) const
+  { return m_dvBridge && HasDVBridgeScreenshot() && m_dvBridge->StudioScreenshotIdentity() == id ? m_dvBridge->StudioOutputPeak() : -1.0f; }
   bool IsDVBridgeScreenshotSDR() const
   {
     return HasDVBridgeScreenshot() && m_sdrConversion;
   }
   bool ReadDVBridgeScreenshot(KODI::RENDERING::CAPTURE::ReadbackBuffer& out, bool videoOnly = false);
+  bool ReadScaledDVBridgeScreenshot(KODI::RENDERING::CAPTURE::ReadbackBuffer& out,
+                                    unsigned int width, unsigned int height);
+  KODI::RENDERING::CAPTURE::StudioFrameIdentity StudioScreenshotIdentity();
+  bool StudioScreenshotConfirmed()
+  {
+    const bool accepted = m_studioCapturePending && m_studioCaptureAccepted;
+    m_studioCapturePending = m_studioCaptureAccepted = false;
+    return accepted;
+  }
+
   bool RenderDVBridge(const CDVBridgeGLES::Layer& layer, std::shared_ptr<AVFrame> enhancement,
                        DVBRIDGE::SourceBinding enhancementBinding,
                        const CDVMetadataBuffer& metadata,
@@ -233,6 +250,10 @@ private:
 #endif
   void PublishVideoSource(bool accepted, const std::shared_ptr<const VideoSourceSideData>& source);
   std::shared_ptr<const VideoSourceSideData> m_videoSourceSideData;
+#ifdef HAVE_DVBRIDGE
+  bool m_studioCapturePending{}, m_studioCaptureAccepted{};
+  StudioManagedCapture m_managedStudio;
+#endif
 #ifdef HAVE_DVBRIDGE
   bool PresentPlayerLedFrame();
   void PresentPlayerLedCpu(const DVBRIDGE::LldvTransport& transport);

@@ -58,7 +58,7 @@ struct AVStreamGroup;
 class CFFmpegImage : public IImage
 {
 public:
-  explicit CFFmpegImage(const std::string& strMimeType);
+  explicit CFFmpegImage(const std::string& strMimeType, unsigned int jpegQuality = 0);
   ~CFFmpegImage() override;
 
   bool LoadImageFromMemory(unsigned char* buffer, unsigned int bufSize,
@@ -87,6 +87,7 @@ private:
   static int DecodeFFmpegFrame(AVCodecContext *avctx, AVFrame *frame, int *got_frame, AVPacket *pkt);
   static AVPixelFormat ConvertFormats(AVFrame* frame);
   std::string m_strMimeType;
+  const unsigned int m_jpegQuality;
   void CleanupLocalOutputBuffer();
 
   // CICP color metadata for the encoded output (fields default to unset).

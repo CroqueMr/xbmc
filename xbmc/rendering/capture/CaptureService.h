@@ -13,9 +13,13 @@
 #include "threads/CriticalSection.h"
 
 #include <atomic>
+#include <chrono>
+#include <mutex>
 #include <cstdint>
 #include <memory>
 #include <vector>
+
+struct SwsContext;
 
 namespace KODI
 {
@@ -26,12 +30,19 @@ namespace CAPTURE
 
 class CCaptureHandle;
 
+enum class StudioCaptureStatus
+{
+  OK,
+  BUSY,
+  UNAVAILABLE,
+};
+
 /*!
  \brief Registry of pixel-capture requests serviced by render-thread taps.
 
  Arbitration: registered requests form a stack (last submitted on top) and
- exactly ONE consumer is serviced per render loop, the most recent one (pure
- LIFO). A one-shot submitted just before a continuous can be buried under it
+ exactly ONE consumer is serviced per render loop. Studio goes below all
+ ordinary requests, preserving their LIFO arbitration. A one-shot submitted just before a continuous can be buried under it
  and waits until the continuous is gone (a rare late/lost screenshot,
  accepted). FrameComplete() fails any request left unserved, so an unservable
  one cannot force frames or hold the stack top forever. Effectively one
@@ -58,6 +69,11 @@ public:
   //! once with an empty result (null pixels) on failure; cancels never fire it
   std::unique_ptr<CCaptureHandle> Submit(const CaptureSpec& spec, CaptureCallback callback = {});
 
+  //! Worker thread only: one low-priority, bounded composite, verified sRGB.
+  StudioCaptureStatus CaptureStudio(CaptureResult& sdr, bool framePeak = false);
+  bool TakeStudioPeakRequest(bool retry = false);
+  std::shared_ptr<CaptureRequest> StudioPeakRequest();
+
   //! Render thread, frame boundary: push newly submitted requests onto the
   //! stack, prune cancelled ones, and latch the stack top as this frame's
   //! serviced consumer.
@@ -76,6 +92,9 @@ public:
   //! finishes on its composite delivery; the video-only delivery, which comes
   //! first, leaves it running.
   void Complete(const std::shared_ptr<CaptureRequest>& request, CaptureResult result);
+
+  //! Claim the latched Studio request for a native presentation (possibly deferred).
+  std::shared_ptr<CaptureRequest> ClaimStudio();
 
   //! Render thread: fail a serviced request and wake its waiter, whatever its
   //! cadence. Use this when the capture cannot succeed for the current
@@ -109,6 +128,9 @@ private:
   void RemoveActive(const std::shared_ptr<CaptureRequest>& request);
 
   mutable CCriticalSection m_lock;
+  std::mutex m_studioLock;
+  SwsContext* m_studioSws{}; // owned by the Studio worker, guarded by m_studioLock
+  std::chrono::steady_clock::time_point m_studioNext{};
   std::atomic<bool> m_hasPending{false};
   //! guarded by m_lock
   std::vector<std::shared_ptr<CaptureRequest>> m_pending;

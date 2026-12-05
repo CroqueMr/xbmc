@@ -12,31 +12,22 @@ struct VideoProcessingInfoGUI
   static std::string LocalizeMode(std::string text)
   {
     const auto& strings = CServiceBroker::GetResourcesComponent().GetLocalizeStrings();
-    if (text == "DV : Adaptive" || text == "DV Adaptive")
-      return "DV : " + strings.Get(36932);
-    if (text.starts_with("DV "))
-    {
-      auto label = LocalizeMode("Dolby Vision " + text.substr(3));
-      if (label.starts_with("Dolby Vision"))
-        label.replace(0, 12, "DV");
-      return label;
-    }
     constexpr std::string_view suffix = " / compatibility fallback";
     if (text.ends_with(suffix))
     {
       text.resize(text.size() - suffix.size());
       return LocalizeMode(std::move(text)) + " / " + strings.Get(41750);
     }
-    if (text == "Dolby Vision : Master Reference") return strings.Get(40913);
-    if (text == "Dolby Vision : Reference") return strings.Get(40812);
-    if (text == "HDR10 : Rendering") return strings.Get(40822);
-    if (text == "HDR10 : LLDV Reference conversion") return strings.Get(40823);
-    if (text == "Dolby Vision : Adaptive HDR Mapping") return strings.Get(40914);
-    if (text == "HDR10+ : Conversion") return strings.Get(40922);
-    if (text == "SDR : Conversion") return strings.Get(41130);
-    if (text == "Dolby Vision : LLDV Reference") return strings.Get(41221);
-    if (text == "Dolby Vision : Rendering") return strings.Get(40970);
-    if (text == "Kodi : Default") return strings.Get(40866);
+    if (text == "Dolby Vision Master Reference") return strings.Get(40913);
+    if (text == "Dolby Vision Reference") return strings.Get(40812);
+    if (text == "HDR10 Rendering") return strings.Get(40822);
+    if (text == "HDR10 LLDV Reference") return strings.Get(40823);
+    if (text == "Dolby Vision Adaptive HDR Mapping (Legacy)") return strings.Get(42914);
+    if (text == "HDR10+ Conversion") return strings.Get(40922);
+    if (text == "SDR Conversion") return strings.Get(41130);
+    if (text == "Dolby Vision LLDV Reference") return strings.Get(41221);
+    if (text == "Dolby Vision Rendering") return strings.Get(40970);
+    if (text == "Kodi Default") return strings.Get(40866);
     return text;
   }
 
@@ -52,9 +43,11 @@ struct VideoProcessingInfoGUI
   }
   static std::string Mode(const VideoProcessingInfo& info, bool hdr10PlusSource = false)
   {
+    const auto& strings = CServiceBroker::GetResourcesComponent().GetLocalizeStrings();
+    if (info.output.renderingCircuit)
+      return strings.Get(info.output.renderingCircuit);
     if (!info.output.flags)
     {
-      const auto& strings = CServiceBroker::GetResourcesComponent().GetLocalizeStrings();
       if (info.outputType == VideoOutputType::HDR10Plus)
         return strings.Get(41014);
       if (info.outputType == VideoOutputType::HDR10)
@@ -66,7 +59,7 @@ struct VideoProcessingInfoGUI
     if (CDVPlaybackInfo::IsHDR10PlusDV(info.output)) return CDVPlaybackInfo::Mode(info.output);
     if (info.output.hdr10AI)
       return CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(
-          info.output.effective==1 ? 40867 : 40868);
+          info.output.effective==1 ? 40867 : 42868);
     return CDVPlaybackInfo::Mode(info.output);
   }
   static bool GetLabel(uint32_t id, const VideoProcessingInfo& info, std::string& value)

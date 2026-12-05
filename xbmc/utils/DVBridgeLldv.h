@@ -341,6 +341,7 @@ struct LldvConnectorStatus
   bool output42212{};
   bool activeExperimentalPacked12{};
   bool rgb16Scanout{};
+  bool modeCommitted{}; // Active mode, excluding ordinary queued page flips.
 };
 
 inline unsigned LldvScanoutBits(const LldvConnectorStatus& status, LldvFormat format)

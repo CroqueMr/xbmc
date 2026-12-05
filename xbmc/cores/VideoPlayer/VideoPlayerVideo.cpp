@@ -1047,14 +1047,20 @@ void CVideoPlayerVideo::Flush(bool sync)
 
 void CVideoPlayerVideo::ProcessOverlays(const VideoPicture* pSource, double pts)
 {
-  // remove any overlays that are out of time
-  if (m_syncState == IDVDStreamPlayer::SYNC_INSYNC)
-    m_pOverlayContainer->CleanUp(pts - m_iSubtitleDelay);
-
   VecOverlays overlays;
 
   {
     std::unique_lock lock(*m_pOverlayContainer);
+
+    // Cleanup, visibility and rendering must agree on the subtitle clock.
+    const double subtitlePts = pts - m_iSubtitleDelay;
+    if (m_syncState == IDVDStreamPlayer::SYNC_INSYNC)
+      m_pOverlayContainer->CleanUp(subtitlePts);
+
+    const double fileOffset = m_pOverlayContainer->GetSubtitleFileTimeOffset();
+    const auto overlayPts = [&](const CDVDOverlay& overlay) {
+      return overlay.ToOverlayPts(overlay.bForced ? pts : subtitlePts, fileOffset);
+    };
 
     VecOverlays* pVecOverlays = m_pOverlayContainer->GetOverlays();
     auto it = pVecOverlays->begin();
@@ -1067,7 +1073,7 @@ void CVideoPlayerVideo::ProcessOverlays(const VideoPicture* pSource, double pts)
       if(!pOverlay->bForced && !m_bRenderSubs)
         continue;
 
-      double pts2 = pOverlay->bForced ? pts : pts - m_iSubtitleDelay;
+      const double pts2 = overlayPts(*pOverlay);
 
       if((pOverlay->iPTSStartTime <= pts2 && (pOverlay->iPTSStopTime > pts2 || pOverlay->iPTSStopTime == 0LL)))
       {
@@ -1082,7 +1088,7 @@ void CVideoPlayerVideo::ProcessOverlays(const VideoPicture* pSource, double pts)
 
     for(it = overlays.begin(); it != overlays.end(); ++it)
     {
-      double pts2 = (*it)->bForced ? pts : pts - m_iSubtitleDelay;
+      const double pts2 = overlayPts(**it);
       m_renderManager.AddOverlay(*it, pts2);
     }
   }
@@ -1102,7 +1108,11 @@ bool CVideoPlayerVideo::HandleDVPlaybackFailure(const VideoPicture* picture)
       !authoredDV && picture->hdrType==StreamHdrType::HDR_TYPE_HLG);
   if (authoredDV ? preferences.output==DVBRIDGE::OutputMode::Disabled :
       preferences.hdr10Source==DVBRIDGE::HDR10SourceMode::Native) return false;
+#if defined(HAS_GLES)
+  const auto reason = window->ConsumeDVPlaybackFailure(picture->doviSourceBinding,preferences.revision);
+#else
   const auto reason = window->ConsumeDVPlaybackFailure(picture->doviSourceBinding);
+#endif
   if (reason == DVBRIDGE::OutputReason::None) return false;
   int detail = CDVPlaybackInfo::ReasonLabel(reason);
   if (authoredDV && reason == DVBRIDGE::OutputReason::SourceIneligible && !picture->doviMetadata.Size())
@@ -1261,7 +1271,8 @@ CVideoPlayerVideo::EOutputState CVideoPlayerVideo::OutputPicture(const VideoPict
   if (m_speed > DVD_PLAYSPEED_NORMAL)
     maxWaitTime = std::max(timeToDisplay, 0ms);
 #ifdef HAVE_DVBRIDGE
-  const bool traceBuffer = DVBRIDGE::OverlayDebugEnabled();
+  const bool extensive = DVBRIDGE::BetaExtensiveDiagnosticsEnabled();
+  const bool traceBuffer = extensive || DVBRIDGE::OverlayDebugEnabled();
   const auto bufferStart = traceBuffer ? DVBRIDGE::OverlayClock::now() : DVBRIDGE::OverlayClock::time_point{};
 #endif
   int buffer = m_renderManager.WaitForBuffer(m_bAbortOutput, maxWaitTime);
@@ -1284,7 +1295,7 @@ CVideoPlayerVideo::EOutputState CVideoPlayerVideo::OutputPicture(const VideoPict
     {
       CLog::Log(LOGWARNING, "{} - timeout waiting for buffer", __FUNCTION__);
 #ifdef HAVE_DVBRIDGE
-      if (traceBuffer && DVBRIDGE::OverlayDebugEnabled())
+      if (traceBuffer && (extensive || DVBRIDGE::OverlayDebugEnabled()))
       {
         static thread_local DVBRIDGE::DiagnosticInterval interval;
         const uint64_t now = DVBRIDGE::DiagnosticNowMs();
@@ -1294,7 +1305,7 @@ CVideoPlayerVideo::EOutputState CVideoPlayerVideo::OutputPicture(const VideoPict
           const auto waitUs = DVBRIDGE::OverlayElapsedUs(bufferStart);
           int queued, discard, free;
           m_processInfo.GetRenderBuffers(queued, discard, free);
-          CLog::Log(LOGDEBUG, "CB1 render buffer timeout: now_ms={} wait_us={} timeout_ms={} "
+          CLog::Log(extensive ? LOGINFO : LOGDEBUG, "CB1 render buffer timeout: now_ms={} wait_us={} timeout_ms={} "
                     "last_render_free={} last_render_queued={} last_render_discard={} drop_total={} skip_total={}",
                     now, waitUs, maxWaitTime.count(), free, queued, discard, m_iDroppedFrames,
                     m_renderManager.GetSkippedFrames());

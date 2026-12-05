@@ -44,6 +44,7 @@
 #ifdef HAVE_DVBRIDGE
 #include "DVPlaybackPolicy.h"
 #include "DVOutputSettings.h"
+#include "HDR10SourceType.h"
 #include <cstdlib>
 #include <cmath>
 extern "C"
@@ -311,6 +312,16 @@ enum AVPixelFormat CDVDVideoCodecFFmpeg::GetFormat(struct AVCodecContext * avctx
     ctx->m_processInfo.SetVideoPixelFormat(pixFmtName ? pixFmtName : "");
     ctx->m_processInfo.SetSwDeinterlacingMethods();
     return defaultFmt;
+  }
+
+  // FFmpeg asks again on every SPS change, even if the decoder could carry on
+  if (ctx->HasHardware())
+  {
+    for (const AVPixelFormat* cur = fmt; *cur != AV_PIX_FMT_NONE; cur++)
+    {
+      if (ctx->m_pHardware->Reuse(avctx, *cur))
+        return *cur;
+    }
   }
 
   // hardware decoder de-selected, restore standard ffmpeg
@@ -1938,6 +1949,13 @@ bool CDVDVideoCodecFFmpeg::GetPictureCommon(VideoPicture* pVideoPicture)
 
 #ifdef CB1_HAS_HDR10_AI
   BindHDR10AISource(*pVideoPicture);
+#endif
+#if defined(HAVE_DVBRIDGE) && !defined(CB1_HAS_HDR10_AI)
+  const bool curveSource = pVideoPicture->hdrType == StreamHdrType::HDR_TYPE_NONE ||
+      DVBRIDGE::IsHDR10Family(pVideoPicture->hdrType);
+  if (curveSource && !pVideoPicture->doviSourceInfo.profile &&
+      pVideoPicture->doviSourcePts != AV_NOPTS_VALUE)
+    pVideoPicture->doviSourceBinding = m_dvSourceOwner.NextPicture();
 #endif
   if (pVideoPicture->iRepeatPicture)
     pVideoPicture->dts = DVD_NOPTS_VALUE;

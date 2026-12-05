@@ -31,8 +31,10 @@
 #include <vector>
 
 #include <gbm.h>
+#include <drm_mode.h>
 
 class IDispResource;
+class VideoSourceSideData;
 
 namespace KODI
 {
@@ -79,7 +81,8 @@ public:
   bool SetFullScreen(bool fullScreen, RESOLUTION_INFO& res, bool blankOtherDisplays) override;
 
   void FlipPage(bool rendered, bool videoLayer, bool async);
-  bool FlipPage(bool rendered, bool videoLayer, bool async, const std::shared_ptr<gbm_bo>& carrier);
+  bool FlipPage(bool rendered, bool videoLayer, bool async, const std::shared_ptr<gbm_bo>& carrier,
+                bool guardFrame = false, uint32_t hdrBlob = 0);
 #ifdef HAVE_DVBRIDGE
   bool FlipDVBridgePage(CDVBridgeState& state, bool restore, bool async = false,
                         bool retainSignal = false, struct gbm_bo* bo = nullptr,
@@ -122,6 +125,14 @@ public:
   enum class SDRBT2020Support { Available, Display, Driver };
   SDRBT2020Support GetSDRBT2020Support(bool nativeFormat = false) const;
   DVBRIDGE::LldvConnectorStatus GetLldvConnectorStatus(bool snapshot = false) const;
+  std::string GetStudioConnectorType() const;
+  std::string GetStudioDisplayModel(uint32_t connector, uint64_t generation) const;
+  struct StudioDisplayEdid
+  {
+    CHDRCapabilities hdr;
+    std::optional<std::array<float, 8>> chromaticity;
+  };
+  std::optional<StudioDisplayEdid> GetStudioDisplayEdid(uint32_t connector, uint64_t generation) const;
   bool FlipPlayerLedPage(CDVBridgeState& state, const DVBRIDGE::LldvTransport& packed,
                          bool async = false, gbm_bo* carrier = nullptr,
                          std::shared_ptr<void> lease = {});
@@ -160,7 +171,19 @@ protected:
   void SetColorimetryForOutput(const VideoPicture* videoPicture, bool nativeSDRShader,
                               std::optional<bool> yuv);
   bool CanKeepHDR10Signal(const VideoPicture& picture) const;
-  bool PresentHDR10Handoff(const VideoPicture& picture);
+  bool PresentHDR10Handoff(const VideoPicture& picture, bool pixelsChanged = false);
+#ifdef HAVE_DVBRIDGE
+  struct NativeCurveHDR
+  {
+    hdr_output_metadata wire{};
+    CDRMPropertyBlob blob;
+    uint32_t id{};
+  };
+  bool NativePQBlobCommitted(const CDRMConnector& connector) const;
+  bool PrepareNativeCurveHDR(const VideoSourceSideData& source, bool pixelsChanged,
+                             NativeCurveHDR& candidate) const;
+  void AcceptNativeCurveHDR(NativeCurveHDR& candidate);
+#endif
   virtual std::optional<bool> TransportLimitedColor() const { return {}; }
   bool OrdinaryShaderLimitedColor();
   bool RequestedLimitedColor() const { return GetColorRange() == ColorRange::LIMITED; }
@@ -303,6 +326,7 @@ private:
   // Claim no 3D display formats until an entire DRM mode enumeration proves them.
   std::atomic<uint32_t> m_bluray3DDisplayCapabilities{0};
   CDRMPropertyBlob m_hdrBlob;
+  std::optional<hdr_output_metadata> m_hdrWire;
   KODI::UTILS::Eotf m_eotf = KODI::UTILS::Eotf::TRADITIONAL_SDR;
   KODI::UTILS::Colorimetry m_colorimetry = KODI::UTILS::Colorimetry::DEFAULT;
 
@@ -311,6 +335,7 @@ private:
 #ifdef HAVE_DVBRIDGE
   mutable std::mutex m_lldvEdidMutex;
   std::vector<uint8_t> m_lldvEdid;
+  std::string m_lldvModel;
   DVBRIDGE::LldvDisplay m_lldvDisplay;
   uint32_t m_lldvEdidConnector{};
   uint64_t m_lldvEdidGeneration{};

@@ -22,6 +22,10 @@
 #include "windowing/gbm/WinSystemGbm.h"
 #endif
 
+#ifdef HAVE_DVBRIDGE
+#include <libplacebo/cb1_processing.h>
+#endif
+
 #include <sstream>
 #include <string>
 
@@ -331,10 +335,24 @@ YUV2RGBProgressiveShader::YUV2RGBProgressiveShader(EShaderFormat format,
                                                    AVColorPrimaries srcPrimaries,
                                                    bool toneMap,
                                                    ETONEMAPMETHOD toneMapMethod,
-                                                   bool dither)
+                                                   bool dither,
+                                                   NativeCurveDomain nativeCurve)
   : BaseYUV2RGBGLSLShader(format, dstPrimaries, srcPrimaries, toneMap, toneMapMethod, dither)
 {
+  if (nativeCurve != NativeCurveDomain::None)
+  {
+    m_defines += "#define CB1_NATIVE_CURVE\n";
+#ifdef HAVE_DVBRIDGE
+    m_defines += "#define CB1_NATIVE_PROCESSING\nprecision highp float;\n" PL_CB1_COLOR_GLSL PL_CB1_CALIBRATION_GLSL;
+#endif
+  }
+  if (nativeCurve == NativeCurveDomain::Pq2020)
+    m_defines += "#define CB1_NATIVE_PQ\n";
+  if (nativeCurve == NativeCurveDomain::Hlg2020)
+    m_defines += "#define CB1_NATIVE_HLG\n";
   PixelShader()->LoadSource("gles_yuv2rgb_basic.frag", m_defines);
+  if (nativeCurve != NativeCurveDomain::None)
+    PixelShader()->InsertSource("gles_native_display_curve.frag", "void main()");
   PixelShader()->InsertSource("gles_tonemap.frag", "void main()");
   PixelShader()->InsertSource("gles_sdr_output.frag", "void main()");
   PixelShader()->InsertSource("gles_dither_uniforms.frag", "void main()");

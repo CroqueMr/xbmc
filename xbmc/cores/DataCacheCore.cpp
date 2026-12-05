@@ -8,6 +8,7 @@
 
 #include "DataCacheCore.h"
 #include "VideoSourceSideData.h"
+#include "VideoPlayer/DVDCodecs/Video/DVDVideoCodec.h"
 
 #include "ServiceBroker.h"
 #include "cores/EdlEdit.h"
@@ -30,6 +31,7 @@ CDataCacheCore& CDataCacheCore::GetInstance()
 
 void CDataCacheCore::Reset()
 {
+  std::shared_ptr<const VideoPicture> retired;
   SetAudioSourceInfo({});
   {
     std::unique_lock lock(m_stateSection);
@@ -41,6 +43,8 @@ void CDataCacheCore::Reset()
     m_playerVideoInfo = {};
     m_videoProcessingInfo = {};
     m_videoSourceSideData.reset();
+    retired.swap(m_presentedTestImage);
+    m_presentedCaptureSerial = 0;
     ++m_videoProcessingGeneration;
     m_videoProcessingInfo.informationGeneration=m_videoProcessingGeneration;
   }
@@ -66,9 +70,12 @@ void CDataCacheCore::ResetAudioCache()
 
 uint64_t CDataCacheCore::ResetVideoProcessingInfo()
 {
+  std::shared_ptr<const VideoPicture> retired;
   std::unique_lock lock(m_videoPlayerSection);
   m_videoProcessingInfo = {};
   m_videoSourceSideData.reset();
+  retired.swap(m_presentedTestImage);
+  m_presentedCaptureSerial = 0;
   m_hasAVInfoChanges = true;
   m_videoProcessingInfo.informationGeneration=++m_videoProcessingGeneration;
   return m_videoProcessingGeneration;
@@ -151,6 +158,34 @@ bool CDataCacheCore::SetVideoSourceSideData(
     return false;
   m_videoSourceSideData = std::move(source);
   return true;
+}
+
+bool CDataCacheCore::SetPresentedTestImage(
+    const std::shared_ptr<const VideoSourceSideData>& source, std::shared_ptr<const VideoPicture> picture)
+{
+  std::unique_lock lock(m_videoPlayerSection);
+  if (source && source->Generation() == m_videoProcessingGeneration && source->Serial() &&
+      source->Serial() >= m_presentedCaptureSerial && (!picture || picture->sourceSideData == source))
+  {
+    m_presentedCaptureSerial = source->Serial();
+    // A redraw of the displayed source can arrive after its renderer slot retired.
+    if (picture || !m_presentedTestImage || m_presentedTestImage->sourceSideData != source)
+      m_presentedTestImage.swap(picture);
+  }
+  return static_cast<bool>(m_presentedTestImage);
+}
+
+std::shared_ptr<const VideoPicture> CDataCacheCore::GetPresentedTestImage()
+{
+  std::unique_lock lock(m_videoPlayerSection);
+  return m_presentedTestImage;
+}
+
+void CDataCacheCore::ClearPresentedTestImage()
+{
+  std::shared_ptr<const VideoPicture> retired;
+  std::unique_lock lock(m_videoPlayerSection);
+  retired.swap(m_presentedTestImage);
 }
 
 std::string CDataCacheCore::GetVideoSourceSideData()

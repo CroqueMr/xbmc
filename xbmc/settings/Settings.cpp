@@ -8,12 +8,20 @@
 
 #include "Settings.h"
 #ifdef HAVE_DVBRIDGE
+#include <algorithm>
+#include <charconv>
 #include <optional>
 #endif
 #ifdef HAVE_DVBRIDGE
 #include "cores/VideoPlayer/VideoRenderers/UpscalerSettings.h"
+#include "cores/VideoPlayer/DVDCodecs/Video/DVOutputSettings.h"
 #include "cores/VideoPlayer/VideoRenderers/UpscalerPlaybackSelection.h"
+#include "URL.h"
 #include "dialogs/DVPlaybackModes.h"
+#include "filesystem/MultiPathDirectory.h"
+#include "filesystem/SpecialProtocol.h"
+#include "filesystem/StackDirectory.h"
+#include "utils/URIUtils.h"
 #include "resources/LocalizeStrings.h"
 #include "resources/ResourcesComponent.h"
 #endif
@@ -216,6 +224,78 @@ void CSettings::Clear()
   m_initialized = false;
 }
 
+#ifdef HAVE_DVBRIDGE
+namespace
+{
+constexpr auto FOLDER_RULE = "videoplayer.upscalerfolderrule";
+constexpr auto UPSCALING_MIGRATED = "videoplayer.upscalingmigrated";
+
+void MigrateUpscaling(const TiXmlElement& root, std::unique_ptr<TiXmlElement>& migrated)
+{
+  using namespace KODI::VIDEO::UPSCALER;
+  const auto find = [&](std::string_view id) -> const TiXmlElement* {
+    for (const auto* row = root.FirstChildElement("setting"); row;
+         row = row->NextSiblingElement("setting"))
+      if (row->Attribute("id") && row->Attribute("id") == id)
+        return row;
+    return nullptr;
+  };
+  const auto explicitValue = [&](const char* id) -> std::string_view {
+    const auto* row = find(id);
+    return row && row->GetText() && std::string_view(row->Attribute("default") ?
+               row->Attribute("default") : "") != "true" ? row->GetText() : "";
+  };
+  if (!explicitValue(UPSCALING_MIGRATED).empty() || !explicitValue(RULE).empty() ||
+      !explicitValue(DEFAULT_FILTER).empty())
+    return;
+
+  const auto upper = explicitValue(AT_LEAST_1080P);
+  const auto lower = explicitValue(BELOW_1080P);
+  const auto folder = explicitValue(FOLDER_RULE);
+  const auto delimiter = folder.find(':');
+  int folderFilter = KODI_DEFAULT;
+  std::string folderPath;
+  if (delimiter != std::string_view::npos)
+  {
+    const char* end = folder.data() + delimiter;
+    const auto parsed = std::from_chars(folder.data(), end, folderFilter);
+    if (parsed.ec == std::errc{} && parsed.ptr == end)
+      folderPath = folder.substr(delimiter + 1);
+  }
+  if (!migrated)
+    migrated.reset(root.Clone()->ToElement());
+  const auto append = [&](const char* id, const std::string& value) {
+    for (auto* row = migrated->FirstChildElement("setting"); row;
+         row = row->NextSiblingElement("setting"))
+      if (row->Attribute("id") && std::string_view(row->Attribute("id")) == id)
+      {
+        row->Clear();
+        row->RemoveAttribute("default");
+        row->LinkEndChild(new TiXmlText(value.c_str()));
+        return;
+      }
+    auto* row = new TiXmlElement("setting");
+    row->SetAttribute("id", id);
+    row->LinkEndChild(new TiXmlText(value.c_str()));
+    migrated->LinkEndChild(row);
+  };
+  if (const auto clean = FolderPathForSettings(folderPath); clean && !clean->empty())
+  {
+    append(FOLDER_PATH, *clean);
+    append(FOLDER_FILTER, std::to_string(folderFilter));
+    append(RULE, std::to_string(static_cast<int>(Rule::Folder)));
+  }
+  else if (!upper.empty() || !lower.empty())
+    append(RULE, std::to_string(static_cast<int>(Rule::Resolution)));
+
+  // Two different legacy choices have no common fallback.
+  if (!upper.empty() || !lower.empty())
+    append(DEFAULT_FILTER, upper == lower ? std::string(upper) : std::to_string(KODI_DEFAULT));
+  append(UPSCALING_MIGRATED, "true");
+}
+} // namespace
+#endif
+
 bool CSettings::Load(const TiXmlElement* root, bool& updated)
 {
   if (!root)
@@ -225,6 +305,7 @@ bool CSettings::Load(const TiXmlElement* root, bool& updated)
   std::unique_ptr<TiXmlElement> migrated;
   bool hasHDR10PlusPreference = false;
   bool hasSDRPreference = false;
+  bool hasProcessingPreference=false,legacyProcessing=false;
   for (const auto* setting = root->FirstChildElement("setting"); setting;
        setting = setting->NextSiblingElement("setting"))
   {
@@ -232,6 +313,10 @@ bool CSettings::Load(const TiXmlElement* root, bool& updated)
     if (!id) continue;
     hasHDR10PlusPreference |= std::string_view(id) == "dvbridge.hdr10plussource";
     hasSDRPreference |= std::string_view(id) == "dvbridge.sdrpreset";
+    hasProcessingPreference |= std::string_view(id)=="dvbridge.processingtweaks";
+    legacyProcessing |= std::string_view(id).starts_with("dvbridge.") ||
+        std::string_view(id)=="videoplayer.upscaler1080pandabove" ||
+        std::string_view(id)=="videoplayer.upscalerbelow1080p";
   }
   for (const auto* setting = root->FirstChildElement("setting"); setting;
        setting = setting->NextSiblingElement("setting"))
@@ -241,7 +326,12 @@ bool CSettings::Load(const TiXmlElement* root, bool& updated)
     if (!id || !value) continue;
     const bool legacyHDR10Plus = std::string_view(id) == "dvbridge.hdr10source" &&
                                std::string_view(value) == "3";
-    const auto legacy = legacyHDR10Plus ? std::optional<int>{0} :
+    const bool retiredHDR10 = std::string_view(id) == "dvbridge.hdr10source" &&
+                              std::string_view(value) == "7";
+    const bool retiredSDRExpansion = std::string_view(id) == "dvbridge.sdrsource" &&
+                                     std::string_view(value) == "1";
+    const auto legacy = legacyHDR10Plus || retiredHDR10 ? std::optional<int>{0} :
+        retiredSDRExpansion ? std::optional<int>{7} :
             std::string_view(id) == "dvbridge.outputmode" &&
             // The SDR preset first shipped alongside the reuse of value 6.
             (std::string_view(value) == "3" || (!hasSDRPreference && std::string_view(value) == "6")) ?
@@ -295,6 +385,15 @@ bool CSettings::Load(const TiXmlElement* root, bool& updated)
       migrated->LinkEndChild(copy);
     }
   }
+  if (!hasProcessingPreference && legacyProcessing)
+  {
+    if (!migrated) migrated.reset(root->Clone()->ToElement());
+    auto* setting=new TiXmlElement("setting");
+    setting->SetAttribute("id","dvbridge.processingtweaks");
+    setting->LinkEndChild(new TiXmlText("true"));
+    migrated->LinkEndChild(setting);
+  }
+  MigrateUpscaling(*root, migrated);
   if (migrated) root = migrated.get();
 #endif
 
@@ -419,7 +518,7 @@ void CSettings::InitializeDefaults()
   using namespace KODI::VIDEO::UPSCALER;
   if (!ExternalLabel(EXTERNAL_LAST).empty())
   {
-    for (const auto* id : {AT_LEAST_1080P, BELOW_1080P})
+    for (const auto* id : {AT_LEAST_1080P, BELOW_1080P, DEFAULT_FILTER})
       if (const auto setting = GetSettingsManager()->GetSetting(id))
         std::static_pointer_cast<CSettingInt>(setting)->SetDefault(EXTERNAL_LAST);
   }
@@ -641,44 +740,70 @@ void CSettings::UninitializeConditions()
 #ifdef HAVE_DVBRIDGE
 namespace
 {
-class UpscalerPreferences final : public ISettingsHandler, public ISettingCallback
+using namespace KODI::VIDEO::UPSCALER;
+
+std::string FolderComparablePath(const std::string& path)
 {
-public:
-  void OnSettingsLoaded() override
+  const auto translated = CSpecialProtocol::TranslatePath(path);
+  if (!URIUtils::IsURL(translated))
+    return URIUtils::GetRealPath(translated);
+
+  CURL url{translated};
+  url.SetOptions({});
+  url.SetProtocolOptions({});
+  return URIUtils::GetRealPath(url.GetWithoutUserDetails());
+}
+
+bool InUpscalerFolder(const std::string& file, const std::string& folder)
+{
+  if (file.empty() || folder.empty())
+    return false;
+  const auto path = FolderComparablePath(URIUtils::IsStack(file) ?
+      XFILE::CStackDirectory::GetFirstStackedFile(file) : file);
+  if (URIUtils::IsMultiPath(folder))
   {
-    using namespace KODI::VIDEO::UPSCALER;
-    const auto settings = CServiceBroker::GetSettingsComponent()->GetSettings();
-    Set(AT_LEAST_1080P, settings->GetInt(AT_LEAST_1080P));
-    Set(BELOW_1080P, settings->GetInt(BELOW_1080P));
+    std::vector<std::string> paths;
+    XFILE::CMultiPathDirectory::GetPaths(folder, paths);
+    return std::ranges::any_of(paths, [&](const auto& member) {
+      return URIUtils::PathHasParent(path, FolderComparablePath(member));
+    });
   }
+  return URIUtils::PathHasParent(path, FolderComparablePath(folder));
+}
 
-  void OnSettingChanged(const std::shared_ptr<const CSetting>& setting) override
+std::optional<int> ConfiguredFilter(const CSettings& settings, const char* id)
+{
+  const int method = settings.GetInt(id);
+  return Label(method) || !ExternalLabel(method).empty() ? std::optional{method} : std::nullopt;
+}
+
+Policy ReadPolicy(const CSettings& settings, const std::string& path)
+{
+  Policy policy;
+  policy.fallback = ConfiguredFilter(settings, DEFAULT_FILTER).value_or(KODI_DEFAULT);
+  policy.rule = static_cast<Rule>(settings.GetInt(RULE));
+  switch (policy.rule)
   {
-    Set(setting->GetId(),
-        std::static_pointer_cast<const CSettingInt>(setting)->GetValue());
+    case Rule::Resolution:
+      policy.lower = ConfiguredFilter(settings, BELOW_1080P);
+      policy.upper = ConfiguredFilter(settings, AT_LEAST_1080P);
+      break;
+    case Rule::FrameRate:
+      policy.lower = ConfiguredFilter(settings, AT_MOST_30_FPS);
+      policy.upper = ConfiguredFilter(settings, ABOVE_30_FPS);
+      break;
+    case Rule::Folder:
+      if (InUpscalerFolder(path, settings.GetString(FOLDER_PATH)))
+        policy.lower = ConfiguredFilter(settings, FOLDER_FILTER);
+      break;
+    default:
+      policy.rule = Rule::Same;
+      break;
   }
+  return policy;
+}
 
-  int Requested(bool atLeast1080p) const
-  {
-    const int preference = (atLeast1080p ? atLeast1080pMethod : below1080pMethod).load(std::memory_order_relaxed);
-    return playback.Resolve(preference);
-  }
-
-  KODI::VIDEO::UPSCALER::PlaybackSelection playback;
-
-private:
-  void Set(const std::string& id, int method)
-  {
-    using namespace KODI::VIDEO::UPSCALER;
-    auto& preference = id == AT_LEAST_1080P ? atLeast1080pMethod : below1080pMethod;
-    preference.store(Label(method) || !ExternalLabel(method).empty() ? method : KODI_DEFAULT,
-                     std::memory_order_relaxed);
-  }
-
-  std::atomic<int> below1080pMethod{KODI::VIDEO::UPSCALER::KODI_DEFAULT};
-  std::atomic<int> atLeast1080pMethod{KODI::VIDEO::UPSCALER::KODI_DEFAULT};
-};
-UpscalerPreferences upscalerPreferences;
+PlaybackSelection playbackSelection;
 } // namespace
 
 std::string KODI::VIDEO::UPSCALER::Name(int method)
@@ -701,7 +826,7 @@ void KODI::VIDEO::UPSCALER::FillOptions(const std::shared_ptr<const CSetting>&,
                              VS_SCALINGMETHOD_LANCZOS3, VS_SCALINGMETHOD_SPLINE36_FAST,
                              VS_SCALINGMETHOD_SPLINE36, VS_SCALINGMETHOD_FSR1,
                              VS_SCALINGMETHOD_FSR1_RCAS, VS_SCALINGMETHOD_FSRCNNX,
-                             VS_SCALINGMETHOD_ANIME4K};
+                             VS_SCALINGMETHOD_ANIME4K, VS_SCALINGMETHOD_ANIME4K_HQ};
   bool available = false;
   for (const int method : methods)
   {
@@ -712,33 +837,86 @@ void KODI::VIDEO::UPSCALER::FillOptions(const std::shared_ptr<const CSetting>&,
       available |= method == current;
     }
   }
-  if (!available)
+  // An absent bundle is a runtime fallback, not a change to the preference.
+  if (!available && !UsesExternalHooks(current))
     current = KODI_DEFAULT;
 }
 
-int KODI::VIDEO::UPSCALER::Get(unsigned int sourceWidth, unsigned int sourceHeight, int kodi)
+int KODI::VIDEO::UPSCALER::Get(int kodi)
 {
-  return Select(Requested(sourceWidth, sourceHeight), kodi);
+  return Select(playbackSelection.Fallback(), kodi);
+}
+
+std::optional<int> KODI::VIDEO::UPSCALER::RuleMethod(unsigned int sourceWidth,
+                                                   unsigned int sourceHeight)
+{
+  if (!sourceWidth || !sourceHeight)
+    return std::nullopt;
+  return playbackSelection.Preferred(IsAtLeast1080p(sourceWidth, sourceHeight));
 }
 
 int KODI::VIDEO::UPSCALER::Requested(unsigned int sourceWidth, unsigned int sourceHeight)
 {
-  return upscalerPreferences.Requested(IsAtLeast1080p(sourceWidth, sourceHeight));
+  return RuleMethod(sourceWidth, sourceHeight).value_or(playbackSelection.Fallback());
 }
 
-uint64_t KODI::VIDEO::UPSCALER::BeginPlayback() { return upscalerPreferences.playback.Begin(); }
-void KODI::VIDEO::UPSCALER::EndPlayback(uint64_t token) { upscalerPreferences.playback.End(token); }
-uint64_t KODI::VIDEO::UPSCALER::PlaybackToken() { return upscalerPreferences.playback.Token(); }
+std::optional<std::string> KODI::VIDEO::UPSCALER::FolderPathForSettings(const std::string& path)
+{
+  if (path.empty())
+    return std::string{};
+  if (path.size() > 4096 || std::ranges::any_of(path, [](unsigned char ch) {
+        return ch < 0x20 || ch == 0x7f;
+      }))
+    return std::nullopt;
+  if (URIUtils::IsMultiPath(path))
+  {
+    std::vector<std::string> paths;
+    if (!XFILE::CMultiPathDirectory::GetPaths(path, paths) || paths.empty())
+      return std::nullopt;
+    for (auto& member : paths)
+    {
+      if (URIUtils::IsMultiPath(member))
+        return std::nullopt;
+      const auto clean = FolderPathForSettings(member);
+      if (!clean || clean->empty())
+        return std::nullopt;
+      member = *clean;
+    }
+    return XFILE::CMultiPathDirectory::ConstructMultiPath(paths);
+  }
+  if (path == "/" || URIUtils::IsAbsolutePOSIXPath(path) || URIUtils::IsDOSPath(path))
+    return path;
+  if (!URIUtils::IsURL(path) || URIUtils::IsStack(path) || URIUtils::IsPlugin(path))
+    return std::nullopt;
+
+  CURL url{path};
+  url.SetOptions({});
+  url.SetProtocolOptions({});
+  return url.GetWithoutUserDetails();
+}
+
+uint64_t KODI::VIDEO::UPSCALER::BeginPlayback(const std::string& path)
+{
+  const auto settings = CServiceBroker::GetSettingsComponent()->GetSettings();
+  return playbackSelection.BeginPolicy(ReadPolicy(*settings, path));
+}
+
+void KODI::VIDEO::UPSCALER::SetSourceRate(uint64_t token, int rate, int scale)
+{
+  playbackSelection.SetSourceRate(token, rate, scale);
+}
+
+void KODI::VIDEO::UPSCALER::EndPlayback(uint64_t token) { playbackSelection.End(token); }
+uint64_t KODI::VIDEO::UPSCALER::PlaybackToken() { return playbackSelection.Token(); }
 bool KODI::VIDEO::UPSCALER::SetPlaybackMethod(uint64_t token, int method)
 {
-  return (Label(method) || !ExternalLabel(method).empty()) && upscalerPreferences.playback.Set(token, method);
+  return (Label(method) || !ExternalLabel(method).empty()) && playbackSelection.Set(token, method);
 }
 #endif
 
 void CSettings::InitializeISettingsHandlers()
 {
 #ifdef HAVE_DVBRIDGE
-  GetSettingsManager()->RegisterSettingsHandler(&upscalerPreferences);
   GetSettingsManager()->RegisterSettingsHandler(&CDVPlaybackModes::GetInstance());
 #endif
   // register ISettingsHandler implementations
@@ -757,7 +935,6 @@ void CSettings::UninitializeISettingsHandlers()
 {
 #ifdef HAVE_DVBRIDGE
   GetSettingsManager()->UnregisterSettingsHandler(&CDVPlaybackModes::GetInstance());
-  GetSettingsManager()->UnregisterSettingsHandler(&upscalerPreferences);
 #endif
   // unregister ISettingsHandler implementations
   GetSettingsManager()->UnregisterSettingsHandler(&CMediaSettings::GetInstance());
@@ -793,11 +970,11 @@ void CSettings::UninitializeISubSettings()
 void CSettings::InitializeISettingCallbacks()
 {
 #ifdef HAVE_DVBRIDGE
-  GetSettingsManager()->RegisterCallback(&upscalerPreferences,
-      {KODI::VIDEO::UPSCALER::AT_LEAST_1080P, KODI::VIDEO::UPSCALER::BELOW_1080P});
   GetSettingsManager()->RegisterCallback(&CDVPlaybackModes::GetInstance(),
-      {"dvbridge.configureprofile","dvbridge.expertblack","dvbridge.expertblackcustom",
-       "dvbridge.playback", "dvbridge.lldvformat", "dvbridge.sdrgamut", "dvbridge.resetsettings"});
+      {"dvbridge.processingtweaks","dvbridge.configureprofile","dvbridge.expertblack","dvbridge.expertblackcustom",
+       "dvbridge.legacycircuits", "dvbridge.outputmode", "dvbridge.hdr10source",
+       "dvbridge.playback", "dvbridge.lldvformat", "dvbridge.sdrgamut",
+       "dvbridge.circuitprofiles", "dvbridge.resetsettings"});
 #endif
   // register any ISettingCallback implementations
   GetSettingsManager()->RegisterCallback(
@@ -863,7 +1040,6 @@ void CSettings::UninitializeISettingCallbacks()
 {
 #ifdef HAVE_DVBRIDGE
   GetSettingsManager()->UnregisterCallback(&CDVPlaybackModes::GetInstance());
-  GetSettingsManager()->UnregisterCallback(&upscalerPreferences);
 #endif
   GetSettingsManager()->UnregisterCallback(&CMediaSettings::GetInstance());
   GetSettingsManager()->UnregisterCallback(&CDisplaySettings::GetInstance());

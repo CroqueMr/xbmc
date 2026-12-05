@@ -11,6 +11,10 @@
 #include "GUIDialogBoxBase.h"
 #include "view/GUIViewControl.h"
 
+#ifdef HAVE_DVBRIDGE
+#include "DVPlaybackCurveMenu.h"
+#endif
+
 #include <functional>
 #include <string>
 #include <vector>
@@ -55,6 +59,21 @@ public:
                             const std::string& input,
                             const std::string& output,
                             std::function<void(int)> selectUpscaler);
+  bool IsPlaybackUpscalerPage() const { return m_cb1ShowingUpscalers; }
+  bool HasPlaybackUpscalers() const { return m_cb1ShowingUpscalers || m_cb1OtherItems != nullptr; }
+  void OpenOnPlaybackUpscalers(bool open) { m_openOnPlaybackUpscalers = open; }
+#endif
+
+#ifdef HAVE_DVBRIDGE
+  CB1::ToneCurves::QuickSwitchPage PlaybackPageRequested() const { return m_playbackPage; }
+  int PlaybackFocus() const { return m_playbackFocus; }
+  void SetPlaybackFocus(int row) { m_playbackFocus = row; }
+  void SetPlaybackReceipt(std::function<int()> receipt) { m_playbackReceipt = std::move(receipt); }
+  void SetPlaybackRefresh(std::function<bool(CFileItemList&)> refresh)
+  {
+    m_playbackRefresh = std::move(refresh);
+  }
+  void FrameMove() override;
 #endif
 
 protected:
@@ -85,6 +104,14 @@ private:
   bool m_focusToButton{};
 
 #ifdef HAVE_DVBRIDGE
+  bool NavigatePlaybackModes(int action);
+  CB1::ToneCurves::QuickSwitchPage m_playbackPage{CB1::ToneCurves::QuickSwitchPage::None};
+  int m_playbackFocus{-1};
+  int m_activePlaybackRow{-1};
+  bool m_openOnPlaybackUpscalers{false};
+  bool CanSwitchPlaybackProfiles() const;
+  std::function<int()> m_playbackReceipt;
+  std::function<bool(CFileItemList&)> m_playbackRefresh;
   void SwitchPlaybackPage(bool upscalers);
   void ResizePlaybackPanel();
   std::unique_ptr<CFileItemList> m_cb1OtherItems;

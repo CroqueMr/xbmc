@@ -1,5 +1,15 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
+#include "cores/VideoPlayer/CB1ToneCurveChoices.h"
+#include "cores/VideoPlayer/CB1ToneCurveColor.h"
 #include "DVBridgeGLES.h"
+#ifdef CB1_HAS_HDR10_AI
+#include "cores/VideoPlayer/CB1ToneCurveRuntime.h"
+#include "GeneratedCurveAdmission.h"
+#include "GuidedPilotEvidence.h"
+#include "dialogs/GUIDialogKaiToast.h"
+#include "resources/LocalizeStrings.h"
+#include "resources/ResourcesComponent.h"
+#endif
 #include "UpscalerSettings.h"
 #include "ShaderUpscalerPresets.h"
 #include "cores/VideoPlayer/DVDCodecs/Video/DVPlayerLedOutput.h"
@@ -11,6 +21,8 @@
 #include "utils/DVBridgeDiagnosticLog.h"
 #include "DVBridgeShaders.h"
 #include "DVBridgeScreenshot.h"
+#include "rendering/capture/CaptureTypes.h"
+#include "rendering/capture/CaptureService.h"
 #include "rendering/capture/CaptureReadback.h"
 #include "cores/VideoSourceSideData.h"
 #include "cores/VideoPlayer/DVDCodecs/Video/DVPlaybackInfo.h"
@@ -30,7 +42,6 @@ extern "C"
 #include "dvbridge_placebo.h"
 #include "dvbridge_metadata_bounds.h"
 #include "dvbridge_cache.h"
-#include "cb1_master_ipt.h"
 #include "cb1_hdr10plus_dovi.h"
 #include "cb1_lldv_cpu.h"
 #include "cb1_hdr10_expert.h"
@@ -40,6 +51,7 @@ extern "C"
 #include <algorithm>
 #include <chrono>
 #include <condition_variable>
+#include <cstring>
 #include <deque>
 #include <filesystem>
 #include "system_gl.h"
@@ -105,7 +117,7 @@ pl_chroma_location SourceChroma(AVChromaLocation source, unsigned profile)
 }
 
 bool ImportDVLayer(dvbridge_gl_frame* frame, pl_gpu gpu, const CDVBridgeGLES::Layer& layer,
-                   unsigned* hdrInputUsed = nullptr)
+                   unsigned* hdrInputUsed = nullptr, bool managedSDR = false)
 {
   if (hdrInputUsed) *hdrInputUsed = 0;
   if (!dvbridge_gl_frame_import(frame,gpu,layer.layout,layer.width,layer.height,layer.planes))
@@ -116,6 +128,17 @@ bool ImportDVLayer(dvbridge_gl_frame* frame, pl_gpu gpu, const CDVBridgeGLES::La
     auto& color=frame->frame.color;
     auto& repr=frame->frame.repr;
     color.hdr={};
+    if (managedSDR)
+    {
+      const auto resolved=CB1::ToneCurves::ResolveSDRSourceColor(layer.sdrMatrix,layer.sdrPrimaries,
+                                                               layer.sdrTransfer,layer.height<=576);
+      if (!resolved) return false;
+      color.primaries=resolved->primaries;
+      color.transfer=resolved->transfer;
+      repr.sys=resolved->matrix;
+      repr.levels=layer.fullRange ? PL_COLOR_LEVELS_FULL : PL_COLOR_LEVELS_LIMITED;
+      return true;
+    }
     color.primaries=layer.sdrPrimaries==AVCOL_PRI_BT2020 ? PL_COLOR_PRIM_BT_2020 :
         layer.sdrPrimaries==AVCOL_PRI_SMPTE170M ? PL_COLOR_PRIM_BT_601_525 :
         layer.sdrPrimaries==AVCOL_PRI_BT470BG ? PL_COLOR_PRIM_BT_601_625 : PL_COLOR_PRIM_BT_709;
@@ -238,18 +261,24 @@ catch (...) { return {}; } // Observation cannot change preparation or fence/rel
 
 namespace
 {
-ESCALINGMETHOD OutputScalingMethod(const CDVBridgeGLES::Layer& layer,
-                                   const dvbridge_geometry& geometry)
+std::pair<ESCALINGMETHOD, ESCALINGMETHOD> OutputScalingMethod(
+    const CDVBridgeGLES::Layer& layer, const dvbridge_geometry& geometry)
 {
   using namespace KODI::VIDEO::UPSCALER;
   if (!Enlarges(geometry.crop[2] - geometry.crop[0], geometry.crop[3] - geometry.crop[1],
                 geometry.placement[2] - geometry.placement[0],
                 geometry.placement[3] - geometry.placement[1]))
-    return layer.scalingMethod;
-  const int method = Get(geometry.source_width, geometry.source_height, layer.scalingMethod);
-  if (method == VS_SCALINGMETHOD_AUTO)
-    return layer.autoScalingMethod;
-  return static_cast<ESCALINGMETHOD>(method);
+    return {layer.scalingMethod, VS_SCALINGMETHOD_MAX};
+  const auto resolve = [&](int method) {
+    return method == VS_SCALINGMETHOD_AUTO ? layer.autoScalingMethod :
+                                            static_cast<ESCALINGMETHOD>(method);
+  };
+  const auto fallback = resolve(Get(layer.scalingMethod));
+  const auto rule = RuleMethod(geometry.source_width, geometry.source_height);
+  if (!rule)
+    return {fallback, VS_SCALINGMETHOD_MAX};
+  const auto preferred = resolve(Select(*rule, layer.scalingMethod));
+  return {preferred, preferred == fallback ? VS_SCALINGMETHOD_MAX : fallback};
 }
 } // namespace
 
@@ -282,9 +311,13 @@ public:
     glDeleteVertexArrays(1, &m_vao);
   }
 
-  void SetMethod(ESCALINGMETHOD method, bool exact = true)
+  void SetMethod(ESCALINGMETHOD method, ESCALINGMETHOD fallback, bool exact, uint64_t stream)
   {
+    if (m_method != method || m_fallback != fallback || m_exact != exact || m_stream != stream)
+      m_tryFallback = false;
+    m_stream = stream;
     m_method = method;
+    m_fallback = fallback;
     m_exact = exact;
     m_upscaler = -1;
   }
@@ -293,7 +326,17 @@ public:
   static bool Fit(void* priv, const pl_frame* image, const pl_frame* target, pl_frame* fitted,
                   dvbridge_spatial_domain domain)
   {
-    return static_cast<DVNativeScaler*>(priv)->Fit(*image, *target, *fitted, domain);
+    auto& scaler = *static_cast<DVNativeScaler*>(priv);
+    const auto preferred = scaler.m_method;
+    if (!scaler.m_tryFallback && scaler.Fit(*image, *target, *fitted, domain))
+      return true;
+    if (scaler.m_fallback == VS_SCALINGMETHOD_MAX)
+      return false;
+    scaler.m_method = scaler.m_fallback;
+    const bool success = scaler.Fit(*image, *target, *fitted, domain);
+    scaler.m_method = preferred;
+    scaler.m_tryFallback = success;
+    return success;
   }
 
 private:
@@ -681,6 +724,9 @@ private:
     return true;
   }
 
+  ESCALINGMETHOD m_fallback{VS_SCALINGMETHOD_MAX};
+  bool m_tryFallback{false};
+  uint64_t m_stream{};
   int m_upscaler{-1};
   bool m_exact{true};
   pl_gpu m_gpu{};
@@ -705,6 +751,63 @@ private:
   std::unique_ptr<DVFilterShaders::BaseVideoFilterShader> m_shader;
 };
 
+#ifdef CB1_HAS_HDR10_AI
+struct GuidedPilot
+{
+  enum class Stage { Create, Correct, Submit, Collect, Decide, Retire };
+  Stage stage{Stage::Create};
+  uint64_t token{}, deadline{}, progressPage{}, gpuNs{}, hostNs{};
+  CB1::GuidedPilotEvidence evidence;
+  HDR10AISource model;
+  std::optional<CB1::Processing::Config> curve;
+  cb1_hdr10_ai_curve* scratch{};
+  const pl_frame* corrected{};
+  std::optional<CDVBridgeGLES::Layer> source;
+  GLsync fence{};
+  GLuint marks[4]{};
+  PFNGLQUERYCOUNTEREXTPROC mark{};
+  PFNGLGETQUERYOBJECTUI64VEXTPROC readMark{};
+
+  void Timers(pl_opengl gl)
+  {
+    if (!pl_opengl_has_ext(gl,"GL_EXT_disjoint_timer_query")) return;
+    mark = reinterpret_cast<PFNGLQUERYCOUNTEREXTPROC>(eglGetProcAddress("glQueryCounterEXT"));
+    readMark = reinterpret_cast<PFNGLGETQUERYOBJECTUI64VEXTPROC>(eglGetProcAddress("glGetQueryObjectui64vEXT"));
+    if (!mark || !readMark) return;
+    glGenQueries(4,marks);
+    GLboolean disjoint{};
+    glGetBooleanv(GL_GPU_DISJOINT_EXT,&disjoint);
+  }
+  void Stamp(unsigned index) const
+  {
+    if (marks[0]) mark(marks[index],GL_TIMESTAMP_EXT);
+  }
+  uint64_t GpuTime() const
+  {
+    if (!marks[0]) return 0;
+    GLboolean disjoint{};
+    glGetBooleanv(GL_GPU_DISJOINT_EXT,&disjoint);
+    if (disjoint) return 0;
+    GLuint64EXT times[4]{};
+    for (unsigned i=0;i<4;++i)
+    {
+      GLuint ready{};
+      glGetQueryObjectuiv(marks[i],GL_QUERY_RESULT_AVAILABLE,&ready);
+      if (!ready) return 0;
+      readMark(marks[i],GL_QUERY_RESULT,&times[i]);
+    }
+    if (times[1]<times[0] || times[3]<times[2]) return 0;
+    return times[1]-times[0] + times[3]-times[2];
+  }
+  ~GuidedPilot()
+  {
+    if (marks[0]) glDeleteQueries(4,marks);
+    model.ReleaseRetired();
+    cb1_hdr10_ai_curve_destroy(&scratch);
+  }
+};
+#endif
+
 struct CDVBridgeGLES::Context::State
 {
   pl_opengl gl{};
@@ -725,6 +828,11 @@ struct CDVBridgeGLES::Context::State
   bool felVppEnabled{};
   std::vector<std::shared_ptr<void>> foreign;
 #ifdef CB1_HAS_HDR10_AI
+  std::unique_ptr<GuidedPilot> guidedPilot;
+  CB1::GeneratedCurveAdmission aiAdmission;
+  std::array<int,12> aiAdmissionFormat{};
+  uint64_t aiAdmissionStream{}, aiAdmissionSelection{};
+  uint64_t aiLastPresentedStream{}, aiLastPresentedSelection{};
   std::unique_ptr<HDR10AISource> ai;
   struct NextHDR10AI
   {
@@ -737,6 +845,12 @@ struct CDVBridgeGLES::Context::State
   GLsync aiFence{};
   bool aiStopping{};
   uint64_t aiFencedSubmission{};
+  std::optional<CB1::Processing::Config> aiCurve;
+  std::string aiCurveName;
+  cb1_hdr10_ai_curve* aiCurveScratch{};
+  uint64_t aiCurveGeneration{};
+  std::optional<CB1::ToneCurves::CurveCircuit> aiCurveCircuit;
+  std::shared_ptr<void> aiCurveLease;
 #endif
 };
 
@@ -853,6 +967,13 @@ dvbridge_dv_policy_status CDVBridgeGLES::Context::Poll(bool allowAhead)
     glDeleteSync(use.fence);
     m_state->inFlight.pop_front();
   }
+#ifdef CB1_HAS_HDR10_AI
+  if (!m_state->attached && m_state->guidedPilot)
+  {
+    m_state->guidedPilot->stage=GuidedPilot::Stage::Retire;
+    if (!RetireGuidedPilot()) return Quarantined() ? DVBRIDGE_DV_FAILED : DVBRIDGE_DV_BUSY;
+  }
+#endif
   if (m_state->attached) return DVBRIDGE_DV_IDLE;
 #ifdef CB1_HAS_HDR10_AI
   if (m_state->aiFence)
@@ -865,6 +986,7 @@ dvbridge_dv_policy_status CDVBridgeGLES::Context::Poll(bool allowAhead)
       return DVBRIDGE_DV_FAILED;
     }
     glDeleteSync(m_state->aiFence); m_state->aiFence = nullptr;
+    m_state->aiCurveLease.reset();
   }
 #endif
   const auto status = dvbridge_retirement_owner_poll(m_state->owner);
@@ -879,6 +1001,11 @@ bool CDVBridgeGLES::Context::Close()
   ClearNextHDR10AI();
 #endif
 #ifdef CB1_HAS_HDR10_AI
+  if (m_state->guidedPilot)
+  {
+    m_state->guidedPilot->stage=GuidedPilot::Stage::Retire;
+    if (!RetireGuidedPilot()) return false;
+  }
   if (m_state->aiFence) return false;
 #endif
   if (m_state->quarantined || !m_state->inFlight.empty() || m_state->attached ||
@@ -887,6 +1014,8 @@ bool CDVBridgeGLES::Context::Close()
 #ifdef CB1_HAS_HDR10_AI
   if (m_state->ai) m_state->ai->ReleaseRetired();
   m_state->ai.reset();
+  m_state->aiCurveLease.reset();
+  cb1_hdr10_ai_curve_destroy(&m_state->aiCurveScratch);
 #endif
   if (m_state->shaderCache) dvbridge_shader_cache_save(m_state->shaderCache);
   m_state->spatial.reset();
@@ -918,9 +1047,13 @@ bool CDVBridgeGLES::Context::FELHardwareUpscaling(uint64_t stream)
   }
   return stream && m_state->felVppEnabled;
 }
-void CDVBridgeGLES::Context::SetSpatialMethod(ESCALINGMETHOD method, bool exact)
+void CDVBridgeGLES::Context::SetSpatialMethod(ESCALINGMETHOD method,
+                                            ESCALINGMETHOD fallback,
+                                            bool exact,
+                                            uint64_t stream)
 {
-  if (m_state->spatial) m_state->spatial->SetMethod(method, exact);
+  if (m_state->spatial)
+    m_state->spatial->SetMethod(method, fallback, exact, stream);
 }
 int CDVBridgeGLES::Context::Upscaler() const
 {
@@ -969,12 +1102,12 @@ HDR10AISource& CDVBridgeGLES::Context::HDR10AI()
   return *m_state->ai;
 }
 
-bool CDVBridgeGLES::Context::FenceHDR10AIUse()
+bool CDVBridgeGLES::Context::FenceHDR10AIUse(bool force)
 {
   ClearInheritedGLErrors();
   if (m_state->quarantined) return false;
   const auto submission = HDR10AI().Metrics().gpu_submissions;
-  if (!submission || submission == m_state->aiFencedSubmission) return true;
+  if (!force && (!submission || submission == m_state->aiFencedSubmission)) return true;
   auto fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE,0);
   glFlush();
   if (!fence || glGetError() != GL_NO_ERROR)
@@ -986,6 +1119,45 @@ bool CDVBridgeGLES::Context::FenceHDR10AIUse()
   m_state->aiFence = fence;
   m_state->aiFencedSubmission = submission;
   return true;
+}
+
+namespace
+{
+uint64_t AdmissionNow()
+{
+  return std::chrono::duration_cast<std::chrono::nanoseconds>(
+      std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+auto AdmissionFormat(const CDVBridgeGLES::Layer& layer, const dvbridge_geometry& g)
+{
+  // Crop and placement are already constrained by reference_curve_geometry_supported.
+  return std::array<int,12>{int(layer.layout),layer.width,layer.height,int(layer.chromaLocation),
+      int(layer.scalingMethod),int(layer.autoScalingMethod),g.x,g.y,g.width,g.height,g.target_width,g.target_height};
+}
+}
+
+CB1::GeneratedCurveAdmission& CDVBridgeGLES::Context::GeneratedAdmission()
+{
+  return m_state->aiAdmission;
+}
+
+bool CDVBridgeGLES::Context::GeneratedCurveUnpresented(uint64_t generation, uint64_t selection) const
+{
+  return generation && selection && m_state->aiAdmission.phase != CB1::GeneratedCurveAdmission::Phase::Off &&
+      generation == m_state->aiCurveGeneration && selection == m_state->aiAdmissionSelection &&
+      (m_state->aiLastPresentedStream != m_state->aiAdmissionStream ||
+       m_state->aiLastPresentedSelection != selection);
+}
+
+void CDVBridgeGLES::Context::GeneratedCurvePresented(uint64_t stream, uint64_t selection)
+{
+  if (stream == m_state->aiAdmissionStream && selection == m_state->aiAdmissionSelection &&
+      m_state->aiAdmission.phase == CB1::GeneratedCurveAdmission::Phase::Admitted)
+  {
+    m_state->aiLastPresentedStream = stream;
+    m_state->aiLastPresentedSelection = selection;
+  }
 }
 
 bool CDVBridgeGLES::Context::StopHDR10AI()
@@ -1005,6 +1177,12 @@ bool CDVBridgeGLES::Context::StopHDR10AI()
   m_state->aiFencedSubmission=0;
   m_state->ai->ReleaseRetired();
   m_state->ai.reset();m_state->aiStopping=false;
+  m_state->aiCurveLease.reset();
+  m_state->aiCurve.reset();
+  m_state->aiAdmission = {};
+  m_state->aiCurveGeneration=0;
+  m_state->aiCurveCircuit.reset();
+  m_state->aiCurveName.clear();
   return true;
 }
 
@@ -1021,6 +1199,214 @@ void HDR10Color(pl_frame& frame, const CDVBridgeGLES::Layer& layer)
 }
 }
 
+bool CDVBridgeGLES::Context::HasGuidedPilot() const
+{
+  return bool(m_state->guidedPilot);
+}
+
+bool CDVBridgeGLES::Context::RetireGuidedPilot()
+{
+  auto& active=m_state->guidedPilot;
+  if (!active) return true;
+  if (Quarantined()) return false;
+  if (active->fence)
+  {
+    const auto ready=glClientWaitSync(active->fence,0,0);
+    if (ready==GL_TIMEOUT_EXPIRED) return false;
+    if (ready!=GL_ALREADY_SIGNALED && ready!=GL_CONDITION_SATISFIED)
+    {
+      m_state->quarantined=true;
+      return false;
+    }
+    glDeleteSync(active->fence);
+    active->fence=nullptr;
+  }
+  if (active->stage==GuidedPilot::Stage::Retire)
+    active.reset();
+  return true;
+}
+
+void CDVBridgeGLES::Context::PollGuidedPilot(bool playing)
+{
+  if (!m_state->guidedPilot) return;
+  auto& p=*m_state->guidedPilot;
+  if (p.stage!=GuidedPilot::Stage::Retire)
+  {
+    const auto request=DVBRIDGE::GetDeferredGuidedCurve();
+    if (!request || request->token!=p.token || !playing || AdmissionNow()>=p.deadline)
+    {
+      if (DVBRIDGE::FinishDeferredGuidedCurve(p.token,false))
+        CLog::Log(LOGINFO,"CB1 guided pilot interrupted: token={} reason={}",p.token,
+                  playing ? "expired" : "playback-change");
+      p.stage=GuidedPilot::Stage::Retire;
+    }
+  }
+  RetireGuidedPilot();
+}
+
+void CDVBridgeGLES::Context::GuidedPilotPage(const DVBRIDGE::GeneratedCurveSelection& owner,
+    uint64_t picture, uint64_t period, const Layer* layer, const char* bundle)
+{
+  using namespace CB1::ToneCurves;
+  using Stage=GuidedPilot::Stage;
+  if (!picture) return;
+  const auto request=DVBRIDGE::GetDeferredGuidedCurve();
+  if (!request || request->previous!=owner) return;
+  if (!m_state->gl || Quarantined() || ActiveHDR10AICurve() ||
+      !m_state->ai || !m_state->ai->MetadataOnly())
+  {
+    const bool handoff=m_state->gl && !Quarantined() && !ActiveHDR10AICurve();
+    if (DVBRIDGE::FinishDeferredGuidedCurve(request->token,handoff))
+      CLog::Log(LOGINFO,"CB1 guided pilot bypass: token={} R4={} reason=ineligible-A",request->token,handoff);
+    return;
+  }
+  if (!m_state->guidedPilot)
+  {
+    m_state->guidedPilot=std::make_unique<GuidedPilot>();
+    auto& p=*m_state->guidedPilot;
+    p.token=request->token;
+    p.evidence.period=period;
+    p.deadline=AdmissionNow()+2000000000;
+  }
+  auto& p=*m_state->guidedPilot;
+  if (p.token!=request->token || p.stage==Stage::Retire || picture<=p.progressPage) return;
+  p.progressPage=picture;
+  auto finish=[&](bool promote,const char* why) {
+    if (DVBRIDGE::FinishDeferredGuidedCurve(p.token,promote))
+    {
+      CLog::Log(LOGINFO,"CB1 guided pilot {}: token={} reason={} samples={} lost={} gpu_ns={} host_ns={} A={} picture={}",
+                promote ? "handoff" : "stopped",p.token,why,p.evidence.samples,p.evidence.lost,
+                p.gpuNs,p.hostNs,owner.revision,picture);
+      if (!promote)
+      {
+        const auto& strings=CServiceBroker::GetResourcesComponent().GetLocalizeStrings();
+        CGUIDialogKaiToast::QueueNotification(CGUIDialogKaiToast::Warning,strings.Get(42625),strings.Get(42627));
+      }
+    }
+    p.stage=Stage::Retire;
+  };
+  if (period<1000000 || period>100000000 || p.evidence.period!=period)
+  {
+    finish(false,"period-changed");
+    return;
+  }
+  if (p.evidence.Page(picture))
+  {
+    finish(false,"A-source-gaps");
+    return;
+  }
+  if (!RetireGuidedPilot()) return;
+  auto prefs=DVBRIDGE::FrameOutputSettings(true,false);
+  if (prefs.revision!=owner.revision) return;
+  const auto circuit=CurveCircuit::Hdr10PlusToDv;
+  prefs.curveChoices[static_cast<size_t>(circuit)]=request->profile;
+  auto configured=[&]() {
+    auto config=BaseCurveConfig(true,true,prefs);
+    config.target_nits=10000;
+    std::string name;
+    return RunningCurves::Get().ConfiguredCurve(circuit,config,prefs,name);
+  };
+  if (p.stage==Stage::Decide)
+  {
+    p.gpuNs=p.GpuTime();
+    const bool slow=p.evidence.Sample(p.gpuNs,p.hostNs);
+    CLog::Log(LOGINFO,"CB1 guided pilot sample: token={} sample={} gpu_ns={} host_ns={} lost={}",
+              p.token,p.evidence.samples,p.gpuNs,p.hostNs,p.evidence.lost);
+    if (p.evidence.samples>=2)
+    {
+      const auto current=configured();
+      if (!current || current->profile_id!=request->profile || current->profile_revision!=request->profileRevision)
+        finish(false,"profile-changed");
+      else
+        finish(!slow,slow ? "repeated-service" : "R4-required");
+    }
+    else
+    {
+      p.source.reset();
+      p.corrected=nullptr;
+      p.hostNs=0;
+      p.stage=Stage::Correct;
+    }
+    return;
+  }
+  if (p.stage==Stage::Create || p.stage==Stage::Correct)
+  {
+    if (!layer || layer->binding.stream!=owner.stream || layer->binding.revision!=owner.sourceRevision ||
+        layer->binding.picture!=picture || layer->sourceInfo.informationGeneration!=owner.generation ||
+        !layer->generatedCurveSource || layer->sourceInfo.profile || !layer->hdr10PlusSource || layer->hlg ||
+        !layer->lease || !DVBRIDGE::HDR10PlusDVSnapshotMatches(layer->sourceSideData,layer->binding,
+            layer->binding,owner.generation,layer->sourceSerial,true) ||
+        layer->sourceSideData->HDR10Plus()->num_windows!=1)
+      return;
+  }
+  cb1_ai_status status=CB1_AI_READY;
+  const auto start=AdmissionNow();
+  if (p.stage==Stage::Create)
+  {
+    p.curve=configured();
+    if (!p.curve || p.curve->profile_id!=request->profile ||
+        p.curve->profile_revision!=request->profileRevision)
+    {
+      finish(false,"profile");
+      return;
+    }
+    if (cb1_hdr10_ai_curve_identity(&*p.curve))
+    {
+      finish(true,"identity-R4");
+      return;
+    }
+    p.Timers(m_state->gl);
+    status=p.model.Begin(m_state->gl->gpu,bundle,prefs,layer->binding,layer->pts,
+                         DVBRIDGE::DiagnosticNowMs(),true,false);
+    p.stage=Stage::Correct;
+  }
+  else if (p.stage==Stage::Correct)
+  {
+    p.source=*layer;
+    dvbridge_gl_frame imported{};
+    if (!dvbridge_gl_frame_import(&imported,m_state->gl->gpu,layer->layout,layer->width,layer->height,layer->planes))
+    {
+      finish(false,"import");
+      return;
+    }
+    HDR10Color(imported.frame,*layer);
+    p.Stamp(0);
+    p.corrected=cb1_hdr10_ai_curve_render(&p.scratch,m_state->gl->gpu,&imported.frame,
+        SourceChroma(layer->chromaLocation,layer->sourceInfo.profile),&*p.curve);
+    p.Stamp(1);
+    dvbridge_gl_frame_release(&imported);
+    p.hostNs=AdmissionNow()-start;
+    status=p.corrected ? CB1_AI_READY : CB1_AI_INCOMPATIBLE;
+    p.stage=Stage::Submit;
+  }
+  else if (p.stage==Stage::Submit)
+  {
+    const auto& src=*p.source;
+    const std::shared_ptr<const AVDynamicHDRPlus> metadata(src.sourceSideData,src.sourceSideData->HDR10Plus());
+    p.Stamp(2);
+    status=p.model.Submit(p.corrected,src.binding,src.pts,src.lease,metadata,src.sourceSerial);
+    p.Stamp(3);
+    p.hostNs+=AdmissionNow()-start;
+    p.stage=Stage::Collect;
+  }
+  else
+  {
+    status=p.model.Collect();
+    if (status==CB1_AI_READY && p.model.LastSubmitted()==p.source->binding.picture)
+      p.stage=Stage::Decide;
+  }
+  // Collect can launch a follow-up reduction. Cover every command before releasing the source.
+  p.fence=glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE,0);
+  glFlush();
+  if (!p.fence)
+  {
+    m_state->quarantined=true;
+    finish(false,"gpu-fence");
+  }
+  else if (status!=CB1_AI_READY && status!=CB1_AI_PENDING)
+    finish(false,"analysis-error");
+}
+
 cb1_ai_status CDVBridgeGLES::Context::BeginHDR10AI(const char* bundle,
     const DVBRIDGE::OutputPreferences& preferences, DVBRIDGE::SourceBinding binding,
     double pts, uint64_t now, bool buffered)
@@ -1032,6 +1418,36 @@ cb1_ai_status CDVBridgeGLES::Context::BeginHDR10AI(const char* bundle,
       HDR10AI().RecordStatus("analysis-context",CB1_AI_INCOMPATIBLE);
 }
 
+const CB1::Processing::Config* CDVBridgeGLES::Context::ActiveHDR10AICurve() const
+{
+  return m_state->aiCurve ? &*m_state->aiCurve : nullptr;
+}
+
+std::string_view CDVBridgeGLES::Context::ActiveHDR10AICurveName() const
+{
+  return m_state->aiCurveName;
+}
+
+bool CDVBridgeGLES::Context::HDR10AICurveSourceMatches(const Layer& base) const
+{
+  return base.generatedCurveSource && base.sourceInfo.informationGeneration &&
+      base.sourceInfo.informationGeneration==m_state->aiCurveGeneration &&
+      !base.sourceInfo.profile && !base.sdrInput && m_state->aiCurveCircuit &&
+      CB1::ToneCurves::GeneratedDVCircuit(base.hdr10PlusSource,base.hlg,
+          base.hdr10PlusSource ? DVBRIDGE::HDR10SourceMode::HDR10PlusDV : DVBRIDGE::HDR10SourceMode::ReferenceDV)
+          ==m_state->aiCurveCircuit;
+}
+const pl_frame* CDVBridgeGLES::Context::CorrectHDR10AI(const Layer& base,
+    const pl_frame& source)
+{
+  const auto* curve=ActiveHDR10AICurve();
+  if (!curve) return &source;
+  if (!HDR10AICurveSourceMatches(base))
+    return nullptr;
+  return cb1_hdr10_ai_curve_render(&m_state->aiCurveScratch,m_state->gl->gpu,&source,
+      SourceChroma(base.chromaLocation,base.sourceInfo.profile),curve);
+}
+
 cb1_ai_status CDVBridgeGLES::Context::AnalyseHDR10AI(const Layer& base)
 {
   if (!m_state->gl || Quarantined())
@@ -1040,12 +1456,54 @@ cb1_ai_status CDVBridgeGLES::Context::AnalyseHDR10AI(const Layer& base)
   const auto collected = HDR10AI().Collect();
   if (!FenceHDR10AIUse()) return HDR10AI().RecordStatus("analysis-fence",CB1_AI_INVALID);
   if (collected != CB1_AI_READY) return collected;
+  auto& admission = m_state->aiAdmission;
+  if (admission.phase == CB1::GeneratedCurveAdmission::Phase::Prime)
+  {
+    const uint64_t stamp = AdmissionNow();
+    admission.Completed(HDR10AI().LastSubmitted(),stamp);
+    if (!admission.cadence) admission.Submit(base.binding.picture,stamp);
+  }
   dvbridge_gl_frame imported{};
   if (!dvbridge_gl_frame_import(&imported,m_state->gl->gpu,base.layout,base.width,base.height,base.planes))
     return HDR10AI().RecordStatus("analysis-import",CB1_AI_INCOMPATIBLE);
   HDR10Color(imported.frame,base);
-  const auto status = HDR10AI().Submit(&imported.frame,base.binding,base.pts,base.lease);
-  const bool fenced = FenceHDR10AIUse();
+  const auto* curve=ActiveHDR10AICurve();
+  const bool adjusted=curve && !cb1_hdr10_ai_curve_identity(curve);
+  std::shared_ptr<const AVDynamicHDRPlus> metadata;
+  if (adjusted && base.hdr10PlusSource)
+  {
+    if (!DVBRIDGE::HDR10PlusDVSnapshotMatches(base.sourceSideData,base.binding,base.binding,
+        base.sourceInfo.informationGeneration,base.sourceSerial,true) ||
+        base.sourceSideData->HDR10Plus()->num_windows!=1)
+    {
+      dvbridge_gl_frame_release(&imported);
+      return HDR10AI().RecordStatus("curve-guidance-snapshot",CB1_AI_INCOMPATIBLE);
+    }
+    metadata=std::shared_ptr<const AVDynamicHDRPlus>(base.sourceSideData,base.sourceSideData->HDR10Plus());
+  }
+  if (adjusted && m_state->aiCurveLease)
+  {
+    const auto wait=m_state->aiFence ? glClientWaitSync(m_state->aiFence,0,0) : GL_ALREADY_SIGNALED;
+    if (wait!=GL_ALREADY_SIGNALED && wait!=GL_CONDITION_SATISFIED)
+    {
+      dvbridge_gl_frame_release(&imported);
+      if (wait==GL_TIMEOUT_EXPIRED) return CB1_AI_PENDING;
+      m_state->quarantined=true;
+      return HDR10AI().RecordStatus("curve-analysis-fence",CB1_AI_INVALID);
+    }
+    m_state->aiCurveLease.reset();
+  }
+  if (adjusted) m_state->aiCurveLease=base.lease;
+  const bool measureJob = admission.cadence && admission.phase == CB1::GeneratedCurveAdmission::Phase::Prime;
+  const auto jobStart = measureJob ? AdmissionNow() : 0;
+  const auto submissions = measureJob ? HDR10AI().Metrics().gpu_submissions : 0;
+  const auto* frame=CorrectHDR10AI(base,imported.frame);
+  const auto status=frame ? HDR10AI().Submit(frame,base.binding,base.pts,base.lease,metadata,base.sourceSerial) :
+      HDR10AI().RecordStatus("curve-analysis-input",CB1_AI_INCOMPATIBLE);
+  if (measureJob && (HDR10AI().Metrics().gpu_submissions != submissions ||
+                     (status == CB1_AI_READY && HDR10AI().LastSubmitted() == base.binding.picture)))
+    admission.Submit(base.binding.picture,jobStart);
+  const bool fenced=FenceHDR10AIUse(adjusted);
   dvbridge_gl_frame_release(&imported);
   return fenced ? status : HDR10AI().RecordStatus("analysis-fence",CB1_AI_INVALID);
 }
@@ -1124,7 +1582,7 @@ void CDVBridgeGLES::Context::AdvanceNextHDR10AI(DVBRIDGE::SourceBinding accepted
 HDR10AISource::Decision CDVBridgeGLES::Context::PrepareHDR10AIQueue(
     std::span<const Layer> queue, const DVBRIDGE::OutputPreferences& preferences,
     const char* bundle, uint64_t now, bool end, cb1_ai_result* result, bool paused,
-    uint64_t presentationDeadline)
+    uint64_t presentationDeadline, const dvbridge_geometry& geometry)
 {
   using Decision = HDR10AISource::Decision;
   // Every GUI capture replaces or invalidates the sole unsubmitted boundary.
@@ -1143,17 +1601,63 @@ HDR10AISource::Decision CDVBridgeGLES::Context::PrepareHDR10AIQueue(
   }
   const auto started = std::chrono::steady_clock::now();
   const auto& head = queue.front();
+  using namespace CB1::ToneCurves;
+  std::optional<CB1::Processing::Config> curve;
+  std::string curveName;
+  const auto circuit=GeneratedDVCircuit(head.hdr10PlusSource,head.hlg,preferences.hdr10Source);
+  if (circuit && !head.sdrInput && !head.sourceInfo.profile && HasCurveChoice(*circuit,preferences))
+  {
+    auto config=BaseCurveConfig(true,true,preferences);
+    config.target_nits=10000;
+    curve=RunningCurves::Get().ConfiguredCurve(*circuit,config,preferences,curveName);
+    if (!curve || !head.generatedCurveSource || !head.sourceInfo.informationGeneration ||
+        !dvbridge_reference_curve_geometry_supported(DVBRIDGE_MODE_STANDARD,geometry))
+    {
+      const auto requested=preferences.curveChoices[static_cast<size_t>(*circuit)];
+      if (!head.sourceInfo.informationGeneration ||
+          (DVBRIDGE::AwaitingCurveSwitch(preferences.revision) &&
+           !DVBRIDGE::CurveSwitchMatches(head.sourceInfo.informationGeneration,preferences.revision,0,0) &&
+           !DVBRIDGE::PermitInheritedCurveRefusal(head.sourceInfo.informationGeneration,preferences.revision,requested)))
+      {
+        HDR10AI().RecordStatus("curve-profile",CB1_AI_INCOMPATIBLE);
+        return Decision::Native;
+      }
+      auto key=std::make_tuple(head.sourceInfo.informationGeneration,preferences.revision,requested);
+      static thread_local decltype(key) reported{};
+      if (reported!=key)
+      {
+        const auto& strings=CServiceBroker::GetResourcesComponent().GetLocalizeStrings();
+        CGUIDialogKaiToast::QueueNotification(CGUIDialogKaiToast::Warning,strings.Get(42625),strings.Get(42627));
+        reported=key;
+      }
+      curve.reset();
+      curveName.clear();
+    }
+  }
+  const auto* active=ActiveHDR10AICurve();
+  const bool curveChanged=bool(curve)!=bool(active) ||
+      (curve && active && (circuit!=m_state->aiCurveCircuit || head.sourceInfo.informationGeneration!=m_state->aiCurveGeneration ||
+          curve->revision!=active->revision ||
+          curve->profile_id!=active->profile_id || curve->profile_revision!=active->profile_revision));
+  if (curveChanged && HDR10AI().Current(head.binding,preferences) &&
+      !HDR10AI().ResetPending() && !StopHDR10AI()) return Decision::Wait;
   const bool buffered = end || queue.back().pts >= head.pts + 1.0 - 1e-9;
   const bool guided=preferences.hdr10Source==DVBRIDGE::HDR10SourceMode::HDR10PlusDV;
+  const bool guidedCurve=guided && curve && !cb1_hdr10_ai_curve_identity(&*curve);
   const bool snapshot=guided && DVBRIDGE::HDR10PlusDVSnapshotMatches(head.sourceSideData,
       head.binding,head.binding,head.sourceInfo.informationGeneration,head.sourceSerial,true);
   const std::shared_ptr<const AVDynamicHDRPlus> metadata=snapshot ?
       std::shared_ptr<const AVDynamicHDRPlus>(head.sourceSideData,head.sourceSideData->HDR10Plus()) : nullptr;
+  if (guidedCurve && (!metadata || metadata->num_windows!=1))
+  {
+    HDR10AI().RecordStatus("curve-guidance-snapshot",CB1_AI_INCOMPATIBLE);
+    return Decision::Native;
+  }
   HDR10AI().SetPaused(paused,now);
-  if (!HDR10AI().Current(head.binding,preferences) || HDR10AI().ResetPending())
+  if (curveChanged || !HDR10AI().Current(head.binding,preferences) || HDR10AI().ResetPending())
   {
     cb1_hdr10plus_dovi_result description{};
-    const bool direct=metadata && cb1_hdr10plus_dovi_describe(&description,metadata.get(),nullptr)==CB1_HDR10PLUS_DOVI_OK;
+    const bool direct=!guidedCurve && metadata && cb1_hdr10plus_dovi_describe(&description,metadata.get(),nullptr)==CB1_HDR10PLUS_DOVI_OK;
     // A stop completed at entry already retired prior analysis/leases.
     if(direct && !retiring && !StopHDR10AI())return Decision::Wait;
     const auto status = direct ? (m_state->gl && !Quarantined() ?
@@ -1163,9 +1667,44 @@ HDR10AISource::Decision CDVBridgeGLES::Context::PrepareHDR10AIQueue(
     if (status == CB1_AI_PENDING) { FenceLastUse(); return Decision::Wait; }
     if (status == CB1_AI_INVALID) { StopHDR10AI(); return Decision::Wait; }
     if (status == CB1_AI_INCOMPATIBLE) { FenceLastUse(); return Decision::Native; }
+    m_state->aiCurveGeneration=curve ? head.sourceInfo.informationGeneration : 0;
+    m_state->aiCurve=curve;
+    m_state->aiCurveCircuit=curve ? circuit : std::nullopt;
+    m_state->aiCurveName=curveName;
+    m_state->aiAdmission = {};
+    if (curve && !cb1_hdr10_ai_curve_identity(&*curve))
+    {
+      m_state->aiAdmission.Begin(head.binding.picture);
+      m_state->aiAdmission.cadence = !head.hlg &&
+          (*circuit==CurveCircuit::Hdr10ToDv || *circuit==CurveCircuit::Hdr10PlusToDv);
+      m_state->aiAdmissionStream = head.binding.stream;
+      m_state->aiAdmissionSelection = preferences.revision;
+      m_state->aiAdmissionFormat = AdmissionFormat(head,geometry);
+    }
   }
   auto& source=HDR10AI();
   source.SetPaused(paused,now);
+  auto& admission = m_state->aiAdmission;
+  using Phase = CB1::GeneratedCurveAdmission::Phase;
+  if (admission.phase != Phase::Off)
+  {
+    // A pause or head change in a partial trial cannot be used as service time.
+    const bool probing = admission.phase == Phase::Prime || admission.phase == Phase::Draw;
+    const bool matching = std::all_of(queue.begin(),queue.end(),[&](const Layer& layer) {
+      return HDR10AICurveSourceMatches(layer) && layer.binding.stream == head.binding.stream &&
+          layer.binding.revision == head.binding.revision &&
+          AdmissionFormat(layer,geometry) == m_state->aiAdmissionFormat;
+    });
+    if (!matching || (probing && ((head.binding.picture != admission.head &&
+        (!admission.cadence || admission.phase==Phase::Draw)) || (paused && admission.firstSubmit))) ||
+        !admission.Grid(queue,end,[](const Layer& layer) { return layer.pts; }))
+    {
+      admission.Refuse();
+      source.RecordStatus("curve-budget-input",CB1_AI_INCOMPATIBLE);
+      return Decision::Native;
+    }
+    if (probing && paused) return Decision::Wait;
+  }
   // A fatal future sample belongs to the current activation only. A new
   // binding/policy/reset must first enter Begin's existing GPU retirement path.
   if (m_state->aiNextFailed) return Decision::Native;
@@ -1185,12 +1724,23 @@ HDR10AISource::Decision CDVBridgeGLES::Context::PrepareHDR10AIQueue(
       if (source.Collect() != CB1_AI_READY) break;
       if (layer.pts >= head.pts + 1.0 - 1e-9)
       {
+        if (guidedCurve && layer.pts<=head.pts+1.0+1e-9 && layer.binding.picture>source.LastSubmitted())
+        {
+          const auto status=AnalyseHDR10AI(layer);
+          if (status==CB1_AI_PENDING) break;
+          if (status!=CB1_AI_READY) return Decision::Native;
+        }
         anticipation = &layer;
         covered = source.Seal(layer.pts) == CB1_AI_READY;
         break;
       }
       if (layer.binding.picture <= source.LastSubmitted()) continue;
-      if (AnalyseHDR10AI(layer) != CB1_AI_READY) break;
+      const auto status=AnalyseHDR10AI(layer);
+      if (status!=CB1_AI_READY)
+      {
+        if (guidedCurve && status!=CB1_AI_PENDING) return Decision::Native;
+        break;
+      }
     }
     if (!covered && end && source.Collect() == CB1_AI_READY &&
         source.LastSubmitted() >= queue.back().binding.picture)
@@ -1198,7 +1748,27 @@ HDR10AISource::Decision CDVBridgeGLES::Context::PrepareHDR10AIQueue(
     const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::steady_clock::now() - started).count();
     const bool required = drain && now + elapsed >= presentationDeadline;
+    const bool timing = admission.phase == Phase::Prime;
+    const uint64_t beforePrediction = timing ? AdmissionNow() : 0;
     const auto decision=source.Prediction(head.binding,preferences,now+elapsed,result,required);
+    if (timing)
+    {
+      const uint64_t stamp = AdmissionNow();
+      admission.Completed(source.LastSubmitted(),stamp);
+      admission.Predicted(decision == Decision::Prepare ? head.binding.picture : 0,
+                          stamp,stamp-beforePrediction);
+      if (admission.phase == Phase::Refused)
+      {
+        CLog::Log(LOGWARNING,"CB1 generated curve refused before flip: stream={} head={} selection={} samples={} max_ns={} analysis_ns={} budget_ns={}",
+                  head.binding.stream,head.binding.picture,preferences.revision,admission.samples,
+                  admission.slowest,admission.analysis,admission.budget);
+        if (!FenceHDR10AIUse())
+          source.RecordStatus("analysis-fence",CB1_AI_INCOMPATIBLE);
+        else
+          source.RecordStatus("curve-budget-analysis",CB1_AI_INCOMPATIBLE);
+        return Decision::Native;
+      }
+    }
     // The first sample at or beyond the sealed horizon belongs to the next
     // prediction. Its GPU work follows the current draw, including at 23.976 Hz.
     if (decision == Decision::Prepare && !paused && m_state->attached && anticipation &&
@@ -1215,10 +1785,90 @@ HDR10AISource::Decision CDVBridgeGLES::Context::PrepareHDR10AIQueue(
     }
     // Let the current image present while speculative analysis is pending.
     if (decision != Decision::Wait || !required)
-      return decision==Decision::Prepare && guided ?
+      return decision==Decision::Prepare && guided && !guidedCurve ?
           source.DescribeHDR10Plus(head.binding,metadata,head.pts,now+elapsed,result) : decision;
     std::this_thread::sleep_for(std::chrono::milliseconds(1));
   }
+}
+
+bool CDVBridgeGLES::GeneratedCurvePresented(const Submission& submitted)
+{
+  if (!m_aiFrame || !m_aiBudgetRequired || !m_aiOutputAccepted || !m_pendingCurveId ||
+      !m_context || m_effectiveMode != DVBRIDGE_MODE_STANDARD ||
+      submitted.informationGeneration != m_pendingSourceInfo.informationGeneration ||
+      submitted.selectionRevision != m_requested.revision ||
+      submitted.identity.stream != m_committedBinding.stream ||
+      submitted.identity.picture != m_committedBinding.picture ||
+      submitted.identity.revision != m_committedRevision ||
+      !m_context->GeneratedCurveUnpresented(submitted.informationGeneration,submitted.selectionRevision) ||
+      m_context->GeneratedAdmission().phase != CB1::GeneratedCurveAdmission::Phase::Admitted)
+    return false;
+  m_context->GeneratedCurvePresented(submitted.identity.stream,submitted.selectionRevision);
+  return true;
+}
+
+std::optional<DVBRIDGE::GeneratedCurveSelection> CDVBridgeGLES::GeneratedPage(const Submission& s) const
+{
+  if (!m_aiFrame || m_sourceHLG || !m_context || !m_pendingBinding.Valid() ||
+      m_effectiveMode != DVBRIDGE_MODE_STANDARD || s.informationGeneration == 0 ||
+      s.selectionRevision != m_requested.revision || s.informationGeneration != m_pendingSourceInfo.informationGeneration ||
+      s.identity.stream != m_pendingBinding.stream || s.identity.picture != m_pendingBinding.picture ||
+      !m_context->HDR10AI().OwnsPrediction(m_pendingBinding,{s.identity.stream,s.identity.picture,s.identity.revision}))
+    return {};
+  const auto* curve = m_context->ActiveHDR10AICurve();
+  if ((curve && (curve->profile_id!=m_pendingCurveId || curve->profile_revision!=m_pendingCurveRevision)) ||
+      (!curve && m_pendingCurveId))
+    return {};
+  using namespace CB1::ToneCurves;
+  const bool plus=m_context->HDR10AI().HDR10Plus();
+  if ((plus && !m_aiGuidance) || (!plus && m_requested.hdr10Source!=DVBRIDGE::HDR10SourceMode::ReferenceDV))
+    return {};
+  return DVBRIDGE::GeneratedCurveSelection{s.informationGeneration,s.selectionRevision,
+      m_pendingBinding.stream,m_pendingBinding.revision,
+      static_cast<size_t>(plus ? CurveCircuit::Hdr10PlusToDv : CurveCircuit::Hdr10ToDv),
+      m_pendingCurveId,m_pendingCurveRevision};
+}
+
+bool CDVBridgeGLES::GeneratedAdmissionPending() const
+{
+  if (!m_aiFrame || !m_aiBudgetRequired || !m_pendingCurveId) return false;
+  return !m_context || !m_context->ActiveHDR10AICurve() ||
+      !m_context->HDR10AI().OwnsPrediction(m_pendingBinding,
+          {m_pendingIdentity.stream,m_pendingIdentity.picture,m_pendingIdentity.revision}) ||
+      m_context->GeneratedAdmission().phase != CB1::GeneratedCurveAdmission::Phase::Admitted;
+}
+
+bool CDVBridgeGLES::FinishGeneratedAdmission(bool final)
+{
+  if (!GeneratedAdmissionPending()) return true;
+  if (!m_context) return false;
+  auto& gate = m_context->GeneratedAdmission();
+  const auto* curve = m_context->ActiveHDR10AICurve();
+  const auto current = DVBRIDGE::FrameOutputSettings(m_context->HDR10AI().HDR10Plus(),m_sourceHLG);
+  if (!curve || current.revision != m_requested.revision ||
+      m_pendingSourceInfo.informationGeneration != CServiceBroker::GetDataCacheCore().GetVideoProcessingGeneration() ||
+      curve->profile_id != m_pendingCurveId || curve->profile_revision != m_pendingCurveRevision ||
+      !m_context->HDR10AI().OwnsPrediction(m_pendingBinding,
+          {m_pendingIdentity.stream,m_pendingIdentity.picture,m_pendingIdentity.revision}))
+    return false; // A stale frame cannot refuse a newer activation.
+  const uint64_t remaining = gate.Remaining(m_pendingBinding.picture,AdmissionNow());
+  auto fence = remaining ? glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE,0) : nullptr;
+  const auto wait = fence ? glClientWaitSync(fence,GL_SYNC_FLUSH_COMMANDS_BIT,remaining) : GL_WAIT_FAILED;
+  if (fence) glDeleteSync(fence);
+  // A selection or seek may supersede this head while its fence is pending.
+  if (current.revision != DVBRIDGE::FrameOutputSettings(m_context->HDR10AI().HDR10Plus(),m_sourceHLG).revision ||
+      m_pendingSourceInfo.informationGeneration != CServiceBroker::GetDataCacheCore().GetVideoProcessingGeneration())
+    return false;
+  const uint64_t stamp = AdmissionNow();
+  const uint64_t draw = gate.drawSpent + (gate.drawStart ? stamp-gate.drawStart : 0);
+  const bool ok = gate.Finished(m_pendingBinding.picture,stamp,
+      wait == GL_ALREADY_SIGNALED || wait == GL_CONDITION_SATISFIED,final);
+  if (!ok || final)
+    CLog::Log(LOGINFO,"CB1 generated curve admission: pass={} final={} stream={} head={} selection={} profile={} samples={} max_ns={} prediction_ns={} analysis_ns={} draw_ns={} budget_ns={} fence={}",
+              ok,final,m_pendingBinding.stream,m_pendingBinding.picture,current.revision,
+              m_pendingCurveRevision,gate.samples,gate.slowest,gate.predictionCost,
+              gate.analysis,draw,gate.budget,wait);
+  return ok;
 }
 
 CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareHDR10AIFrame(const Layer& base,
@@ -1230,16 +1880,35 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareHDR10AIFrame(const Layer& base,
       !base.lease || prediction.id.stream != base.binding.stream ||
       prediction.id.picture != base.binding.picture || !std::isfinite(base.pts))
   { m_asyncEligible = false; return FrameStatus::Failed; }
+  const auto* curve=m_context->ActiveHDR10AICurve();
+  if (curve && (policy.mode!=DVBRIDGE_MODE_STANDARD || !m_context->HDR10AICurveSourceMatches(base) ||
+      !dvbridge_reference_curve_geometry_supported(policy.mode,geometry) ||
+      !m_context->HDR10AI().Current(base.binding,preferences) ||
+      !m_context->HDR10AI().DescribesAt(base.binding,prediction,base.pts)))
+    return FrameStatus::Failed;
+  if (curve && !cb1_hdr10_ai_curve_identity(curve))
+  {
+    auto& admission = m_context->GeneratedAdmission();
+    if (admission.phase != CB1::GeneratedCurveAdmission::Phase::Admitted &&
+        admission.phase != CB1::GeneratedCurveAdmission::Phase::Draw)
+      return FrameStatus::Failed;
+    if (admission.phase == CB1::GeneratedCurveAdmission::Phase::Draw)
+      admission.Drawing(base.binding.picture,AdmissionNow());
+  }
   cb1_ai_result rendition = prediction;
   std::optional<cb1_hdr10plus_dovi_result> guidance;
   if (preferences.hdr10Source == DVBRIDGE::HDR10SourceMode::HDR10PlusDV)
   {
     cb1_hdr10plus_dovi_result described{};
     const auto& analysis = m_context->HDR10AI();
+    const bool correctedGuidance=curve && !cb1_hdr10_ai_curve_identity(curve);
     const bool wholeSource = DVBRIDGE::HDR10PlusDVWholeSource(
         geometry.crop, geometry.source_width, geometry.source_height);
     if (policy.mode != DVBRIDGE_MODE_STANDARD || !(prediction.source_flags&CB1_SOURCE_HDR10PLUS) ||
         !analysis.Current(base.binding, preferences) || !analysis.Describes(base.binding, prediction) ||
+        (correctedGuidance && (!analysis.DescribesAt(base.binding,prediction,base.pts) ||
+            !analysis.GuidedSourceMatches(base.binding,base.sourceSerial) ||
+            !prediction.model || (prediction.source_flags&CB1_SOURCE_STATISTICS))) ||
         !DVBRIDGE::HDR10PlusDVSnapshotMatches(base.sourceSideData,
             {prediction.id.stream, prediction.id.picture, base.binding.revision}, base.binding,
             base.sourceInfo.informationGeneration, base.sourceSerial, wholeSource))
@@ -1252,7 +1921,7 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareHDR10AIFrame(const Layer& base,
     }
     described.metadata=prediction.raw;
     const auto* source=base.sourceSideData->HDR10Plus();
-    const bool peak=source->params[0].maxscl[0].num || source->params[0].maxscl[1].num || source->params[0].maxscl[2].num;
+    const bool peak=!correctedGuidance && (source->params[0].maxscl[0].num || source->params[0].maxscl[1].num || source->params[0].maxscl[2].num);
     const bool distribution=prediction.source_flags&CB1_SOURCE_STATISTICS;
     described.source_fields=(peak ? CB1_HDR10PLUS_DOVI_MAX : 0) | (distribution ? CB1_HDR10PLUS_DOVI_AVG : 0);
     described.estimated_fields=CB1_HDR10PLUS_DOVI_MIN | (distribution ? 0 : CB1_HDR10PLUS_DOVI_AVG) |
@@ -1328,10 +1997,32 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareHDR10AIFrame(const Layer& base,
     return FrameStatus::Unsupported;
   HDR10Color(imported.frame,base);
   m_spatialMethod = scalingMethod;
-  m_context->SetSpatialMethod(m_spatialMethod, policy.mode == DVBRIDGE_MODE_MASTER_REFERENCE);
+  m_context->SetSpatialMethod(m_spatialMethod.first, m_spatialMethod.second,
+      dvbridge_mode_native_reference(policy.mode), base.binding.stream);
   m_context->Retain(base.lease);
+  const auto* frame=m_context->CorrectHDR10AI(base,imported.frame);
+  if (!frame)
+  {
+    m_context->FenceLastUse();
+    dvbridge_gl_frame_release(&imported);
+    return FrameStatus::Failed;
+  }
+  m_pendingCurveInputHdr.reset();
+  m_pendingHDR10NativeProfile = false;
+  m_pendingCurveName.clear();
+  m_pendingCurveId=m_pendingCurveRevision=0;
+  m_pendingCurveTarget=0;
+  if (curve)
+  {
+    m_pendingCurveInputHdr=true;
+    m_pendingCurveName=m_context->ActiveHDR10AICurveName();
+    m_pendingCurveTarget=curve->target_nits;
+    m_pendingCurveId = curve->profile_id;
+    m_pendingCurveRevision = curve->profile_revision;
+  }
   policy.revision = prediction.id.revision;
   m_pendingExpansion=false;
+  m_aiBudgetRequired = curve && !cb1_hdr10_ai_curve_identity(curve);
   m_live = m_advanced = m_aiFrame = true;
   m_sourceHLG = base.hlg;
   // Attempt state may replace geometry/settings and touch the accepted output.
@@ -1340,6 +2031,8 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareHDR10AIFrame(const Layer& base,
   m_asyncEligible = eligible;
   m_fallback = policy.mode != preferences.HDR10Policy().mode;
   m_effectiveMode = policy.mode;
+  m_pendingRecipe = base.hlg || base.hdr10PlusSource || base.sourceInfo.profile
+      ? DVBRIDGE::CurveRecipe::Unspecified : DVBRIDGE::PreparedCurveRecipe(policy, true);
   m_requested = preferences;
   dvbridge_renderer_set_optimized_dv(m_renderer,preferences.optimizedDV);
   dvbridge_renderer_set_processing_optimizations(m_renderer,preferences.processingOptimizations);
@@ -1348,9 +2041,11 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareHDR10AIFrame(const Layer& base,
   m_pendingOverlayVisible = m_overlayVisible;
   m_sourceGeometry = geometry;m_geometryKnown = true;
   m_pendingBinding = base.binding;m_pendingSourceInfo = base.sourceInfo;
+  m_pendingSdrSource = VideoSdrSource::Unknown;
   m_aiGuidance = guidance;
   m_pendingMetadata = {};
   m_pendingIdentity = {prediction.id.stream,prediction.id.picture,prediction.id.revision};
+  BeginStudioPeak();
   m_pendingInfo = CDVPlaybackInfo::HDMI;
   m_dvPolicyActive = true;
   m_guiComposed = m_prepared = m_packed = m_pending = false;
@@ -1365,7 +2060,7 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareHDR10AIFrame(const Layer& base,
         geometry.width == geometry.target_width && geometry.height == geometry.target_height) ||
        (preferences.optimizedDV && geometry.width == geometry.source_width && geometry.height == geometry.source_height)))
   {
-    rendered = dvbridge_render_hdr10_ai_packed_overlay(m_renderer,&policy,&rendition,&imported.frame,
+    rendered = dvbridge_render_hdr10_ai_packed_overlay(m_renderer,&policy,&rendition,frame,
         &geometry,m_scanout,m_scanoutFramebuffer,true,m_nativeOverlayEnabled ? &m_nativeOverlay : nullptr);
     m_direct = rendered;
     if (m_direct && m_nativeOverlayEnabled) m_nativeOverlayPrimed = true;
@@ -1393,7 +2088,7 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareHDR10AIFrame(const Layer& base,
     }
   }
   if (!rendered)
-    rendered = dvbridge_render_hdr10_ai_rgb(m_renderer,&policy,&rendition,&imported.frame,&geometry);
+    rendered = dvbridge_render_hdr10_ai_rgb(m_renderer,&policy,&rendition,frame,&geometry);
   // Kodi composes RGB GUI into the intermediate; do not present an older prepack.
   if (rendered && !m_direct && m_overlayVisible && policy.mode == DVBRIDGE_MODE_ENHANCED_DV)
     rendered = dvbridge_render_dv_policy_update_overlay(m_renderer,nullptr,true);
@@ -1845,6 +2540,7 @@ CDVBridgeGLES::~CDVBridgeGLES()
   ClearInheritedGLErrors();
   m_playerLedCpu.reset();
   cb1_hdr10plus_analysis_destroy(&m_hdr10plusAnalysis);
+  cb1_hdr10plus_analysis_destroy(&m_hdr10plusGradedAnalysis);
   ClearFELPrefetch();
   Summary("closed");
   if (!m_live) DVBRIDGE::StreamTelemetry::ClearOutput();
@@ -2065,6 +2761,7 @@ void CDVBridgeGLES::Reset()
   Summary("reset");
   Cancel();
   cb1_hdr10plus_analysis_clear_scene(m_hdr10plusAnalysis);
+  cb1_hdr10plus_analysis_clear_scene(m_hdr10plusGradedAnalysis);
   m_rawELCache.clear();
   m_firstFrame = true;
   DVBRIDGE::StreamTelemetry::ClearOutput();
@@ -2078,7 +2775,8 @@ void CDVBridgeGLES::Reset()
 }
 
 bool CDVBridgeGLES::Prepare(const Layer& base, const Layer* enhancement,
-                          const CDVMetadataBuffer& metadata, dvbridge_geometry geometry, bool allowPacked)
+                          const CDVMetadataBuffer& metadata, dvbridge_geometry geometry, bool allowPacked,
+                          const CB1::Processing::Config* curve)
 {
   ClearInheritedGLErrors();
   m_prepared = m_packed = false;
@@ -2116,9 +2814,9 @@ bool CDVBridgeGLES::Prepare(const Layer& base, const Layer* enhancement,
   if (m_hdr10 && !hdr10plus && allowPacked && m_directUsable && m_scanout && !geometry.x && !geometry.y &&
       geometry.width == geometry.target_width && geometry.height == geometry.target_height)
   {
-    m_direct = dvbridge_render_hdr10_direct(m_renderer, &*m_hdr10Session, &bl.frame,
+    m_direct = dvbridge_render_hdr10_direct_curve(m_renderer, &*m_hdr10Session, &bl.frame,
         metadata.Data(), metadata.Size(), base.pts, elPts, geometry, m_scanout,
-        true, m_hdr10Limited, m_outputBits);
+        true, m_hdr10Limited, m_outputBits, curve);
     if (!m_direct)
     {
       Failure("hdr10-direct-unavailable-using-composition");
@@ -2127,12 +2825,12 @@ bool CDVBridgeGLES::Prepare(const Layer& base, const Layer* enhancement,
       dvbridge_renderer_reset(m_renderer);
     }
   }
-  if (!m_hdr10 && allowPacked && (m_directUsable || m_effectiveMode == DVBRIDGE_MODE_MASTER_REFERENCE) &&
+  if (!m_hdr10 && allowPacked && (m_directUsable || dvbridge_mode_native_reference(m_effectiveMode)) &&
       m_scanout)
   {
-    if(m_effectiveMode == DVBRIDGE_MODE_MASTER_REFERENCE)
+    if(dvbridge_mode_native_reference(m_effectiveMode))
     {
-      auto renderMaster=m_requested.masterIPT ? dvbridge_render_master_reference_ipt : dvbridge_render_master_reference;
+      auto renderMaster=m_effectiveMode == DVBRIDGE_MODE_REFERENCE_COMPACT ? dvbridge_render_reference_compact : m_requested.masterIPT ? dvbridge_render_master_reference_ipt : dvbridge_render_master_reference;
       const auto status=renderMaster(m_renderer,&bl.frame,metadata.Data(),metadata.Size(),
           base.pts,elPts,geometry,m_scanout,true,m_nativeOverlayEnabled ? &m_nativeOverlay : nullptr);
       m_direct=status==CB1_MASTER_READY;
@@ -2149,7 +2847,7 @@ bool CDVBridgeGLES::Prepare(const Layer& base, const Layer* enhancement,
       m_nativeOverlayPrimed = true;
     if (!m_direct)
     {
-      if(m_effectiveMode != DVBRIDGE_MODE_MASTER_REFERENCE)
+      if(!dvbridge_mode_native_reference(m_effectiveMode))
       {
         Failure("direct-path-unavailable-using-composition");
         m_directUsable = false;
@@ -2158,9 +2856,12 @@ bool CDVBridgeGLES::Prepare(const Layer& base, const Layer* enhancement,
       dvbridge_renderer_reset(m_renderer);
     }
   }
-  m_prepared = m_direct || (m_effectiveMode != DVBRIDGE_MODE_MASTER_REFERENCE && (m_hdr10 && !hdr10plus ?
-      dvbridge_render_hdr10_rgb(m_renderer, &*m_hdr10Session, &bl.frame,
-          metadata.Data(), metadata.Size(), base.pts, elPts, geometry) :
+  m_prepared = m_direct || (!dvbridge_mode_native_reference(m_effectiveMode) && (m_hdr10 && !hdr10plus ?
+      dvbridge_render_hdr10_rgb_curve(m_renderer, &*m_hdr10Session, &bl.frame,
+          metadata.Data(), metadata.Size(), base.pts, elPts, geometry, curve) :
+      hdr10plus && m_hdr10plusGraded ?
+      dvbridge_render_hdr10plus_rgb_curve(m_renderer, &bl.frame, metadata.Data(), metadata.Size(),
+          base.pts, elPts, geometry, curve) :
       dvbridge_render_rgb(m_renderer, &bl.frame, metadata.Data(), metadata.Size(),
           base.pts, elPts, geometry)));
   m_pendingInfo = 0;
@@ -2241,7 +2942,7 @@ DVBRIDGE::SourceBinding CDVBridgeGLES::SelectionIdentity(DVBRIDGE::SourceBinding
 CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareFrame(const Layer& base, const Layer* enhancement,
     const CDVMetadataBuffer& metadata, dvbridge_geometry geometry,
     const DVBRIDGE::OutputPreferences& preferences, bool allowPacked, const dvbridge_policy* selected,
-    bool allowAsync)
+    bool allowAsync, const CB1::Processing::Config* curve, std::string_view curveName)
 {
   if (base.binding.Valid()) BeginDiagnosticStream(base.binding.stream);
   DVBRIDGE::ObserveDiagnostic(base.binding.stream,base.binding.picture,base.binding.revision,
@@ -2260,10 +2961,20 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareFrame(const Layer& base, const 
   { Failure("renderer-unavailable"); m_asyncEligible = false; return FrameStatus::Failed; }
   const bool asyncSetting = m_playerLed || m_context->AsyncPreparation(base.binding.stream);
   auto policy = selected ? *selected : preferences.Policy();
+  cb1_master_el_source referenceEL{};
+  if (policy.mode == DVBRIDGE_MODE_REFERENCE_COMPACT && enhancement)
+  {
+    referenceEL.filter = enhancement->layout == DVBRIDGE_Y416 ? PL_CB1_DOVI_EL_PREFILTERED :
+        preferences.felUpscaling == 2 ? PL_CB1_DOVI_EL_MASTER : PL_CB1_DOVI_EL_BILINEAR;
+    referenceEL.native_width = enhancement->originalELWidth;
+    referenceEL.native_height = enhancement->originalELHeight;
+    referenceEL.native_phase = SourceChroma(enhancement->chromaLocation,7)==PL_CHROMA_TOP_LEFT;
+  }
+  dvbridge_renderer_set_reference_el_source(m_renderer,&referenceEL);
   const auto scalingMethod = OutputScalingMethod(base, geometry);
   if (policy.mode == DVBRIDGE_MODE_HDR10PLUS && !m_hdr10plusSubmits)
     DVBRIDGE::DiagnosticReserveProgress();
-  if (policy.mode == DVBRIDGE_MODE_MASTER_REFERENCE && !allowPacked)
+  if (dvbridge_mode_native_reference(policy.mode) && !allowPacked && !curve)
   {
     // The next GUI pass can create its composition target. No render was attempted.
     DVBRIDGE::DiagnosticStage("master-await-overlay");
@@ -2298,18 +3009,22 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareFrame(const Layer& base, const 
   m_lldvEdidGeneration = policy.lldv_edid_generation;
   m_sourceGeometry = geometry;
   m_geometryKnown = true;
-  uint64_t revision = std::max({preferences.revision,base.binding.revision,m_geometryRevision});
-  // An SDR GUI rekey can return Busy before the picture or its retiring lease
-  // is ready. Preserve async admission for that exact overlay-only transaction.
-  // A placed/scaled DV picture may use the RGB pass despite an enabled overlay.
-  const bool sdrOverlayRefresh = expansion && m_hasCommitted &&
+  uint64_t revision = std::max({preferences.revision, base.binding.revision, m_geometryRevision,
+                                curve ? curve->revision : 0});
+  // A GUI rekey can return Busy while retiring the previous picture. Keep
+  // async admission for the exact overlay-only transaction across retries.
+  // SDR expansion may use the RGB pass despite an enabled native overlay.
+  const bool overlayRefresh = m_hasCommitted &&
       m_committedMode == policy.mode && base.binding == m_committedBinding &&
       sameGeometry && allowPacked && allowAsync &&
-      ((policy.mode == DVBRIDGE_MODE_STANDARD &&
+      (((dvbridge_mode_native_reference(policy.mode) ||
+         (policy.mode == DVBRIDGE_MODE_STANDARD && curve)) && m_committedPacked &&
         m_nativeOverlayRevision != m_committedOverlayRevision) ||
-       (policy.mode == DVBRIDGE_MODE_HDR10_BASIC && !m_committedPacked));
-  if (!sdrOverlayRefresh || revision != m_sdrOverlayRefreshRevision)
-    m_sdrOverlayRefreshRevision = 0;
+       (expansion && ((policy.mode == DVBRIDGE_MODE_STANDARD &&
+        m_nativeOverlayRevision != m_committedOverlayRevision) ||
+        (policy.mode == DVBRIDGE_MODE_HDR10_BASIC && !m_committedPacked))));
+  if (!overlayRefresh || revision != m_overlayRefreshRevision)
+    m_overlayRefreshRevision = 0;
   bool asyncOverlayRefresh = false;
   if (!m_pending && m_hasCommitted && base.binding == m_committedBinding &&
       revision == m_committedRevision && (!allowPacked || !m_committedPacked ||
@@ -2319,12 +3034,11 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareFrame(const Layer& base, const 
     // The transport and its presentation lead do not change with it.
     asyncOverlayRefresh = sameGeometry && allowPacked &&
         (policy.mode == DVBRIDGE_MODE_HDR10_EXPERT ||
-         (policy.mode == DVBRIDGE_MODE_MASTER_REFERENCE && m_committedPacked) ||
          (policy.mode == DVBRIDGE_MODE_SDR && !m_committedPacked));
     // Explicit refresh of an equal-PTS source is a new processing transaction.
     revision = m_geometryRevision = DVBRIDGE::NextRevisionAfter(revision);
     if (!revision) return FrameStatus::Failed;
-    if (sdrOverlayRefresh) m_sdrOverlayRefreshRevision = revision;
+    if (overlayRefresh) m_overlayRefreshRevision = revision;
   }
   if (m_failedIdentity.stream == base.binding.stream &&
       m_failedIdentity.picture == base.binding.picture && m_failedIdentity.revision == revision)
@@ -2336,7 +3050,9 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareFrame(const Layer& base, const 
         (allowPacked || !m_direct);
     // GUI composition follows analysis; retain source work across GUI changes.
     if (sameTransaction && m_direct && m_dvPolicyActive &&
-        m_effectiveMode == DVBRIDGE_MODE_ENHANCED_DV && m_pendingMetadata.Data() &&
+        (m_effectiveMode == DVBRIDGE_MODE_ENHANCED_DV ||
+         ((m_effectiveMode == DVBRIDGE_MODE_STANDARD || dvbridge_mode_native_reference(m_effectiveMode)) &&
+          curve && m_pendingCurveRevision)) && m_pendingMetadata.Data() &&
         (m_pendingOverlayRevision != m_nativeOverlayRevision || m_pendingOverlayVisible != m_overlayVisible) &&
         dvbridge_render_dv_policy_update_overlay(m_renderer,
             m_nativeOverlayEnabled ? &m_nativeOverlay : nullptr,m_overlayVisible))
@@ -2350,14 +3066,32 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareFrame(const Layer& base, const 
       return PollReady() ? FrameStatus::Ready : FrameStatus::Pending;
     Cancel();
   }
+  m_pendingCurveInputHdr.reset();
+  m_pendingHDR10NativeProfile = false;
+  m_pendingCurveName.clear();
+  m_pendingCurveId = m_pendingCurveRevision = 0;
+  m_pendingCurveTarget = 0;
+  std::optional<CB1::Processing::Config> activeCurve;
+  if (curve)
+  {
+    activeCurve = *curve;
+    activeCurve->revision = revision;
+    m_pendingCurveInputHdr = activeCurve->source_hdr;
+    m_pendingCurveName = curveName;
+    m_pendingCurveId = activeCurve->profile_id;
+    m_pendingCurveRevision = activeCurve->profile_revision;
+    m_pendingCurveTarget = activeCurve->target_nits;
+  }
+  const auto* dtm = activeCurve ? &*activeCurve : nullptr;
+  m_pendingCurveSourceRevision = curve ? curve->revision : 0;
   const bool eligible = allowAsync && asyncSetting && !m_fallback && !m_pendingHDR10Fallback &&
       policy.mode != DVBRIDGE_MODE_DISABLED && m_hasCommitted && sameGeometry &&
       base.lease && (!enhancement || enhancement->lease) &&
-      (m_directUsable || policy.mode == DVBRIDGE_MODE_MASTER_REFERENCE) &&
+      (m_directUsable || dvbridge_mode_native_reference(policy.mode)) &&
       m_committedMode == policy.mode && base.binding.stream == m_committedBinding.stream &&
       base.binding.revision == m_committedBinding.revision &&
       (revision == m_committedRevision || asyncOverlayRefresh ||
-       (m_sdrOverlayRefreshRevision != 0 && revision == m_sdrOverlayRefreshRevision));
+       (m_overlayRefreshRevision != 0 && revision == m_overlayRefreshRevision));
   if (m_dvPolicyActive)
   {
     const auto status = eligible && allowPacked ?
@@ -2374,6 +3108,10 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareFrame(const Layer& base, const 
     m_playerLedCpu.reset();
   if (m_playerLedCpu)
   {
+    // Do not abandon queued CPU carriers just to obtain a Studio GPU sample.
+    // Their normal presentation owner drains them before admitting the sample.
+    if (m_studioGpuSample && PlayerLedCpuPending())
+      return FrameStatus::Busy;
     // Kodi may redraw the same source before its queued carrier reaches KMS.
     if (allowPacked && m_playerLedCpu->source == base.binding &&
         m_playerLedCpu->generation == base.sourceInfo.informationGeneration)
@@ -2398,8 +3136,9 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareFrame(const Layer& base, const 
   m_pendingOverlayVisible = m_overlayVisible;
   m_requested = preferences;
   m_spatialMethod = scalingMethod;
-  m_context->SetSpatialMethod(m_spatialMethod, policy.mode == DVBRIDGE_MODE_MASTER_REFERENCE ||
-      policy.mode == DVBRIDGE_MODE_PLAYER_LED);
+  m_context->SetSpatialMethod(m_spatialMethod.first, m_spatialMethod.second,
+      dvbridge_mode_native_reference(policy.mode) ||
+      policy.mode == DVBRIDGE_MODE_PLAYER_LED, base.binding.stream);
   policy.revision = revision;
   dvbridge_renderer_set_optimized_dv(m_renderer,preferences.optimizedDV);
   dvbridge_renderer_set_fel_filter(m_renderer, preferences.felUpscaling == 2 ? DVBRIDGE_FEL_REFERENCE : preferences.felUpscaling == 1 || (enhancement && enhancement->layout != DVBRIDGE_Y416) ? DVBRIDGE_FEL_BILINEAR : DVBRIDGE_FEL_DEFAULT);
@@ -2409,14 +3148,20 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareFrame(const Layer& base, const 
   m_asyncEligible = eligible;
   const auto previousMode=m_effectiveMode;
   m_effectiveMode = policy.mode;
+  m_pendingRecipe = base.sourceInfo.profile && metadata.Data()
+      ? DVBRIDGE::PreparedCurveRecipe(policy, false) : DVBRIDGE::CurveRecipe::Unspecified;
   m_hdr10plusMetadata.reset();
   if (policy.mode == DVBRIDGE_MODE_HDR10PLUS) m_pendingHDR10Fallback = 0;
   if (policy.mode == DVBRIDGE_MODE_DISABLED) return FrameStatus::Unsupported;
   m_pendingBinding = base.binding;
   m_pendingSourceInfo = base.sourceInfo;
+  m_pendingSdrSource = base.sourceInfo.profile ? VideoSdrSource::Unknown :
+      base.hlg ? VideoSdrSource::HLG :
+      base.hdr10PlusSource ? VideoSdrSource::HDR10Plus : VideoSdrSource::Unknown;
   m_pendingSDRHDRInputUsed = 0;
   m_pendingSDRHDRInputValues = {};
   m_pendingIdentity = {base.binding.stream,base.binding.picture,revision};
+  BeginStudioPeak(true);
   const auto requested = expansion ? preferences.SDRExpansionPolicy() :
       !base.sourceInfo.profile && policy.mode == DVBRIDGE_MODE_SDR ?
       preferences.HDR10Policy() : preferences.Policy();
@@ -2452,12 +3197,25 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareFrame(const Layer& base, const 
         CDVPlaybackInfo::RequestedPolicy(admission.requested),CDVPlaybackInfo::RequestedPolicy(admission.effective),
         CDVPlaybackInfo::Reason(admission.reason));
   }
-  m_advanced = expansion || policy.mode == DVBRIDGE_MODE_SDR || policy.mode == DVBRIDGE_MODE_HDR10_EXPERT ||
+  const bool regradedDV = !expansion && dtm && dvbridge_mode_native_reference(policy.mode);
+  m_advanced = expansion || regradedDV || policy.mode == DVBRIDGE_MODE_SDR || policy.mode == DVBRIDGE_MODE_HDR10_EXPERT ||
       policy.mode == DVBRIDGE_MODE_ENHANCED_DV || policy.mode == DVBRIDGE_MODE_PLAYER_LED;
   m_context->Retain(base.lease, enhancement ? enhancement->lease : nullptr);
   if (!m_advanced)
   {
-    const bool prepared = Prepare(base,enhancement,metadata,geometry,allowPacked);
+    m_hdr10plusGraded = m_hdr10plusCreativeRefused = false;
+    m_hdr10plusCurveSource.reset();
+    if (policy.mode == DVBRIDGE_MODE_HDR10PLUS && dtm)
+    {
+      if (!CB1::ToneCurves::HDR10PlusCurveLabEnabled()) return FrameStatus::Unsupported;
+      if (!m_hdr10 || m_hdr10plusVersion < 0 || !base.lease || (enhancement && !enhancement->lease) ||
+          !std::isfinite(base.pts))
+        return FrameStatus::Unsupported;
+      m_hdr10plusSourcePts = base.pts;
+      m_hdr10plusCurveSource.emplace(HDR10PlusCurveSource{base,
+          enhancement ? std::optional<Layer>(*enhancement) : std::nullopt,*dtm});
+    }
+    const bool prepared = Prepare(base,enhancement,metadata,geometry,allowPacked,dtm);
     const auto hdr10plus = prepared && policy.mode == DVBRIDGE_MODE_HDR10PLUS ?
         BeginHDR10Plus() : FrameStatus::Ready;
     const bool fenced = m_context->FenceLastUse();
@@ -2495,8 +3253,8 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareFrame(const Layer& base, const 
     const bool dv = policy.mode == DVBRIDGE_MODE_STANDARD;
     if (!dv)
     {
-      m_prepared=dvbridge_render_sdr_hdr10(m_renderer,&policy,&m_pendingIdentity,
-          &bl.frame,base.pts,geometry);
+      m_prepared=dvbridge_render_sdr_hdr10_curve(m_renderer,&policy,&m_pendingIdentity,
+          &bl.frame,base.pts,geometry,dtm);
       m_pending=m_prepared;
       result=m_prepared ? FrameStatus::Ready : FrameStatus::Failed;
     }
@@ -2507,8 +3265,8 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareFrame(const Layer& base, const 
 #if CB1_SDR_EXPANSION_API >= 3
       dvbridge_renderer_set_sdr_source_epoch(m_renderer,base.binding.revision);
 #endif
-      const auto status=dvbridge_prepare_sdr_expansion(m_renderer,&m_pendingIdentity,
-          &bl.frame,base.pts,true,&pq,&description);
+      const auto status=dvbridge_prepare_sdr_expansion_curve(m_renderer,&m_pendingIdentity,
+          &bl.frame,base.pts,true,&pq,&description,dtm);
       if (status == CB1_AI_READY)
       {
         const auto& raw=description.raw;
@@ -2554,12 +3312,12 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareFrame(const Layer& base, const 
 #endif
   if (policy.mode == DVBRIDGE_MODE_PLAYER_LED)
   {
-    m_prepared = PreparePlayerLed(bl.frame, metadata, geometry, policy, base.pts, elPts);
+    m_prepared = PreparePlayerLed(bl.frame, metadata, geometry, policy, base.pts, elPts, dtm);
     const bool fenced = m_context->FenceLastUse();
     m_pending = m_prepared && fenced;
     result = m_pending ? FrameStatus::Ready : FrameStatus::Failed;
   }
-  else if (policy.mode == DVBRIDGE_MODE_ENHANCED_DV)
+  else if (regradedDV || policy.mode == DVBRIDGE_MODE_ENHANCED_DV)
   {
     auto status = DVBRIDGE_DV_UNSUPPORTED;
     const bool fullRaster = !geometry.x && !geometry.y &&
@@ -2569,7 +3327,33 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareFrame(const Layer& base, const 
     // composites the overlay in the final draw instead of prepacking the image.
     const bool placedRows = (!m_overlayVisible || m_nativeOverlayEnabled) &&
         dvbridge_adaptive_placed_rows(geometry) >= 0;
-    if (allowPacked && m_directUsable && m_scanout && (fullRaster || placedRows))
+    if (regradedDV)
+    {
+      const bool reuseFilm = !dvbridge_identity_equal(&m_pendingIdentity,&m_studioPeakIdentity) &&
+          m_committedDirectRegrade && m_hasCommitted &&
+          base.binding == m_committedBinding && sameGeometry &&
+          m_overlayRefreshRevision == revision && m_pendingCurveSourceRevision &&
+          m_pendingCurveSourceRevision == m_committedCurveSourceRevision &&
+          m_committedMode == policy.mode && allowPacked && m_directUsable && m_scanout &&
+          (m_nativeOverlayEnabled || !m_overlayVisible);
+      if (reuseFilm)
+      {
+        const dvbridge_identity prior{base.binding.stream,base.binding.picture,m_committedRevision};
+        status = dvbridge_render_dv_reference_curve_reuse(m_renderer,&policy,&m_pendingIdentity,
+            &bl.frame,metadata.Data(),metadata.Size(),base.pts,elPts,geometry,dtm,&prior);
+      }
+      if (status == DVBRIDGE_DV_UNSUPPORTED)
+        status = dvbridge_render_dv_reference_curve_prepare(m_renderer,&policy,&m_pendingIdentity,
+            &bl.frame,metadata.Data(),metadata.Size(),base.pts,elPts,geometry,dtm);
+      if (allowPacked && m_directUsable && m_scanout && (m_nativeOverlayEnabled || !m_overlayVisible) &&
+          (status == DVBRIDGE_DV_READY || status == DVBRIDGE_DV_PENDING))
+      {
+        m_direct = !m_nativeOverlayEnabled || dvbridge_render_dv_policy_update_overlay(m_renderer,
+            &m_nativeOverlay, m_overlayVisible);
+        if (m_direct && m_nativeOverlayEnabled) m_nativeOverlayPrimed = true;
+      }
+    }
+    else if (allowPacked && m_directUsable && m_scanout && (fullRaster || placedRows))
     {
       status = dvbridge_render_dv_policy_prepare_packed(m_renderer,&policy,&m_pendingIdentity,
           &bl.frame,metadata.Data(),metadata.Size(),base.pts,elPts,geometry,m_scanout,true,
@@ -2594,7 +3378,7 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareFrame(const Layer& base, const 
         }
       }
     }
-    if (status == DVBRIDGE_DV_UNSUPPORTED)
+    if (!regradedDV && status == DVBRIDGE_DV_UNSUPPORTED)
       status = dvbridge_render_dv_policy_prepare(m_renderer,&policy,&m_pendingIdentity,
           &bl.frame,metadata.Data(),metadata.Size(),base.pts,elPts,geometry);
     m_dvPolicyActive = status == DVBRIDGE_DV_PENDING || status == DVBRIDGE_DV_READY ||
@@ -2623,15 +3407,15 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareFrame(const Layer& base, const 
         (directQuery=dvbridge_render_sdr_policy_direct_eligible(m_renderer,&policy,&m_pendingIdentity,
             &bl.frame,metadata.Data(),metadata.Size(),base.pts,elPts,geometry,m_scanout,m_outputBits));
     if (attemptedSDR)
-      m_direct = dvbridge_render_hdr10_policy_direct(m_renderer,&policy,&m_pendingIdentity,
+      m_direct = dvbridge_render_sdr_policy_direct_curve(m_renderer,&policy,&m_pendingIdentity,
           &bl.frame,metadata.Data(),metadata.Size(),base.pts,elPts,geometry,m_scanout,
-          true,m_hdr10Limited,m_outputBits);
+          true,m_hdr10Limited,m_outputBits,dtm);
     if (policy.mode != DVBRIDGE_MODE_SDR && allowPacked && m_directUsable && m_scanout && !geometry.x && !geometry.y &&
         geometry.width == geometry.target_width && geometry.height == geometry.target_height)
     {
-      m_direct = dvbridge_render_hdr10_policy_direct(m_renderer,&policy,&m_pendingIdentity,
+      m_direct = dvbridge_render_hdr10_policy_direct_curve(m_renderer,&policy,&m_pendingIdentity,
           &bl.frame,metadata.Data(),metadata.Size(),base.pts,elPts,geometry,m_scanout,
-          true,m_hdr10Limited,m_outputBits);
+          true,m_hdr10Limited,m_outputBits,dtm);
       if (!m_direct)
       {
         Failure("hdr10-policy-direct-unavailable-using-composition");
@@ -2640,16 +3424,22 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareFrame(const Layer& base, const 
         dvbridge_render_policy_cancel(m_renderer);
       }
     }
-    const auto renderPolicy = policy.mode == DVBRIDGE_MODE_SDR ?
-        dvbridge_render_sdr_policy_rgb : dvbridge_render_hdr10_policy_rgb;
-    m_prepared = m_direct || (!attemptedSDR && renderPolicy(m_renderer,&policy,&m_pendingIdentity,
-        &bl.frame,metadata.Data(),metadata.Size(),base.pts,elPts,geometry));
+    m_prepared = m_direct;
+    if (!m_prepared && !attemptedSDR)
+    {
+      if (policy.mode == DVBRIDGE_MODE_SDR)
+        m_prepared = dvbridge_render_sdr_policy_rgb(m_renderer,&policy,&m_pendingIdentity,
+            &bl.frame,metadata.Data(),metadata.Size(),base.pts,elPts,geometry);
+      else
+        m_prepared = dvbridge_render_hdr10_policy_rgb_curve(m_renderer,&policy,&m_pendingIdentity,
+            &bl.frame,metadata.Data(),metadata.Size(),base.pts,elPts,geometry,dtm);
+    }
     if (m_prepared && policy.mode==DVBRIDGE_MODE_SDR && !m_direct)
     {
       // Compose the GUI on the resolved BT.709 target, after movie tone mapping.
       // The direct-target accessor also marks paused GUI redraws for film refresh.
-      m_direct = m_scanout && dvbridge_render_sdr_policy_resolve(
-          m_renderer,m_scanout,true,m_hdr10Limited,m_outputBits);
+      m_direct = m_scanout && dvbridge_render_sdr_policy_resolve_curve(
+          m_renderer,m_scanout,true,m_hdr10Limited,m_outputBits,dtm);
       m_prepared = m_direct;
     }
     const bool fenced = m_context->FenceLastUse();
@@ -2679,11 +3469,79 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareFrame(const Layer& base, const 
   return result;
 }
 
+CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareCurveFrame(
+    const Layer& base, dvbridge_geometry geometry, const DVBRIDGE::OutputPreferences& preferences,
+    const dvbridge_policy& policy, const CB1::Processing::Config& config, const std::string& name)
+{
+  if (!m_renderer || !m_scanout || !m_context || !base.lease || !base.binding.Valid())
+    return FrameStatus::Unsupported;
+  const auto retired = m_context->Poll();
+  if (retired == DVBRIDGE_DV_FAILED) return FrameStatus::Failed;
+  if (retired != DVBRIDGE_DV_IDLE) return FrameStatus::Busy;
+  BeginDiagnosticStream(base.binding.stream);
+  m_requested=preferences;
+  m_sourceGeometry=geometry;
+  m_live=true;
+  m_advanced=true;
+#ifdef CB1_HAS_HDR10_AI
+  m_aiFrame=false;
+#endif
+  m_dvPolicyActive=false;
+  m_guiComposed=false;
+  m_pendingOverlayRevision=m_nativeOverlayRevision;
+  m_pendingHDR10Fallback=0;
+  m_pendingSDRHDRInputUsed=0;
+  m_pendingSDRHDRInputValues={};
+  m_asyncEligible=false;
+  m_effectiveMode = policy.mode;
+  m_pendingRecipe = DVBRIDGE::CurveRecipe::Unspecified;
+  m_pendingBinding=base.binding;
+  m_pendingSourceInfo=base.sourceInfo;
+  m_pendingSdrSource = VideoSdrSource::Unknown;
+  m_pendingExpansion = false;
+  m_pendingExpansionL1L3 = {};
+  m_pendingMetadata={};
+  m_hdr10plusMetadata.reset();
+  m_pendingIdentity={base.binding.stream,base.binding.picture,config.revision};
+  BeginStudioPeak(true);
+  m_prepared=m_packed=m_pending=m_direct=false;
+  dvbridge_gl_frame imported{};
+  if (!ImportDVLayer(&imported,m_gl->gpu,base,nullptr,true))
+    return FrameStatus::Failed;
+  m_context->Retain(base.lease, nullptr);
+  m_direct = dvbridge_render_circuit_curve(m_renderer, &policy, &config, &m_pendingIdentity,
+      &imported.frame, base.pts, geometry, m_scanout, true, m_hdr10Limited, m_outputBits);
+  dvbridge_gl_frame_release(&imported);
+  const bool fenced=m_context->FenceLastUse();
+  m_pending=m_prepared=m_direct && fenced;
+  if (m_pending)
+  {
+    CaptureMetadata(CDVMetadataBuffer{},false);
+    if (config.output_hdr10) m_pendingInfo |= CDVPlaybackInfo::HDR10;
+    m_pendingCurveInputHdr = config.source_hdr;
+    m_pendingHDR10NativeProfile = config.source_hdr && config.output_hdr10 &&
+        preferences.hdr10Source == DVBRIDGE::HDR10SourceMode::Native &&
+        pl_cb1_processing_value(&config.processing, PL_CB1_TWEAK_MAPPING);
+    m_pendingCurveName = dvbridge_curve_active(&config) ? name : std::string{};
+    m_pendingCurveId = dvbridge_curve_active(&config) ? config.profile_id : 0;
+    m_pendingCurveRevision = dvbridge_curve_active(&config) ? config.profile_revision : 0;
+    m_pendingCurveTarget = config.target_nits;
+#ifdef CB1_HAS_HDR10_AI
+    m_sourceHLG = base.hlg;
+#endif
+  }
+  return m_pending ? FrameStatus::Ready : FrameStatus::Failed;
+}
+
 void CDVBridgeGLES::Cancel()
 {
-  m_sdrOverlayRefreshRevision = 0;
+  m_overlayRefreshRevision = 0;
+  m_committedDirectRegrade = false;
   m_playerLedCpu.reset();
   cb1_hdr10plus_analysis_reset(m_hdr10plusAnalysis);
+  cb1_hdr10plus_analysis_reset(m_hdr10plusGradedAnalysis);
+  m_hdr10plusCurveSource.reset();
+  m_hdr10plusGraded = false;
   m_hdr10plusMetadata.reset();
   ClearFELPrefetch();
 #ifdef CB1_HAS_HDR10_AI
@@ -2694,6 +3552,11 @@ void CDVBridgeGLES::Cancel()
   if (m_dvPolicyActive) dvbridge_render_dv_policy_cancel(m_renderer);
   else dvbridge_render_policy_cancel(m_renderer);
   m_prepared = m_packed = m_pending = false;
+  m_pendingCurveInputHdr.reset();
+  m_pendingHDR10NativeProfile = false;
+  m_pendingCurveName.clear();
+  m_pendingCurveId = m_pendingCurveRevision = 0;
+  m_pendingCurveTarget = 0;
   m_submission = {};
   m_asyncEligible = false;
 }
@@ -2733,16 +3596,16 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::BeginHDR10Plus()
 {
   m_prepared = false;
   m_hdr10plusMetadata.reset();
-  if (!m_hdr10plusAnalysis)
-    m_hdr10plusAnalysis = cb1_hdr10plus_analysis_create(m_log, m_gl->gpu);
+  auto& analysis = m_hdr10plusGraded ? m_hdr10plusGradedAnalysis : m_hdr10plusAnalysis;
+  if (!analysis) analysis = cb1_hdr10plus_analysis_create(m_log, m_gl->gpu);
   const auto rgb = dvbridge_render_texture(m_renderer);
   unsigned margins[4];
-  if (m_hdr10plusAnalysis && rgb && dvbridge_frame_area(margins,
+  if (analysis && rgb && dvbridge_frame_area(margins,
       m_pendingMetadata.Data(), m_pendingMetadata.Size(), m_sourceGeometry))
   {
     const pl_rect2d area{static_cast<int>(margins[0]), static_cast<int>(margins[2]),
         rgb->params.w - static_cast<int>(margins[1]), rgb->params.h - static_cast<int>(margins[3])};
-    const auto status = cb1_hdr10plus_analysis_submit(m_hdr10plusAnalysis, rgb, area,
+    const auto status = cb1_hdr10plus_analysis_submit(analysis, rgb, area,
         m_pendingIdentity, m_hdr10plusVersion);
     if (status == CB1_HDR10PLUS_ANALYSIS_PENDING)
     {
@@ -2757,10 +3620,43 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::BeginHDR10Plus()
   return FrameStatus::Failed;
 }
 
+CDVBridgeGLES::FrameStatus CDVBridgeGLES::PollHDR10PlusClassification()
+{
+  auto source = std::move(*m_hdr10plusCurveSource);
+  m_hdr10plusCurveSource.reset();
+  if (m_hdr10plusMetadata->params[0].tone_mapping_flag ||
+      !dvbridge_hdr10plus_trims_neutral(m_pendingMetadata.Data(),m_pendingMetadata.Size()))
+  {
+    // The original reconstruction is still current. A pending switch with a different
+    // curve identity is refused by PrepareDVOutputFrame before this surface can flip.
+    m_hdr10plusCreativeRefused = true;
+    m_pendingCurveName.clear();
+    m_pendingCurveId = m_pendingCurveRevision = 0;
+    m_pendingCurveInputHdr = false;
+    m_pendingHDR10NativeProfile = false;
+    DVBRIDGE::DiagnosticStage("hdr10plus-authored-guidance");
+    m_prepared = true;
+    PreparedAudit();
+    return FrameStatus::Ready;
+  }
+  m_hdr10plusGraded = true;
+  const auto* el = source.enhancement ? &*source.enhancement : nullptr;
+  m_context->Retain(source.base.lease,el ? el->lease : nullptr);
+  const bool drawn = Prepare(source.base,el,m_pendingMetadata,m_sourceGeometry,false,&source.curve);
+  const auto status = drawn ? BeginHDR10Plus() : FrameStatus::Failed;
+  const bool fenced = m_context->FenceLastUse();
+  if (fenced && status == FrameStatus::Pending) return status;
+  m_failedIdentity = m_pendingIdentity;
+  Failure("hdr10plus-curve-analysis");
+  Cancel();
+  return FrameStatus::Failed;
+}
+
 CDVBridgeGLES::FrameStatus CDVBridgeGLES::PollHDR10Plus()
 {
   cb1_hdr10plus_statistics statistics{};
-  const auto status = cb1_hdr10plus_analysis_poll(m_hdr10plusAnalysis, m_pendingIdentity, &statistics);
+  auto* analysis = m_hdr10plusGraded ? m_hdr10plusGradedAnalysis : m_hdr10plusAnalysis;
+  const auto status = cb1_hdr10plus_analysis_poll(analysis, m_pendingIdentity, &statistics);
   if (status == CB1_HDR10PLUS_ANALYSIS_PENDING)
   {
     ReportHDR10Plus();
@@ -2778,20 +3674,27 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PollHDR10Plus()
   if (status == CB1_HDR10PLUS_ANALYSIS_READY)
   {
     const auto* dovi = reinterpret_cast<const AVDOVIMetadata*>(m_pendingMetadata.Data());
-    cb1_hdr10plus_analysis_stage_scene(m_hdr10plusAnalysis, &statistics,
+    cb1_hdr10plus_analysis_stage_scene(analysis, &statistics,
         m_committedMode != DVBRIDGE_MODE_HDR10PLUS || av_dovi_get_color(dovi)->scene_refresh_flag);
   }
   AVDynamicHDRPlus metadata{};
-  if (status != CB1_HDR10PLUS_ANALYSIS_READY || !cb1_dv_hdr10plus_metadata_for_version(&metadata,
-      &m_hdr10plusReport, m_pendingMetadata.Data(), m_pendingMetadata.Size(), &statistics,
-      m_hdr10plusVersion))
+  if (status != CB1_HDR10PLUS_ANALYSIS_READY || !(m_hdr10plusGraded ?
+      cb1_hdr10plus_describe_for_version(&metadata,&statistics,992,m_hdr10plusVersion) :
+      cb1_dv_hdr10plus_metadata_for_version(&metadata,&m_hdr10plusReport,
+          m_pendingMetadata.Data(),m_pendingMetadata.Size(),&statistics,m_hdr10plusVersion)))
   {
     m_failedIdentity = m_pendingIdentity;
     Failure("hdr10plus-analysis");
     Cancel();
     return FrameStatus::Failed;
   }
+  if (m_hdr10plusGraded)
+  {
+    metadata.targeted_system_display_maximum_luminance = {0,1};
+    m_hdr10plusReport = {};
+  }
   m_hdr10plusMetadata = metadata;
+  if (m_hdr10plusCurveSource) return PollHDR10PlusClassification();
   ReportHDR10Plus();
   m_prepared = true;
   PreparedAudit();
@@ -2858,15 +3761,204 @@ unsigned int CDVBridgeGLES::GetPQTexture() const
 bool CDVBridgeGLES::UsesMasterSourceCarrier(dvbridge_mode mode, bool masterIPT,
                                             const CDVMetadataBuffer& metadata)
 {
-  if (mode != DVBRIDGE_MODE_MASTER_REFERENCE)
+  if (!dvbridge_mode_native_reference(mode))
     return false;
-  if (!masterIPT)
+  if (mode == DVBRIDGE_MODE_REFERENCE_COMPACT || !masterIPT)
     return true;
   // Authored IPT retains its source matrices. Converted YCC uses the output IPT matrices.
   if (!dvbridge_metadata_bounds(metadata.Data(), metadata.Size()))
     return false;
   const auto* parsed = reinterpret_cast<const AVDOVIMetadata*>(metadata.Data());
   return av_dovi_get_color(parsed)->signal_color_space == 2;
+}
+
+KODI::RENDERING::CAPTURE::StudioFrameIdentity CDVBridgeGLES::StudioScreenshotIdentity() const
+{
+  return {m_pendingSourceInfo.informationGeneration, m_pendingIdentity.stream,
+          m_pendingIdentity.picture, PendingSelectionRevision(),
+          m_pendingCurveId, m_pendingCurveRevision};
+}
+
+void CDVBridgeGLES::BeginStudioPeak(bool source)
+{
+  // A managed picture may have been prepared before a Studio request arrived.
+  // Bind the attempt to the request and actual picture; a later preparation
+  // may replace an unsubmitted one while that same request is still latched.
+  const auto studio = CServiceBroker::GetCaptureService();
+  const auto requested = studio ? studio->StudioPeakRequest() : nullptr;
+  if (requested && requested != m_studioPeakRequest.lock())
+    dvbridge_renderer_begin_studio_peak(m_renderer, nullptr);
+  m_studioPeakRequest = requested;
+  m_studioPeakIdentity = requested ? m_pendingIdentity : dvbridge_identity{};
+  dvbridge_renderer_begin_studio_peak_for_domain(m_renderer, requested ? &m_pendingIdentity : nullptr,
+                                                source);
+}
+
+std::shared_ptr<KODI::RENDERING::CAPTURE::CaptureRequest> CDVBridgeGLES::StudioPeakAttempt() const
+{
+  return dvbridge_identity_equal(&m_pendingIdentity,&m_studioPeakIdentity) ? m_studioPeakRequest.lock() : nullptr;
+}
+
+float CDVBridgeGLES::StudioInputPeak() const
+{
+  float peak=-1.0f;
+  return dvbridge_renderer_read_studio_peak(m_renderer,&m_pendingIdentity,&peak) ? peak : -1.0f;
+}
+
+float CDVBridgeGLES::StudioSourcePeak() const
+{
+  float peak = -1.0f;
+  return dvbridge_renderer_read_studio_source_peak(m_renderer, &m_pendingIdentity, &peak) ? peak : -1.0f;
+}
+
+float CDVBridgeGLES::StudioOutputPeak() const
+{
+  // Dolby TV-led presentation can apply another mapping after this output.
+  if (!m_hdr10 && !m_playerLed && m_effectiveMode != DVBRIDGE_MODE_SDR)
+    return -1.0f;
+  float peak=-1.0f;
+  return dvbridge_renderer_read_studio_output_peak(m_renderer,&m_pendingIdentity,&peak) ? peak : -1.0f;
+}
+
+bool CDVBridgeGLES::ResolvedPolicyDVScreenshot() const
+{
+  if (!m_prepared || !m_packed || !m_scanout || !m_advanced || !m_dvPolicyActive ||
+      m_hdr10 || m_playerLed ||
+      (m_effectiveMode != DVBRIDGE_MODE_ENHANCED_DV &&
+       (m_effectiveMode != DVBRIDGE_MODE_STANDARD || StandardDVScreenshot())))
+    return false;
+
+  // Generated/Adaptive output has already packed the actual composition. Its
+  // serialized candidate declares the carrier matrices (YCbCr, not assumed IPT).
+  const auto* policy = dvbridge_render_dv_policy_output(m_renderer);
+  return policy && policy->candidate && policy->value.resolved &&
+         policy->value.final_target == m_scanout &&
+         policy->value.final_framebuffer == m_scanoutFramebuffer &&
+         policy->resolve_serial && policy->resolve_serial == m_submission.resolveSerial &&
+         m_submission.target == m_scanout &&
+         dvbridge_identity_equal(&policy->value.identity, &m_pendingIdentity) &&
+         dvbridge_identity_equal(&m_submission.identity, &m_pendingIdentity);
+}
+
+bool CDVBridgeGLES::ReadScaledScreenshot(KODI::RENDERING::CAPTURE::ReadbackBuffer& out,
+                                        unsigned int width, unsigned int height,
+                                        KODI::RENDERING::CAPTURE::StudioReferenceCarrier* deferred)
+{
+  using namespace KODI::RENDERING::CAPTURE;
+  if (!m_prepared || !m_scanout || !width || !height)
+    return false;
+
+  if (dvbridge_mode_native_reference(m_effectiveMode) || RegradedNativeDV() || StandardDVScreenshot() ||
+      ResolvedPolicyDVScreenshot())
+    return ReadScreenshot(out, false, width, height, deferred);
+
+  const bool sdr = m_effectiveMode == DVBRIDGE_MODE_SDR;
+  const bool directHDR = m_hdr10 && m_direct && !sdr;
+  const bool scanout = sdr || directHDR;
+  if ((sdr && !m_direct) ||
+      (!m_playerLed && !sdr && !m_hdr10))
+    return false;
+
+  const auto gpu = m_gl->gpu;
+  const auto readWidth = m_scanout->params.w;
+  const auto readHeight = m_scanout->params.h;
+  GLint previousRead = 0, previousDraw = 0;
+  glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &previousRead);
+  glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &previousDraw);
+
+  pl_tex linear = nullptr, pq = nullptr;
+  GLuint framebuffer = 0;
+  int sourceWidth = readWidth, sourceHeight = readHeight;
+  if (m_playerLed)
+  {
+    if (!m_playerLedPicture || m_playerLedPicture->params.w != readWidth ||
+        m_playerLedPicture->params.h != readHeight)
+      return false;
+    const double scale = std::min({1.0, double(width) / readWidth, double(height) / readHeight});
+    sourceWidth = std::max(1, int(readWidth * scale));
+    sourceHeight = std::max(1, int(readHeight * scale));
+    pl_tex_params params{};
+    params.w = sourceWidth;
+    params.h = sourceHeight;
+    params.format = m_playerLedPicture->params.format;
+    params.renderable = true;
+    pl_tex picture = m_playerLedPicture;
+    if (sourceWidth != readWidth || sourceHeight != readHeight)
+    {
+      params.sampleable = true;
+      linear = pl_tex_create(gpu, &params);
+      GLuint src = 0, dst = 0;
+      pl_opengl_unwrap(gpu, picture, nullptr, nullptr, &src);
+      if (linear) pl_opengl_unwrap(gpu, linear, nullptr, nullptr, &dst);
+      picture = nullptr;
+      if (src && dst)
+      {
+        // Preserve the display-linear sample before the existing gamut/PQ resolve.
+        const GLboolean scissor = glIsEnabled(GL_SCISSOR_TEST);
+        glDisable(GL_SCISSOR_TEST);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, src);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, dst);
+        glBlitFramebuffer(0, 0, readWidth, readHeight, 0, 0, sourceWidth, sourceHeight,
+                          GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        if (glGetError() == GL_NO_ERROR) picture = linear;
+        if (scissor) glEnable(GL_SCISSOR_TEST);
+      }
+    }
+    params.sampleable = false;
+    if (picture) pq = pl_tex_create(gpu, &params);
+    if (pq && dvbridge_resolve_player_led_rgb10(m_renderer, &m_playerLedPolicy, picture, pq, false))
+      pl_opengl_unwrap(gpu, pq, nullptr, nullptr, &framebuffer);
+  }
+  else
+    framebuffer = scanout ? m_scanoutFramebuffer : GetPQFramebuffer(false);
+
+  ReadbackBuffer pixels;
+  bool read = false;
+  // The wrapped EGL scanout is ordinarily the default framebuffer (name 0).
+  // Only an absent logical PQ/LLDV offscreen attachment is an invalid zero.
+  if ((scanout && !m_playerLed) || framebuffer)
+  {
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer);
+    read = ReadScaledFramebufferRegion(0, 0, sourceWidth, sourceHeight, width, height,
+                                       scanout ? m_outputBits : 16, scanout, pixels);
+  }
+  glBindFramebuffer(GL_READ_FRAMEBUFFER, previousRead);
+  glBindFramebuffer(GL_DRAW_FRAMEBUFFER, previousDraw);
+  pl_tex_destroy(gpu, &pq);
+  pl_tex_destroy(gpu, &linear);
+  if (!read || !pixels.colorEncodingVerified)
+    return false;
+
+  if (sdr || (directHDR && m_hdr10Limited))
+  {
+    DVBRIDGE::SDRScreenshotFormat format;
+    switch (pixels.format)
+    {
+      case AV_PIX_FMT_RGBA: format = DVBRIDGE::SDRScreenshotFormat::RGBA8; break;
+      case AV_PIX_FMT_BGRA: format = DVBRIDGE::SDRScreenshotFormat::BGRA8; break;
+      case AV_PIX_FMT_RGBA64LE: format = DVBRIDGE::SDRScreenshotFormat::RGBA16; break;
+      case AV_PIX_FMT_X2BGR10LE: format = DVBRIDGE::SDRScreenshotFormat::RGB10; break;
+      default: return false;
+    }
+    const std::optional<double> gamma = sdr
+        ? std::optional<double>{m_requested.sdrPreset == 0 ? 2.4 :
+                               m_requested.sdrPreset == 1 ? 2.2 : m_requested.sdrGamma}
+        : std::nullopt;
+    const auto* output = sdr ? HDR10Output() : nullptr;
+    const bool wide = output && output->container.primaries == PL_COLOR_PRIM_BT_2020;
+    const auto matrix = wide ? pl_get_color_mapping_matrix(pl_raw_primaries_get(PL_COLOR_PRIM_BT_2020),
+        pl_raw_primaries_get(PL_COLOR_PRIM_BT_709), PL_INTENT_RELATIVE_COLORIMETRIC) : pl_matrix3x3_identity;
+    auto rgb = std::make_unique<uint8_t[]>(size_t(pixels.width) * pixels.height * 8);
+    if (!DVBRIDGE::DecodeRGBScreenshot(pixels.pixels.get(), pixels.width, pixels.height,
+        format, m_outputBits, m_hdr10Limited, gamma, reinterpret_cast<uint16_t*>(rgb.get()),
+        wide ? matrix.m : nullptr))
+      return false;
+    pixels.pixels = std::move(rgb);
+    pixels.stride = -int(pixels.width * 8);
+    pixels.format = AV_PIX_FMT_RGBA64LE;
+  }
+  out = std::move(pixels);
+  return true;
 }
 
 bool CDVBridgeGLES::ReadPlayerLedScreenshot(KODI::RENDERING::CAPTURE::ReadbackBuffer& out)
@@ -2912,7 +4004,9 @@ bool CDVBridgeGLES::ReadPlayerLedScreenshot(KODI::RENDERING::CAPTURE::ReadbackBu
   return true;
 }
 
-bool CDVBridgeGLES::ReadScreenshot(KODI::RENDERING::CAPTURE::ReadbackBuffer& out, bool videoOnly)
+bool CDVBridgeGLES::ReadScreenshot(KODI::RENDERING::CAPTURE::ReadbackBuffer& out, bool videoOnly,
+                                   unsigned int maxWidth, unsigned int maxHeight,
+                                   KODI::RENDERING::CAPTURE::StudioReferenceCarrier* deferred)
 {
   using namespace KODI::RENDERING::CAPTURE;
   const auto failed = [&](const char* stage, int format = -1) {
@@ -2925,7 +4019,8 @@ bool CDVBridgeGLES::ReadScreenshot(KODI::RENDERING::CAPTURE::ReadbackBuffer& out
           m_pendingIdentity.stream,m_pendingIdentity.picture,m_pendingIdentity.revision);
     return false;
   };
-  const bool master=m_effectiveMode==DVBRIDGE_MODE_MASTER_REFERENCE;
+  const bool master=dvbridge_mode_native_reference(m_effectiveMode);
+  const bool regraded=RegradedNativeDV();
   const bool sdr=m_effectiveMode==DVBRIDGE_MODE_SDR;
   if (!m_prepared) return failed("unprepared");
   // Master can bake a cached GUI or subtitles into the carrier before the video tap.
@@ -2939,18 +4034,37 @@ bool CDVBridgeGLES::ReadScreenshot(KODI::RENDERING::CAPTURE::ReadbackBuffer& out
   if (!m_scanout) return failed("no-scanout");
   if (m_playerLed)
     return (!videoOnly && ReadPlayerLedScreenshot(out)) || failed("player-led-readback");
-  if ((master || sdr) && !m_direct) return failed("direct-target");
-  const auto framebuffer=master || sdr ? m_scanoutFramebuffer : GetPQFramebuffer(!videoOnly);
-  if (!master && !sdr && !framebuffer) return failed("direct-target");
+  // Capture taps precede Flip: resolve the actual corrected carrier once,
+  // then let Pack reuse this identity and resolve receipt for presentation.
+  if (regraded && (videoOnly || !Pack(m_scanoutFramebuffer, m_scanout->params.w,
+                                      m_scanout->params.h, true)))
+    return failed("regraded-carrier");
+  if ((master || sdr) && !m_direct && !regraded) return failed("direct-target");
+  const bool directHDR = m_hdr10 && m_direct && !sdr;
+  const bool standard = StandardDVScreenshot();
+  const bool policyCarrier = ResolvedPolicyDVScreenshot();
+  const bool carrier = master || regraded || policyCarrier || (standard && m_direct);
+  const bool policyFrame = regraded || policyCarrier || (standard && m_pendingExpansion);
+  const auto* policy = policyFrame ? dvbridge_render_dv_policy_output(m_renderer) : nullptr;
+  if (policyFrame && (!policy || !dvbridge_identity_equal(&policy->value.identity, &m_pendingIdentity) ||
+                      (regraded && !policy->value.resolved)))
+    return failed("carrier-identity");
+  const bool scanout = carrier || sdr || directHDR;
+  const auto framebuffer = scanout ? m_scanoutFramebuffer : GetPQFramebuffer(false);
+  if (!scanout && !framebuffer) return failed("direct-target");
   GLint previous=0;
   glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&previous);
   glBindFramebuffer(GL_READ_FRAMEBUFFER,framebuffer);
   ReadbackBuffer pixels;
-  const bool read=ReadFramebufferRegion(0,0,m_scanout->params.w,m_scanout->params.h,
-      master ? 8 : sdr ? m_outputBits : 16,master || sdr,pixels);
+  const unsigned bits = carrier ? 8 : scanout ? m_outputBits : 16;
+  const bool read = (maxWidth || maxHeight)
+      ? ReadScaledFramebufferRegion(0, 0, m_scanout->params.w, m_scanout->params.h,
+            maxWidth, maxHeight, bits, scanout, pixels, carrier)
+      : ReadFramebufferRegion(0, 0, m_scanout->params.w, m_scanout->params.h,
+            bits, scanout, pixels);
   glBindFramebuffer(GL_READ_FRAMEBUFFER,previous);
   if (!read) return failed("readback",int(pixels.format));
-  if (sdr)
+  if (sdr || (directHDR && m_hdr10Limited))
   {
     DVBRIDGE::SDRScreenshotFormat format;
     switch (pixels.format)
@@ -2961,22 +4075,23 @@ bool CDVBridgeGLES::ReadScreenshot(KODI::RENDERING::CAPTURE::ReadbackBuffer& out
       case AV_PIX_FMT_X2BGR10LE: format=DVBRIDGE::SDRScreenshotFormat::RGB10; break;
       default: return failed("unsupported-format",int(pixels.format));
     }
-    const double gamma=m_requested.sdrPreset==0 ? 2.4 : m_requested.sdrPreset==1 ? 2.2 : m_requested.sdrGamma;
-    const auto* output=HDR10Output();
+    const std::optional<double> gamma = sdr ?
+        std::optional<double>{m_requested.sdrPreset==0 ? 2.4 :
+                             m_requested.sdrPreset==1 ? 2.2 : m_requested.sdrGamma} : std::nullopt;
+    const auto* output = sdr ? HDR10Output() : nullptr;
     const bool wide=output && output->container.primaries==PL_COLOR_PRIM_BT_2020;
     const auto matrix=wide ? pl_get_color_mapping_matrix(pl_raw_primaries_get(PL_COLOR_PRIM_BT_2020),
         pl_raw_primaries_get(PL_COLOR_PRIM_BT_709),PL_INTENT_RELATIVE_COLORIMETRIC) : pl_matrix3x3_identity;
     auto rgb=std::make_unique<uint8_t[]>(size_t(pixels.width)*pixels.height*8);
-    if (!DVBRIDGE::DecodeSDRScreenshot(pixels.pixels.get(),pixels.width,pixels.height,
+    if (!DVBRIDGE::DecodeRGBScreenshot(pixels.pixels.get(),pixels.width,pixels.height,
         format,m_outputBits,m_hdr10Limited,gamma,reinterpret_cast<uint16_t*>(rgb.get()),
         wide ? matrix.m : nullptr)) return failed("decode",int(pixels.format));
     pixels.pixels=std::move(rgb);
     pixels.stride=-int(pixels.width*8);
     pixels.format=AV_PIX_FMT_RGBA64LE;
   }
-  else if (master)
+  else if (carrier)
   {
-    dvbridge_color mapped{};
     if (pixels.format==AV_PIX_FMT_BGRA)
     {
       // Desktop GL reads the XRGB8888 scanout back as BGRA.
@@ -2989,25 +4104,11 @@ bool CDVBridgeGLES::ReadScreenshot(KODI::RENDERING::CAPTURE::ReadbackBuffer& out
       pixels.format=AV_PIX_FMT_RGBA;
     }
     if (pixels.format!=AV_PIX_FMT_RGBA) return failed("unsupported-format",int(pixels.format));
-    if (!dvbridge_map_color(&mapped,
-        m_pendingMetadata.Data(),m_pendingMetadata.Size(),(m_pendingInfo&CDVPlaybackInfo::FEL)!=0))
-      return failed("decode",int(pixels.format));
-    auto nonlinear = mapped.dovi.nonlinear;
-    auto rgbToLms = mapped.dovi.linear;
-    const float iptOffset[] = {0.0f, 0.5f, 0.5f};
-    const float* offset = mapped.dovi.nonlinear_offset;
-    if (!UsesMasterSourceCarrier())
-    {
-      offset = iptOffset;
-      for (unsigned int row = 0; row < 3; ++row)
-      {
-        for (unsigned int col = 0; col < 3; ++col)
-        {
-          nonlinear.m[row][col] = cb1_ipt_output_ycc[3 * row + col] / 8192.0f;
-          rgbToLms.m[row][col] = cb1_ipt_output_lms[3 * row + col] / 16384.0f;
-        }
-      }
-    }
+    dvbridge_carrier_color color{};
+    if (!dvbridge_candidate_color(policy ? policy->candidate : dvbridge_render_candidate(m_renderer), &color))
+      return failed("carrier-color");
+    pl_matrix3x3 rgbToLms{};
+    std::memcpy(rgbToLms.m, color.linear, sizeof(rgbToLms.m));
     pl_matrix3x3 linear={{{3.06441879f,-2.16597676f,.10155818f},
         {-.65612108f,1.78554118f,-.12943749f},{.01736321f,-.04725154f,1.03004253f}}};
     pl_matrix3x3_mul(&linear, &rgbToLms);
@@ -3017,20 +4118,29 @@ bool CDVBridgeGLES::ReadScreenshot(KODI::RENDERING::CAPTURE::ReadbackBuffer& out
       decode[4 * row + 3] = 0.0f;
       for (unsigned int col = 0; col < 3; ++col)
       {
-        decode[4 * row + col] = nonlinear.m[row][col];
-        decode[4 * row + 3] -= nonlinear.m[row][col] * offset[col];
+        decode[4 * row + col] = color.nonlinear[row][col];
+        decode[4 * row + 3] -= color.nonlinear[row][col] * color.offset[col];
       }
     }
-    auto rgb=std::make_unique<uint8_t[]>(size_t(pixels.width)*pixels.height*8);
-    if (!DVBRIDGE::DecodeReferenceScreenshot(pixels.pixels.get(),pixels.width,pixels.height,
-        decode,&linear.m[0][0],reinterpret_cast<uint16_t*>(rgb.get()))) return failed("decode",int(pixels.format));
-    pixels.pixels=std::move(rgb);
-    pixels.stride=-int(pixels.width*8);
-    pixels.format=AV_PIX_FMT_RGBA64LE;
+    if (deferred)
+    {
+      std::copy_n(decode, deferred->decode.size(), deferred->decode.begin());
+      std::memcpy(deferred->linear.data(), linear.m, sizeof(linear.m));
+      deferred->pending = true;
+    }
+    else
+    {
+      auto rgb=std::make_unique<uint8_t[]>(size_t(pixels.width)*pixels.height*8);
+      if (!DVBRIDGE::DecodeReferenceScreenshot(pixels.pixels.get(),pixels.width,pixels.height,
+          decode,&linear.m[0][0],reinterpret_cast<uint16_t*>(rgb.get()))) return failed("decode",int(pixels.format));
+      pixels.pixels=std::move(rgb);
+      pixels.stride=-int(pixels.width*8);
+      pixels.format=AV_PIX_FMT_RGBA64LE;
+    }
   }
-  // SDR expansion produces a BT.2020 PQ RGB intermediate before DV packing.
-  pixels.colorEncodingVerified = sdr || master || m_hdr10 ||
-      (m_pendingExpansion && m_effectiveMode == DVBRIDGE_MODE_STANDARD);
+  // SDR expansion and ordinary Reference both have a BT.2020 PQ RGB composition target.
+  pixels.colorEncodingVerified = (sdr || carrier || standard || m_hdr10) &&
+      !(deferred && deferred->pending);
   out=std::move(pixels);
   return true;
 }
@@ -3063,12 +4173,13 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareHardwareFrame(const Layer& base
     std::shared_ptr<AVFrame> enhancement, DVBRIDGE::SourceBinding enhancementBinding,
     const CDVMetadataBuffer& metadata, dvbridge_geometry geometry,
     const DVBRIDGE::OutputPreferences& preferences, bool allowPacked, const dvbridge_policy* selected,
-    bool allowAsync)
+    bool allowAsync, const CB1::Processing::Config* curve, std::string_view curveName)
 {
   if (!enhancement)
   {
     ClearFELPrefetch();
-    return PrepareFrame(base,nullptr,metadata,geometry,preferences,allowPacked,selected,allowAsync);
+    return PrepareFrame(base,nullptr,metadata,geometry,preferences,allowPacked,selected,allowAsync,
+                        curve,curveName);
   }
   if (!enhancementBinding.Valid() || enhancementBinding != base.binding ||
       !std::isfinite(base.pts) || static_cast<double>(enhancement->pts) != base.pts)
@@ -3242,6 +4353,8 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareHardwareFrame(const Layer& base
   layer.layout = imported->scaled ? DVBRIDGE_Y416 : imported->raw->image.layout;
   layer.width = imported->scaled ? imported->scaled->width : enhancement->width;
   layer.height = imported->scaled ? imported->scaled->height : enhancement->height;
+  layer.originalELWidth = enhancement->width;
+  layer.originalELHeight = enhancement->height;
   layer.pts = static_cast<double>(enhancement->pts);
   layer.binding = enhancementBinding;
   layer.lease = imported;
@@ -3252,7 +4365,8 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareHardwareFrame(const Layer& base
     layer.planes[0] = imported->scaled->plane;
   }
   else std::copy(std::begin(imported->raw->image.planes),std::end(imported->raw->image.planes),layer.planes);
-  return PrepareFrame(base,&layer,metadata,geometry,preferences,allowPacked,selected,allowAsync);
+  return PrepareFrame(base,&layer,metadata,geometry,preferences,allowPacked,selected,allowAsync,
+                      curve,curveName);
 }
 
 bool CDVBridgeGLES::Pack(unsigned int framebuffer, int width, int height, bool flipY)
@@ -3265,6 +4379,13 @@ bool CDVBridgeGLES::Pack(unsigned int framebuffer, int width, int height, bool f
     if (!m_scanout || framebuffer != m_scanoutFramebuffer ||
         width != m_scanout->params.w || height != m_scanout->params.h)
       return Failure("enhanced-pack-target");
+    const auto* ready = RegradedNativeDV() && flipY ? dvbridge_render_dv_policy_output(m_renderer) : nullptr;
+    if (ready && ready->value.resolved && ready->value.final_target == m_scanout &&
+        ready->value.final_framebuffer == framebuffer && m_submission.target == m_scanout &&
+        m_submission.resolveSerial == ready->resolve_serial &&
+        dvbridge_identity_equal(&ready->value.identity, &m_pendingIdentity) &&
+        dvbridge_identity_equal(&m_submission.identity, &m_pendingIdentity))
+      return m_packed = true;
     m_packed = dvbridge_render_dv_policy_resolve(m_renderer,m_scanout,m_scanoutFramebuffer,flipY);
     if (m_packed)
     {
@@ -3280,7 +4401,7 @@ bool CDVBridgeGLES::Pack(unsigned int framebuffer, int width, int height, bool f
         width == m_scanout->params.w && height == m_scanout->params.h && flipY;
     if (m_packed && m_live)
       m_submission = {m_pendingIdentity,m_scanout,0,++m_submissionSequence,
-          m_asyncEligible && (m_directUsable || m_effectiveMode == DVBRIDGE_MODE_MASTER_REFERENCE)};
+          m_asyncEligible && (m_directUsable || dvbridge_mode_native_reference(m_effectiveMode))};
     return m_packed || Failure("direct-pack-target");
   }
   unsigned int count;
@@ -3294,14 +4415,14 @@ bool CDVBridgeGLES::Pack(unsigned int framebuffer, int width, int height, bool f
 
 bool CDVBridgeGLES::PreparePlayerLed(const pl_frame& source, const CDVMetadataBuffer& metadata,
                                      dvbridge_geometry geometry, const dvbridge_policy& policy,
-                                     double pts, double elPts)
+                                     double pts, double elPts, const CB1::Processing::Config* curve)
 {
   const auto gpu = m_gl->gpu;
   m_playerLedPolicy = policy;
   m_playerLedPicture = nullptr;
   float crop[4], dest[4];
   constexpr int width = PlayerLedCpu::WIDTH, height = PlayerLedCpu::HEIGHT;
-  if (m_playerLedCpuDevice && !m_playerLedCpuUnavailable && source.enhancement_layer &&
+  if (!m_studioGpuSample && m_playerLedCpuDevice && !m_playerLedCpuUnavailable && source.enhancement_layer &&
       geometry.source_width == width && geometry.source_height == height &&
       geometry.target_width == width && geometry.target_height == height &&
       dvbridge_geometry_source(geometry, crop) && dvbridge_geometry_destination(geometry, dest) &&
@@ -3327,9 +4448,9 @@ bool CDVBridgeGLES::PreparePlayerLed(const pl_frame& source, const CDVMetadataBu
       auto& cpu = *m_playerLedCpu;
       if (const auto slot = cpu.Reserve())
       {
-        if (dvbridge_render_player_led_host(m_renderer, &policy, &source, metadata.Data(),
+        if (dvbridge_render_player_led_host_curve(m_renderer, &policy, &source, metadata.Data(),
               metadata.Size(), pts, elPts, cpu.scratch, cpu.slots[*slot].host,
-              &m_playerLedPlan, cpu.slots[*slot].activeRows) == CB1_MASTER_READY)
+              &m_playerLedPlan, cpu.slots[*slot].activeRows, curve) == CB1_MASTER_READY)
         {
           cpu.prepared = slot;
           return true;
@@ -3356,12 +4477,13 @@ bool CDVBridgeGLES::PreparePlayerLed(const pl_frame& source, const CDVMetadataBu
         !dest[0] && !dest[1] && dest[2] == params.w && dest[3] == params.h;
     if (fullRaster && m_nativeOverlayEnabled)
     {
-      m_guiComposed = dvbridge_render_player_led_gui(m_renderer, &policy, &source, metadata.Data(),
-          metadata.Size(),pts,elPts,m_playerLedSource,&m_nativeOverlay,&m_playerLedPlan) == CB1_MASTER_READY;
+      m_guiComposed = dvbridge_render_player_led_gui_curve(m_renderer, &policy, &source,
+          metadata.Data(),metadata.Size(),pts,elPts,m_playerLedSource,&m_nativeOverlay,
+          &m_playerLedPlan,curve) == CB1_MASTER_READY;
     }
     if (m_guiComposed ||
-        dvbridge_render_player_led(m_renderer, &policy, &source, metadata.Data(), metadata.Size(),
-          pts, elPts,m_playerLedSource,&m_playerLedPlan) == CB1_MASTER_READY)
+        dvbridge_render_player_led_curve(m_renderer, &policy, &source, metadata.Data(), metadata.Size(),
+          pts,elPts,m_playerLedSource,&m_playerLedPlan,curve) == CB1_MASTER_READY)
       m_playerLedPicture = dvbridge_fit_player_led(m_renderer,m_playerLedSource,&m_playerLedFitted,geometry);
   }
   return m_playerLedPicture != nullptr;
@@ -3581,7 +4703,8 @@ std::optional<CDVBridgeGLES::PlayerLedFrame> CDVBridgeGLES::SubmitPlayerLed(
   return PlayerLedFrame{submission,m_pendingSourceInfo,m_pendingBinding,m_pendingMetadata,
       m_playerLedTransport,m_playerLedPlan,m_pendingOverlayRevision,
       (m_pendingInfo & CDVPlaybackInfo::FEL) != 0,
-      m_requested.L2TrimsDisabled(m_effectiveMode),!m_guiComposed};
+      m_requested.L2TrimsDisabled(m_effectiveMode), !m_guiComposed, std::move(m_pendingCurveName),
+      m_pendingCurveId, m_pendingCurveRevision};
 }
 
 bool CDVBridgeGLES::ConfirmPlayerLed(const PlayerLedFrame& frame,
@@ -3600,6 +4723,10 @@ bool CDVBridgeGLES::ConfirmPlayerLed(const PlayerLedFrame& frame,
   m_committedOverlayRevision = frame.overlayRevision;
   m_committedPacked = frame.withoutGui;
   output->l2TrimsDisabled = frame.l2Disabled;
+  output->selectionRevision = frame.submission.selectionRevision;
+  output->toneCurve = frame.curveName;
+  output->toneCurveId = frame.curveId;
+  output->toneCurveRevision = frame.curveRevision;
   CServiceBroker::GetDataCacheCore().SetVideoUpscaler(frame.submission.upscaler,
                                                       frame.source.informationGeneration);
   DVBRIDGE::StreamTelemetry::NativePresented(frame.source, frame.metadata, *output, frame.decoded);
@@ -3648,7 +4775,11 @@ unsigned int CDVBridgeGLES::GetPQFramebuffer(bool forGUI)
   glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
   const bool valid = glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
   glBindFramebuffer(GL_DRAW_FRAMEBUFFER, previous);
-  if (valid && m_live && forGUI) m_guiComposed = true;
+  if (valid && m_live && forGUI)
+  {
+    m_guiComposed = true;
+    dvbridge_render_dv_reference_curve_forget(m_renderer);
+  }
   return valid ? m_framebuffer : 0;
 }
 
@@ -3731,13 +4862,33 @@ bool CDVBridgeGLES::Presented(bool success, const Submission& submission)
       submission.identity.picture != m_pendingIdentity.picture ||
       submission.identity.revision != m_pendingIdentity.revision)
     return false;
+#ifdef CB1_HAS_HDR10_AI
+  const cb1_ai_identity aiIdentity{submission.identity.stream,submission.identity.picture,
+      submission.identity.revision};
+  if (m_aiFrame && (!m_context->HDR10AI().OwnsPrediction(m_pendingBinding,aiIdentity) ||
+      (m_pendingCurveId && (submission.selectionRevision!=m_requested.revision ||
+       submission.informationGeneration!=m_pendingSourceInfo.informationGeneration))))
+    return false;
+#endif
+  if (m_effectiveMode == DVBRIDGE_MODE_HDR10PLUS && m_hdr10plusGraded)
+  {
+    const auto& expected = m_submission;
+    if (!submission.requireHDR10Plus || !expected.hdr10plus || submission.hdr10plus != expected.hdr10plus ||
+        submission.hdr10plusSourcePts != m_hdr10plusSourcePts || submission.hdr10plusCurveId != m_pendingCurveId ||
+        submission.hdr10plusCurveRevision != m_pendingCurveRevision ||
+        submission.informationGeneration != m_pendingSourceInfo.informationGeneration ||
+        submission.selectionRevision != PendingSelectionRevision())
+      return false;
+    success = success && submission.hdr10plusAccepted;
+  }
   const auto* hdrOutput = HDR10Output();
   // Capture the executed mapping before commit releases its pending plan.
   const double displayBlack = hdrOutput ? hdrOutput->policy.expert_black_nits : 0;
   const int displayGamut = !hdrOutput ? 0 : m_effectiveMode == DVBRIDGE_MODE_SDR ?
       (hdrOutput->container.primaries == PL_COLOR_PRIM_BT_2020 ?
           DVBRIDGE_GAMUT_BT2020 : DVBRIDGE_GAMUT_BT709) : hdrOutput->policy.tv.gamut;
-  const float peak = m_pendingExpansion ? (m_effectiveMode == DVBRIDGE_MODE_STANDARD ? 600.0f : 1000.0f) :
+  const float peak = m_pendingExpansion ?
+      (hdrOutput ? hdrOutput->nominal_target.hdr.max_luma : (m_pendingCurveTarget > 0 ? m_pendingCurveTarget : 600.0f)) :
       m_effectiveMode == DVBRIDGE_MODE_HDR10PLUS ? 992.0f :
       hdrOutput ? hdrOutput->nominal_target.hdr.max_luma :
       m_advanced && m_effectiveMode == DVBRIDGE_MODE_ENHANCED_DV ? static_cast<float>(m_requested.peak) :
@@ -3752,7 +4903,7 @@ bool CDVBridgeGLES::Presented(bool success, const Submission& submission)
   if (!committed)
   {
 #ifdef CB1_HAS_HDR10_AI
-    if (m_aiFrame) m_context->HDR10AI().Presented(m_pendingBinding,false);
+    if (m_aiFrame) m_context->HDR10AI().Presented(m_pendingBinding,aiIdentity,false);
 #endif
     m_failedIdentity = submission.identity;
     DVBRIDGE::StreamTelemetry::NativeStage({submission.identity.stream,submission.identity.picture,
@@ -3762,6 +4913,23 @@ bool CDVBridgeGLES::Presented(bool success, const Submission& submission)
     Cancel();
     return false;
   }
+  if (m_pendingCurveInputHdr)
+  {
+    const auto key = std::make_tuple(submission.identity.stream, submission.selectionRevision,
+                                     m_pendingCurveId, m_pendingCurveRevision);
+    if (key != m_reportedCurve)
+    {
+      DVBRIDGE::DiagnosticLog(LOGINFO,
+          "CB1 curve presented: input={} output={} curve_envelope={} nits revision={} framebuffer_bits={}",
+          *m_pendingCurveInputHdr ? "HDR" : "SDR",
+          m_effectiveMode == DVBRIDGE_MODE_SDR ? "SDR" :
+          m_hdr10 ? "HDR10" : m_playerLed ? "LLDV" : "Dolby Vision",
+          m_pendingCurveTarget, submission.selectionRevision, m_outputBits);
+      m_reportedCurve = key;
+    }
+  }
+  else
+    m_reportedCurve = {};
   m_hasCommitted = true;
   const int felKey=submission.felBackend*4+submission.felFilter;
   if ((m_reportedFELStream != submission.identity.stream || m_reportedFELKey != felKey) &&
@@ -3776,7 +4944,7 @@ bool CDVBridgeGLES::Presented(bool success, const Submission& submission)
     m_reportedFELKey=felKey;
   }
 #ifdef CB1_HAS_HDR10_AI
-  if (m_aiFrame && !m_context->HDR10AI().Presented(m_pendingBinding,true))
+  if (m_aiFrame && !m_context->HDR10AI().Presented(m_pendingBinding,aiIdentity,true))
   {
     m_context->ClearNextHDR10AI();
     return false;
@@ -3787,9 +4955,11 @@ bool CDVBridgeGLES::Presented(bool success, const Submission& submission)
   CServiceBroker::GetDataCacheCore().SetVideoUpscaler(submission.upscaler,
                                                       submission.informationGeneration);
   m_committedRevision = m_pendingIdentity.revision;
-  m_sdrOverlayRefreshRevision = 0;
+  m_overlayRefreshRevision = 0;
   m_committedOverlayRevision = m_pendingOverlayRevision;
   m_committedPacked = !m_guiComposed;
+  m_committedDirectRegrade = RegradedNativeDV() && m_direct && !m_guiComposed;
+  m_committedCurveSourceRevision = m_pendingCurveSourceRevision;
 #ifdef CB1_HAS_HDR10_AI
   m_aiOutputAccepted = m_aiFrame;
 #endif
@@ -3828,17 +4998,46 @@ bool CDVBridgeGLES::Presented(bool success, const Submission& submission)
 #endif
   output.iptTransport = (output.flags & CDVPlaybackInfo::HDMI) &&
       (m_pendingSourceInfo.profile==5 || (m_effectiveMode==DVBRIDGE_MODE_MASTER_REFERENCE && m_requested.masterIPT));
-  output.effective = static_cast<int>(m_effectiveMode);
+  output.effective = m_effectiveMode==DVBRIDGE_MODE_REFERENCE_COMPACT ? 1 : static_cast<int>(m_effectiveMode);
+  if (CB1::ToneCurves::AdaptivePresetLab)
+  {
+    if (submission.recipe == DVBRIDGE::CurveRecipe::AuthoredAdaptive)
+      output.renderingCircuit = 42914;
+    if (submission.recipe == DVBRIDGE::CurveRecipe::GeneratedAdaptive)
+      output.renderingCircuit = 42868;
+  }
+  if ((output.flags & CDVPlaybackInfo::HDMI) &&
+      (dvbridge_mode_native_reference(m_effectiveMode) || m_effectiveMode == DVBRIDGE_MODE_STANDARD))
+    output.nativeCurveGeometry = dvbridge_reference_curve_geometry_supported(m_effectiveMode, m_sourceGeometry);
+  if (m_pendingCurveInputHdr)
+  {
+    output.toneCurve = m_pendingCurveName;
+    output.toneCurveId = m_pendingCurveId;
+    output.toneCurveRevision = m_pendingCurveRevision;
+    if (!m_pendingExpansion && !m_pendingSourceInfo.profile
+#ifdef CB1_HAS_HDR10_AI
+        && !m_aiFrame
+#endif
+        )
+      output.renderingCircuit = m_effectiveMode == DVBRIDGE_MODE_SDR ?
+          (*m_pendingCurveInputHdr ? 41130 : 42602) : (*m_pendingCurveInputHdr ? 42603 : 42629);
+    if (m_pendingHDR10NativeProfile)
+    {
+      output.renderingCircuit = 41310;
+      output.nativeCurveGeometry = true;
+    }
+  }
   if (m_effectiveMode == DVBRIDGE_MODE_SDR)
   {
     output.effective=8;
+    output.sdrSource = m_pendingSdrSource;
     output.sdrHDRInputUsed=m_pendingSourceInfo.profile ? 0 : m_pendingSDRHDRInputUsed;
     if (!m_pendingSourceInfo.profile) output.sdrHDRInputValues=m_pendingSDRHDRInputValues;
     if (!m_pendingSourceInfo.profile) output.requested=DVBRIDGE::PolicyCode(m_requested.HDR10Policy());
     output.flags &= ~(CDVPlaybackInfo::HDR10 | CDVPlaybackInfo::HDR10PLUS | CDVPlaybackInfo::HDMI | CDVPlaybackInfo::CM4);
     output.flags |= CDVPlaybackInfo::SDR;
 #ifdef CB1_HAS_HDR10_AI
-    output.sdrHDRSource=m_pendingSourceInfo.profile==0;
+    output.sdrHDRSource=!m_pendingSourceInfo.profile && m_pendingCurveInputHdr.value_or(true);
     output.sdrHLGSource=output.sdrHDRSource && m_sourceHLG;
 #endif
     output.level6=false; output.iptTransport=false;
@@ -3881,12 +5080,14 @@ bool CDVBridgeGLES::Presented(bool success, const Submission& submission)
     output.sdrGamma=m_requested.sdrPreset==0 ? 2.4 : m_requested.sdrPreset==1 ? 2.2 : m_requested.sdrGamma;
   }
   output.revision = m_pendingIdentity.revision;
+  output.selectionRevision = submission.selectionRevision;
   output.fallback = m_fallback;
   if (m_effectiveMode == DVBRIDGE_MODE_HDR10PLUS)
   {
     if (submission.hdr10plusAccepted)
     {
       cb1_hdr10plus_analysis_commit_scene(m_hdr10plusAnalysis);
+      if (m_hdr10plusGraded) cb1_hdr10plus_analysis_commit_scene(m_hdr10plusGradedAnalysis);
       if (DVBRIDGE::DiagnosticsEnabled() && submission.hdr10plus)
       {
         Crc32 fingerprint;
@@ -3894,6 +5095,8 @@ bool CDVBridgeGLES::Presented(bool success, const Submission& submission)
         m_hdr10plusAccepted.Observe({submission.identity.stream,submission.identity.picture,submission.identity.revision},fingerprint);
       }
       output.flags |= CDVPlaybackInfo::HDR10PLUS;
+      if (m_hdr10plusCreativeRefused)
+        output.reason = DVBRIDGE::OutputReason::HDR10PlusAuthoredGuidance;
       if (m_hdr10plusReport.coverage >= CB1_DV_HDR10PLUS_L1) output.creativeEdited |= 1u<<1;
       if (m_hdr10plusReport.coverage == CB1_DV_HDR10PLUS_L2) output.creativeEdited |= 1u<<2;
       if (m_hdr10plusReport.coverage == CB1_DV_HDR10PLUS_L8) output.creativeEdited |= 1u<<8;
@@ -3931,6 +5134,13 @@ bool CDVBridgeGLES::Presented(bool success, const Submission& submission)
         dvbridge_identity_equal(&snapshot.identity,&submission.identity))
     {
       output.authoredLegacy=snapshot.output_generation==DVBRIDGE_ETSI_LEGACY_LITERAL;
+      if (output.authoredLegacy && m_pendingCurveRevision)
+      {
+        output.iptTransport = snapshot.policy.mode == DVBRIDGE_MODE_MASTER_REFERENCE && snapshot.policy.master_ipt;
+        output.flags &= ~CDVPlaybackInfo::CM4;
+        output.emittedL1Known=true;
+        std::copy(std::begin(snapshot.l1),std::end(snapshot.l1),output.emittedL1.begin());
+      }
 #ifdef CB1_HAS_HDR10_AI
       if (output.hdr10AI || output.sdrExpanded)
       {

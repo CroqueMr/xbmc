@@ -20,6 +20,7 @@
 #include <vector>
 
 class VideoSourceSideData;
+struct VideoPicture;
 
 class CDataCacheCore
 {
@@ -40,6 +41,10 @@ public:
   void SetVideoUpscaler(int method, uint64_t generation);
   int GetVideoUpscaler();
   bool SetVideoSourceSideData(uint64_t generation, std::shared_ptr<const VideoSourceSideData> source);
+  bool SetPresentedTestImage(const std::shared_ptr<const VideoSourceSideData>& source,
+                             std::shared_ptr<const VideoPicture> picture);
+  std::shared_ptr<const VideoPicture> GetPresentedTestImage();
+  void ClearPresentedTestImage();
   std::string GetVideoSourceSideData();
   bool HasVideoHDR10PlusPrimary();
   bool HasVideoHDR10PlusSource();
@@ -251,6 +256,8 @@ protected:
   int m_videoUpscaler{-1};
   uint64_t m_videoUpscalerGeneration{};
   std::shared_ptr<const VideoSourceSideData> m_videoSourceSideData;
+  std::shared_ptr<const VideoPicture> m_presentedTestImage;
+  uint64_t m_presentedCaptureSerial{};
   uint64_t m_videoProcessingGeneration{};
   struct SPlayerVideoInfo
   {

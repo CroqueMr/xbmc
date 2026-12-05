@@ -205,14 +205,6 @@ std::string LldvTrimText(unsigned levels, unsigned groups)
 }
 
 
-std::string PolicyText(std::string text)
-{
-  if (text.starts_with("Dolby Vision "))
-    text.replace(0, 13, "DV ");
-  if (const auto at = text.find("Adaptive HDR Mapping"); at != std::string::npos)
-    text.replace(at, 20, "Adaptive");
-  return text;
-}
 
 std::string TargetList(std::vector<long> nits, const std::vector<unsigned>& unknown)
 {
@@ -396,7 +388,9 @@ void CGUIDialogPlayerProcessInfo::RefreshInfo()
         (data.output.felUpscaling == 2 ? Text(41700) : data.output.felUpscaling == 0 ? "VAAPI" : data.output.felUpscaling == 1 ? Text(41610) : "") : "");
     const auto actualMode = VideoProcessingInfoGUI::LocalizeMode(VideoProcessingInfoGUI::Mode(data,
         CServiceBroker::GetDataCacheCore().HasVideoHDR10PlusSource()));
-    SetProperty("DV.Mode", actualMode.empty() ? Text(40866) : actualMode);
+    SetProperty("DV.Mode", data.output.renderingCircuit ? Text(data.output.renderingCircuit) :
+        actualMode.empty() ? Text(40866) : actualMode);
+    SetProperty("DV.ToneCurve", data.output.toneCurve);
     const int upscaler = CServiceBroker::GetDataCacheCore().GetVideoUpscaler();
     SetProperty("DV.VideoUpscaler", upscaler < 0 ? "" : KODI::VIDEO::UPSCALER::Name(upscaler));
     SetProperty("DV.Engine", data.output.engine);
@@ -406,7 +400,11 @@ void CGUIDialogPlayerProcessInfo::RefreshInfo()
     SetProperty("DV.BeforeAI", "");
     SetProperty("DV.AIL1", "");
     SetProperty("DV.AIL3", "");
-    SetProperty("DV.OutputL1", "");
+    SetProperty("DV.OutputL1", data.output.emittedL1Known ?
+        StringUtils::Format("{} | {} | {}", data.output.emittedL1[0],
+            data.output.emittedL1[1], data.output.emittedL1[2]) : "");
+    if (data.output.authoredLegacy && data.output.toneCurveRevision)
+      SetProperty("DV.Reconstruction", "Reanalysed L1 / L5");
     SetProperty("DV.PartialBlocks", hdr10 && data.output.effective==3 && metadata ?
         std::string(data.blocks[1] ? "L1 max/avg" : "")+
         (data.blocks[3] ? (data.blocks[1] ? "; L3 max/avg" : "L3 max/avg") : "") : "");
@@ -424,7 +422,7 @@ void CGUIDialogPlayerProcessInfo::RefreshInfo()
     if (active && data.output.hdr10AI)
     {
       const auto& localizer=CServiceBroker::GetResourcesComponent().GetLocalizeStrings();
-      const int label=data.output.hdr10PlusDV ? 40970 : data.output.effective==1 ? 40867 : 40868;
+      const int label=data.output.hdr10PlusDV ? 40970 : data.output.effective==1 ? 40867 : 42868;
       SetProperty("DV.Mode", localizer.Get(label));
       SetProperty("DV.ActivePolicy", localizer.Get(label));
       const bool ai=!data.output.aiModel.empty();
@@ -448,9 +446,6 @@ void CGUIDialogPlayerProcessInfo::RefreshInfo()
       const auto& raw=data.output.aiL1L3;
       SetProperty("DV.AIL1", StringUtils::Format("{} | {} | {}",raw[0],raw[1],raw[2]));
       SetProperty("DV.AIL3", StringUtils::Format("{} | {} | {}",raw[3],raw[4],raw[5]));
-      if (data.output.emittedL1Known)
-        SetProperty("DV.OutputL1", StringUtils::Format("{} | {} | {}",
-            data.output.emittedL1[0],data.output.emittedL1[1],data.output.emittedL1[2]));
     }
     const auto& localizer=CServiceBroker::GetResourcesComponent().GetLocalizeStrings();
     const auto reasonText=[&](VideoProcessingReason reason) {
@@ -499,10 +494,10 @@ void CGUIDialogPlayerProcessInfo::RefreshInfo()
           data.transaction.reason!=data.output.reason) :
           (data.transaction.requested || data.transaction.reason!=VideoProcessingReason::None)));
     SetProperty("DV.ProcessingVisible", bool(active) || transaction || data.nativeHDR10PlusFallbackLabel);
-    SetProperty("DV.RequestedPolicy", transaction ? VideoProcessingInfoGUI::LocalizeMode(PolicyText(CDVPlaybackInfo::RequestedPolicy(data.transaction.requested,
-        data.transaction.hdr10AI || data.transaction.sdrExpanded))) :
-        active ? VideoProcessingInfoGUI::LocalizeMode(PolicyText(data.output.sdrExpanded ? CDVPlaybackInfo::Policy(data.output) :
-            CDVPlaybackInfo::RequestedPolicy(data.output.requested,data.output.hdr10AI))) : "");
+    SetProperty("DV.RequestedPolicy", transaction ? VideoProcessingInfoGUI::LocalizeMode(CDVPlaybackInfo::RequestedPolicy(data.transaction.requested,
+        data.transaction.hdr10AI || data.transaction.sdrExpanded)) :
+        active ? VideoProcessingInfoGUI::LocalizeMode(data.output.sdrExpanded ? CDVPlaybackInfo::Policy(data.output) :
+            CDVPlaybackInfo::RequestedPolicy(data.output.requested,data.output.hdr10AI)) : "");
     SetProperty("DV.AdmissionReason", transaction ? reasonText(data.transaction.reason) : "");
     SetProperty("DV.AtomicResult", transaction && data.transaction.atomicError ?
         StringUtils::Format("{} / {} / {}",data.transaction.atomicError,

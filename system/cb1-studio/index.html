@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="en" data-kodi-language="en_gb">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CB1 Studio</title>
+  <link rel="stylesheet" href="/cb1/studio.css">
+  <script src="/cb1/studio-language.js" defer></script>
+  <script src="/cb1/studio.js" defer></script>
+</head>
+<body>
+<header id="studio-header" class="topbar" hidden>
+  <a class="brand" href="#profiles"><span>CB1</span> Studio</a>
+  <div class="topbar-session">
+    <div class="playback-summary">
+      <span id="playback-idle" role="status">Nothing playing</span>
+      <button id="playback-trigger" type="button" popovertarget="playback-menu" aria-label="Playback" hidden>
+        <span class="playback-step playback-input"><svg viewBox="0 0 18 18" aria-hidden="true"><path d="m6 4.5 7 4.5-7 4.5z"/></svg><span id="playback-input"></span></span><svg class="playback-chevron" viewBox="0 0 18 18" aria-hidden="true"><path d="m7 5.5 3.5 3.5L7 12.5"/></svg><span class="playback-step playback-circuit-step"><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3 5h4l4 8h4M3 13h4l4-8h4m-2-2 2 2-2 2m0 4 2 2-2 2"/></svg><strong id="playback-active"></strong></span><svg class="playback-chevron" viewBox="0 0 18 18" aria-hidden="true"><path d="m7 5.5 3.5 3.5L7 12.5"/></svg><span class="playback-step playback-profile-step"><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M6 3.5v11m6-11v11M3.75 7h4.5m1.5 4h4.5"/></svg><span id="playback-applied"></span><span id="playback-live" hidden>Live Edit</span></span><svg class="playback-chevron" viewBox="0 0 18 18" aria-hidden="true"><path d="m7 5.5 3.5 3.5L7 12.5"/></svg><span class="playback-step playback-tv"><svg viewBox="0 0 18 18" aria-hidden="true"><rect x="2.5" y="4.5" width="13" height="9" rx="1"/></svg><span id="playback-output"></span></span>
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.5" d="m4 6 4 4 4-4"/></svg>
+      </button>
+    </div>
+    <section id="playback-menu" popover="auto" aria-labelledby="playback-menu-title">
+      <h2 id="playback-menu-title">Playback</h2>
+      <button id="playback-circuit" class="playback-field" type="button" aria-expanded="false" aria-controls="playback-circuit-choices">
+        <span>Circuit</span><span class="playback-menu-circuit"><span id="playback-route" hidden></span><strong id="playback-circuit-value"></strong></span>
+      </button>
+      <div id="playback-circuit-choices" class="playback-choices" aria-label="Circuit" role="group" hidden></div>
+      <button id="playback-profile" class="playback-field" type="button" aria-expanded="false" aria-controls="playback-profile-choices">
+        <span>Profile</span><strong id="playback-profile-value"></strong>
+      </button>
+      <div id="playback-profile-note" class="playback-field" hidden><span>Profile</span><span id="playback-profile-reason"></span></div>
+      <div id="playback-profile-choices" class="playback-choices" aria-label="Profile" role="group" hidden></div>
+      <p id="circuit-status" role="status" hidden></p>
+    </section>
+    <span id="connection" class="status" role="status">Connecting</span><button id="sign-out" type="button" class="text-button" hidden>Sign out</button></div>
+</header>
+<main id="studio-login" class="login-layout" aria-labelledby="login-title">
+  <div class="login-content">
+    <h1 id="login-title"><span>CB1</span> Studio</h1>
+    <p class="muted login-intro">Sign in with your password from Kodi.</p>
+    <form id="login-form" class="panel login-card">
+      <label for="studio-password">Password</label>
+      <div class="login-field">
+        <input id="studio-password" type="password" autocomplete="current-password" maxlength="1024" placeholder="Enter password" aria-describedby="login-error" required>
+        <button id="login-reveal" type="button" aria-controls="studio-password">Show</button>
+      </div>
+      <p id="login-error" class="bad login-error" role="status"></p>
+      <button id="login-submit" class="primary" type="submit"><span id="login-submit-text">Sign in</span><span aria-hidden="true">→</span></button>
+    </form>
+    <details class="login-help">
+      <summary>Forgot your password? <strong>Reset it in Kodi.</strong></summary>
+      <p>Go to Settings → Player → CB1 Profiles &amp; Studio in Kodi.</p>
+    </details>
+  </div>
+</main>
+<div class="shell" id="studio-shell" hidden>
+  <aside class="sidebar">
+    <nav aria-label="Studio"><button data-page="profiles" aria-current="page">Profiles</button><button data-page="assignments">Circuit Profiles</button><button data-page="playback-settings">Playback Settings</button><button data-page="display">Display</button><button data-page="logs">Logs</button><button data-page="system">System</button></nav>
+    <div class="side-info">
+      <div class="muted">Processing profiles</div>
+      <label class="switch-row"><strong id="enabled-text">Unavailable</strong><input id="enabled" class="switch" type="checkbox" aria-label="Enable processing profiles" disabled></label>
+    </div>
+    <div class="studio-language"><select id="studio-language" aria-label="Language"></select></div>
+  </aside>
+  <main id="main">
+    <div id="notice" hidden><span id="notice-text" role="status"></span><button id="dismiss-notice" aria-label="Dismiss notification">×</button></div>
+    <section id="profiles" class="page">
+      <div class="page-heading"><div><h1>Profiles</h1><p>Processing profiles shared with Kodi.</p></div><div class="actions"><button id="import-json">Import JSON</button><button id="new-profile" class="primary">New profile</button></div></div>
+      <div class="panel library"><div class="panel-heading"><h2>Your profiles</h2><input id="profile-search" type="search" placeholder="Find a profile…" aria-label="Find a profile"></div><div id="profile-list" class="profile-list"><p class="muted">Loading profiles…</p></div></div>
+    </section>
+    <section id="editor" class="page" hidden>
+      <div class="page-heading editor-heading"><div class="editor-identity"><button class="breadcrumb" id="back-profiles">‹ Profiles</button><div class="title-row"><h1 id="profile-name"></h1><span id="profile-route"></span><span id="draft-badge" class="badge" hidden></span><span id="live-trigger" aria-describedby="profile-live-compatibility"><button id="activate-live" class="primary" disabled>Start live edit</button></span><span id="profile-live-compatibility" role="status" hidden><strong id="profile-live-label"></strong><small id="profile-live-detail"></small></span></div></div>
+        <div class="actions editor-actions">
+          <button id="export-json">Export JSON</button>
+          <button id="remove-profile" class="danger">Delete profile</button>
+          <button id="restore" disabled>Restore</button>
+          <button id="save-as">Save as new</button>
+          <button class="primary" id="save-profile">Save profile</button>
+        </div>
+      </div>
+      <div class="tabs" role="tablist" aria-label="Profile settings"><button role="tab" data-tab="tone" aria-selected="true">Tone mapping</button><button role="tab" data-tab="luminance" aria-selected="false">Luminance</button><button role="tab" data-tab="color" aria-selected="false">Color</button><button role="tab" data-tab="calibration" aria-selected="false">Calibration <span class="wide-text">&amp; CLF</span></button></div>
+      <div class="editor-grid">
+        <div class="editor-work">
+        <section class="panel graph" id="graph-panel">
+          <div class="panel-heading"><h2>Tone curve</h2><div class="segmented graph-views" role="group" aria-label="Tone curve view"><button id="graph-source" aria-pressed="false">Source to display</button><button id="graph-output" aria-pressed="true">Adjustments only</button></div></div>
+          <div class="graph-readout">
+            <div class="legend" aria-label="Curve legend"><span class="legend-editable">Editable</span><span id="legend-base" class="legend-base" hidden>Base mapping</span><button id="graph-neutral" aria-pressed="true" class="legend-original">Neutral</button><button id="legend-ref-1" aria-pressed="true" class="legend-ref-1" hidden disabled>Ref 1</button><button id="legend-ref-2" aria-pressed="true" class="legend-ref-2" hidden disabled>Ref 2</button></div>
+          </div>
+          <svg id="curve-graph" viewBox="0 0 620 360" role="img" aria-label="Input and output luminance in nits"></svg>
+          <div class="graph-controls graph-zoom">
+            <label class="compact">Input zoom <select id="graph-input-zoom" aria-label="Input zoom"></select></label>
+            <label class="compact">Output zoom <select id="graph-output-zoom" aria-label="Output zoom"></select></label>
+            <button id="graph-near-black" aria-pressed="false" title="Set both axes to 10 nits">Near black</button>
+            <div class="frame-peak-readout" id="frame-peak-readout" aria-hidden="true"><span>Peak brightness</span><span><span id="frame-peak-in-label">Nits in</span> <strong id="frame-peak-in"></strong></span><span><span id="frame-peak-out-label">Nits out</span> <strong id="frame-peak-out"></strong></span></div>
+          </div>
+        </section>
+          <div id="tone-controls" class="tone-controls">
+        <div class="tone-editors">
+          <div id="quick-output-slot">
+            <div class="recipe-row" id="output-controls">
+              <div class="recipe-toolbar">
+                <div class="base-mapping-group">
+                  <h2 id="base-mapping-heading" hidden>Base mapping</h2>
+                  <label class="compact" id="base-curve-control" hidden><span id="base-compressor-icon" aria-hidden="true" hidden></span><select id="base-curve" aria-label="Base mapping" aria-describedby="base-curve-status"></select></label>
+                </div>
+              </div>
+              <div class="recipe-fields">
+                <div id="compressor-controls" class="compressor-fields" hidden></div>
+                <div class="output-peak-fields">
+                  <label class="compact" for="output-peak-nits">Target peak</label>
+                  <div class="recipe-adjust"><span class="recipe-value"><input type="number" id="output-peak-nits" min="20" max="10000" step="any" aria-label="Target peak in nits" aria-describedby="output-peak-source output-peak-status"><span>nits</span></span></div>
+                  <span id="output-peak-source" class="muted"></span>
+                </div>
+                <div class="expansion-start-fields" id="sdr-output-gamma-control" hidden>
+                  <label class="compact" for="sdr-output-gamma">SDR Output Gamma</label>
+                  <div class="recipe-adjust"><span class="recipe-value"><input type="number" id="sdr-output-gamma" min="1.8" max="2.8" step="any" placeholder="Circuit" aria-describedby="sdr-output-gamma-help"></span></div>
+                  <span id="sdr-output-gamma-help" class="muted" hidden>Blank follows the circuit.</span>
+                </div>
+                <div class="expansion-start-fields" id="expansion-start-control" hidden>
+                  <label class="compact" for="expansion-start-nits">Expansion starts at</label>
+                  <div class="recipe-adjust"><span class="recipe-value"><input type="number" id="expansion-start-nits" min="0" max="10000" step="any" aria-label="Expansion start in nits" aria-describedby="expansion-status"><span>nits</span></span></div>
+                </div>
+              </div>
+              <p id="output-peak-status" class="muted" role="status"></p><p id="base-curve-status" class="muted" role="status"></p>
+              <p id="expansion-status" class="muted" role="status"></p>
+            </div>
+          </div>
+          <div class="quick-grid" id="quick-controls"></div>
+          <div class="tonal-actions" id="tonal-actions" hidden><button id="add-tonal">+ Add adjustment</button></div>
+        </div>
+
+      </div>
+        <section id="tweak-panel" class="panel tweaks" hidden><div class="panel-heading"><h2 id="tweak-title"></h2><button id="reset-group">Reset group</button></div><div id="reference-controls" hidden></div><div id="tweak-controls"></div><div id="clf-controls" hidden></div></section>
+        </div>
+        <section class="panel onscreen" id="onscreen">
+          <div class="panel-heading"><h2>Onscreen</h2><div class="onscreen-status"><span id="frame-badge" class="badge" hidden></span><span id="capture-status" class="status">Unavailable</span></div><div class="onscreen-actions"><div class="segmented frame-segments" role="group" aria-label="Frame fit"><button id="frame-crop" aria-pressed="false" title="Crop black bars in the browser">Crop</button><button id="frame-fit" aria-pressed="true" title="Show the full uncropped capture">Full frame</button></div></div></div>
+          <div id="onscreen-info" class="onscreen-info">
+            <div class="onscreen-info-side">
+              <span id="onscreen-input-label">Input</span><strong id="onscreen-input-format">Nothing playing</strong>
+              <span id="onscreen-input-mode"></span><span id="onscreen-input-detail"></span>
+            </div>
+            <div class="onscreen-info-side">
+              <span id="onscreen-output-label">Output</span><strong id="onscreen-output-format">&#8212;</strong>
+              <span id="onscreen-output-mode"></span><span id="onscreen-output-detail"></span>
+            </div>
+          </div>
+          <div class="picture" id="picture"><div id="video-viewport" hidden><img id="video-frame" alt="Current Kodi video frame, SDR browser view" hidden></div><div id="capture-placeholder">No capture available</div></div>
+          <div class="time-row"><strong id="elapsed">—</strong><span id="duration" class="muted">—</span></div><input type="range" id="timeline" min="0" max="1" step="1" value="0" aria-label="Seek playback" disabled>
+          <div class="player-actions"><button data-play="back" disabled>−10s</button><button data-play="pause" disabled>Pause</button><button data-play="forward" disabled>+10s</button><button data-play="stop" disabled>Stop</button><button id="more-player" class="mobile-only">More</button></div>
+          <div class="compare"><span class="control-label">View</span><div class="segmented view-segments" role="group" aria-label="View"><button id="original" aria-pressed="false" disabled>Original</button><button id="adjusted" aria-pressed="false" disabled>Adjusted</button></div><span class="muted view-format">SDR browser view</span></div>
+          <div class="comparison-switch"><span class="control-label">Compare</span><div class="segmented profile-segments" role="group" aria-label="Adjusted profile"><button id="compare-view-editable" aria-pressed="true">Editable</button><button id="compare-view-1" aria-pressed="false" disabled>Ref 1</button><button id="compare-view-2" aria-pressed="false" disabled>Ref 2</button></div><div class="comparison-slots" aria-label="Saved comparison profiles">
+            <label class="compare-slot"><span>Ref 1</span><select id="compare-ref-1" aria-label="Reference 1"><option value="">None</option></select><small id="compare-ref-status-1" role="status"></small></label>
+            <label class="compare-slot"><span>Ref 2</span><select id="compare-ref-2" aria-label="Reference 2"><option value="">None</option></select><small id="compare-ref-status-2" role="status"></small></label>
+          </div></div>
+        </section>
+
+      </div>
+      <span id="live-status" role="status"></span>
+    </section>
+    <section id="assignments" class="page" hidden><div class="page-heading"><div><h1>Circuit Profiles</h1><p>Choose how processing profiles are assigned to each circuit.</p></div></div><div id="assignment-list"></div></section>
+    <section id="playback-settings" class="page" hidden>
+      <div class="page-heading"><div><h1>Playback Settings</h1><p>Native CB1 playback preferences shared with Kodi.</p></div><div class="actions settings-actions"><span id="settings-status" role="status" class="muted">Loading settings…</span><button id="refresh-settings">Refresh</button></div></div>
+      <div id="settings-groups" class="settings-grid"></div>
+    </section>
+    <section id="display" class="page" hidden><div class="page-heading"><h1>Display</h1></div><div id="display-data"></div></section>
+    <section id="system" class="page" hidden>
+      <div class="page-heading"><h1>System</h1></div>
+      <div class="system-columns">
+        <div class="system-stack">
+          <section class="panel build-card">
+            <h2>Installed build</h2>
+            <p id="build-name" class="system-build-name"></p>
+            <dl class="build-details" id="build-details"></dl>
+            <p id="build-status" class="muted" role="status"></p>
+            <a href="https://github.com/CroqueMr/libreelec-CB1" target="_blank" rel="noopener noreferrer">LibreELEC CB1 on GitHub ↗</a>
+          </section>
+          <section class="panel system-restart">
+            <button type="button" id="system-restart" disabled>Restart device</button>
+          </section>
+        </div>
+        <section class="panel system-updates">
+          <div class="panel-heading"><h2>Software updates</h2><button type="button" id="system-check" disabled>Check for updates</button></div>
+          <p id="system-status" class="muted" role="status"></p>
+          <button type="button" id="system-discard" hidden>Clear failed update</button>
+          <progress id="system-progress" max="100" aria-label="Download progress" hidden></progress>
+          <div id="system-versions" hidden>
+            <label for="system-version">Available versions</label>
+            <select id="system-version"></select>
+            <div class="system-version-meta">
+              <p id="system-version-detail" class="muted"></p>
+              <span id="system-no-studio" class="badge" hidden>No CB1 Studio</span>
+            </div>
+            <button type="button" id="system-release-notes" disabled>Release notes</button>
+            <button type="button" id="system-download" disabled></button>
+            <button type="button" class="primary" id="system-install" hidden>Install and restart</button>
+          </div>
+        </section>
+      </div>
+    </section>
+    <section id="logs" class="page log-page" hidden>
+      <div class="page-heading"><div><h1>Logs</h1><p>Kodi log · raw text</p></div></div>
+      <div class="log-actions"><select id="log-source" aria-label="Log source"><option value="current">kodi.log — Current</option><option value="previous">kodi.old.log — Previous</option></select><button id="log-pause">Pause</button><button id="log-copy">Copy</button><button id="log-download">Download</button><input id="log-search" type="search" placeholder="Find in log…" aria-label="Find in log"><button id="share-log" class="primary">Create share link</button></div>
+      <div class="log-frame" id="log-frame" tabindex="0" aria-label="Raw Kodi log"><pre id="log-text">Loading…</pre></div>
+      <div class="log-footer"><span id="log-status" role="status" class="status">Loading</span><button id="log-older" class="text-button" disabled>Load earlier lines</button><span id="log-matches" class="muted"></span><label class="compact"><input id="log-wrap" type="checkbox"> Wrap</label></div>
+    </section>
+  </main>
+</div>
+<div id="setting-info-popover" popover="auto" role="dialog" aria-labelledby="setting-info-title"><div class="panel-heading"><h3 id="setting-info-title"></h3><button id="setting-info-close" aria-label="Close information">×</button></div><div id="setting-info-body"></div></div>
+<dialog id="dialog" aria-labelledby="dialog-title"><div class="panel-heading"><h2 id="dialog-title"></h2><button id="dialog-close" class="text-button" aria-label="Close dialog">×</button></div><div id="dialog-body"></div><div class="dialog-actions"><button id="dialog-cancel">Cancel</button><button class="primary" id="dialog-confirm">Confirm</button></div></dialog>
+
+<dialog id="release-notes-dialog" aria-labelledby="release-notes-title">
+  <header class="panel-heading"><h2 id="release-notes-title"></h2>
+    <form method="dialog"><button type="submit" class="text-button" aria-label="Close dialog" autofocus>×</button></form></header>
+  <div id="release-notes-body" tabindex="0"></div>
+</dialog>
+
+<noscript>CB1 Studio requires JavaScript.</noscript>
+</body>
+</html>

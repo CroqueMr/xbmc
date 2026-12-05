@@ -140,12 +140,31 @@ void CDRMAtomic::ReportDVCommit(const char* stage) noexcept try
 }
 catch (...) {}
 
-void CDRMAtomic::StageHDR10Plus(std::optional<std::array<uint8_t, 31>> packet, uint64_t generation)
+void CDRMAtomic::StageHDR10Plus(std::optional<std::array<uint8_t, 31>> packet, uint64_t generation, bool required)
 {
+  if (m_req) m_req->hdr10plusRequired = required;
   m_hdr10plusGeneration = generation;
   const uint64_t edid = m_connector ? m_connector->GetPropertyValue("EDID").value_or(0) : 0;
   m_hdr10plusPacket = generation == m_hdr10plusRejectedGeneration &&
       edid == m_hdr10plusRejectedEdid ? std::nullopt : std::move(packet);
+}
+
+CDRMAtomic::HDR10PlusClear CDRMAtomic::GetHDR10PlusClear() const
+{
+  if (!StaticHDR10PlusIdle())
+    return HDR10PlusClear::Unconfirmed;
+
+  // A supported transport readback takes precedence over the requested connector state.
+  if (m_connector->SupportsProperty("CB1_HDR10PLUS_STATUS"))
+    return m_connector->ReadPropertyValue("CB1_HDR10PLUS_STATUS") == 0 ?
+        HDR10PlusClear::Driver : HDR10PlusClear::Unconfirmed;
+
+  // FinishRequest caches successful real commits. Recheck the current connector to
+  // reject a stale cached or inherited blob. This is KMS state, not a wire readback.
+  if (m_connector->GetPropertyValue("HDR10PLUS_METADATA") == 0 &&
+      m_connector->ReadPropertyValue("HDR10PLUS_METADATA") == 0)
+    return HDR10PlusClear::Atomic;
+  return HDR10PlusClear::Unconfirmed;
 }
 
 void CDRMAtomic::AcceptHDR10Plus(bool enabled)
@@ -171,6 +190,11 @@ void CDRMAtomic::AcceptHDR10Plus(bool enabled)
 bool CDRMAtomic::PrepareHDR10Plus(int& flags, bool& frameMetadata)
 {
   auto packet = std::exchange(m_hdr10plusPacket, std::nullopt);
+  if (m_req->hdr10plusRequired && (!packet || !m_connector ||
+      !m_connector->SupportsProperty("HDR10PLUS_METADATA") ||
+      !m_connector->SupportsProperty("CB1_HDR10PLUS_STATUS") ||
+      !m_connector->SupportsProperty("CB1_OUTPUT_BPC")))
+    return false;
   frameMetadata = false;
   if (!m_connector || !m_connector->SupportsProperty("HDR10PLUS_METADATA"))
     return !m_hdr10plusActive && !m_hdr10plusClearRequired;
@@ -210,7 +234,7 @@ bool CDRMAtomic::RemoveRejectedHDR10Plus(int& flags)
 int CDRMAtomic::TestAtomicFrame(int& flags, bool frameMetadata)
 {
   int ret = drmModeAtomicCommit(m_fd, m_req->Get(), flags | DRM_MODE_ATOMIC_TEST_ONLY, nullptr);
-  if (ret < 0 && frameMetadata && RemoveRejectedHDR10Plus(flags))
+  if (ret < 0 && frameMetadata && !m_req->hdr10plusRequired && RemoveRejectedHDR10Plus(flags))
     ret = drmModeAtomicCommit(m_fd, m_req->Get(), flags | DRM_MODE_ATOMIC_TEST_ONLY, nullptr);
   return ret;
 }
@@ -446,6 +470,12 @@ bool CDRMAtomic::DrmAtomicCommit(int fb_id, int flags, bool rendered, bool video
 
   const bool auditCommit = strict && DVBRIDGE::DiagnosticsEnabled() &&
       (!m_dvCommitReported || m_dvLastCommitRestore != m_dvRestoring);
+  const bool traceRestore = auditCommit && m_dvRestoring && DVBRIDGE::BetaExtensiveDiagnosticsEnabled();
+  if (traceRestore)
+    DVBRIDGE::DiagnosticLog(LOGINFO,
+        "CB1 DRM restore: phase=atomic-test connector={} mode={}x{} clock_khz={} flags={:#x}",
+        m_connector->GetId(), mode->hdisplay, mode->vdisplay, mode->clock, flags);
+  const uint64_t testStart = traceRestore ? DVNowMs() : 0;
   auto ret = TestAtomicFrame(flags, frameMetadata);
   if (ret < 0)
   {
@@ -483,12 +513,19 @@ bool CDRMAtomic::DrmAtomicCommit(int fb_id, int flags, bool rendered, bool video
 
   if (auditCommit)
     ReportDVCommit("atomic-test");
+  if (traceRestore)
+    DVBRIDGE::DiagnosticLog(LOGINFO, "CB1 DRM restore: phase=atomic-submit test_ms={}",
+                           DVNowMs() - testStart);
   if (strict && m_cb1TimingInput >= 0) m_cb1SubmittedNs = DVNowNs();
   {
+    const uint64_t commitStart = traceRestore ? DVNowMs() : 0;
     DVBRIDGE::OverlayTimer timing(DVBRIDGE::OverlayStage::Commit);
     ret = drmModeAtomicCommit(m_fd, m_req->Get(), flags, nullptr);
     const int error = errno;
     timing.Finish();
+    if (traceRestore)
+      DVBRIDGE::DiagnosticLog(LOGINFO, "CB1 DRM restore: phase=atomic-return result={} errno={} commit_ms={}",
+                             ret, ret < 0 ? error : 0, DVNowMs() - commitStart);
     errno = error;
   }
   if (ret < 0)
@@ -595,7 +632,8 @@ void CDRMAtomic::ResetCB1Timing(bool discardSample)
 
 void CDRMAtomic::SetCB1TimingPeriod(uint64_t periodNs)
 {
-  if (!periodNs || periodNs != m_cb1TimingPeriodNs) ResetCB1Timing();
+  if ((!periodNs || periodNs != m_cb1TimingPeriodNs) && !(m_cb1Pending && m_generatedTimingPending))
+    ResetCB1Timing();
   m_cb1TimingPeriodNs = periodNs;
 }
 
@@ -622,6 +660,8 @@ bool CDRMAtomic::CompleteCB1Page(int timeoutMs)
       ioctl(m_cb1OutFence, SYNC_IOC_FILE_INFO, &info) < 0 || info.status <= 0)
   {
     m_cb1Uncertain = true;
+    m_generatedTimingPending=false;
+    m_generatedTiming={};
     ResetCB1Timing();
     ResetCB1PresentationTime();
     ReportDVFailure("display-fence", EIO);
@@ -642,7 +682,7 @@ bool CDRMAtomic::CompleteCB1Page(int timeoutMs)
     }
   }
   m_cb1Headroom.reset();
-  if (m_cb1TimingInput >= 0 && m_cb1TimingPeriodNs && m_cb1CompletedNs)
+  if (m_cb1TimingInput >= 0 && (m_cb1TimingPeriodNs || m_generatedTimingPending) && m_cb1CompletedNs)
   {
     sync_file_info input{};
     std::array<sync_fence_info, 16> details{};
@@ -660,12 +700,16 @@ bool CDRMAtomic::CompleteCB1Page(int timeoutMs)
           completed = std::max(completed, uint64_t(details[i].timestamp_ns));
         }
     }
-    m_cb1Headroom = DVBRIDGE::PresentationHeadroom(previous, completed, m_cb1SubmittedNs,
-        m_cb1CompletedNs, m_cb1TimingPeriodNs);
+    if (m_generatedTimingPending)
+      m_generatedTiming={previous,completed,m_cb1SubmittedNs,m_cb1CompletedNs};
+    else if (m_cb1TimingPeriodNs)
+      m_cb1Headroom = DVBRIDGE::PresentationHeadroom(previous, completed, m_cb1SubmittedNs,
+          m_cb1CompletedNs, m_cb1TimingPeriodNs);
   }
   if (m_cb1TimingInput >= 0) close(m_cb1TimingInput);
   m_cb1TimingInput = -1;
   m_cb1SubmittedNs = 0;
+  m_generatedTimingPending=false;
   close(m_cb1OutFence);
   m_cb1OutFence = -1;
   m_cb1Pending = false;
@@ -701,7 +745,9 @@ bool CDRMAtomic::FlipPageTransactional(struct gbm_bo* bo, bool restore, bool asy
   const bool asynchronous = async && !restore && CanAsyncDVBridge() && m_inFenceFd >= 0;
   // The next render still owns the completed picture's timing sample.
   ResetCB1Timing(false);
-  if (asynchronous && m_cb1TimingPeriodNs)
+  m_generatedTimingPending=asynchronous && m_generatedTimingRequest;
+  if (m_generatedTimingPending) m_generatedTiming={};
+  if (asynchronous && (m_cb1TimingPeriodNs || m_generatedTimingPending))
     m_cb1TimingInput = fcntl(m_inFenceFd, F_DUPFD_CLOEXEC, 3);
   const int flags = (m_need_modeset || m_dvActivating || restore)
                         ? DRM_MODE_ATOMIC_ALLOW_MODESET :
@@ -739,7 +785,14 @@ bool CDRMAtomic::FlipPageWithHDR10Metadata(struct gbm_bo* bo, uint32_t blob)
   if (!fb)
     return false;
 
-  // Treat a new static packet and framebuffer as one color transition.
+  if (!StageFrameHDRMetadata(blob))
+    return false;
+  m_lastPageAccepted = DrmAtomicCommit(fb->fb_id, 0, true, false);
+  return m_lastPageAccepted;
+}
+
+bool CDRMAtomic::StageFrameHDRMetadata(uint32_t blob)
+{
   // Ordinary fallback would submit the new framebuffer with the old packet.
   if (!AddProperty(m_connector, "HDR_OUTPUT_METADATA", blob))
   {
@@ -747,8 +800,7 @@ bool CDRMAtomic::FlipPageWithHDR10Metadata(struct gbm_bo* bo, uint32_t blob)
     return false;
   }
   m_colorRangeTransition = true;
-  m_lastPageAccepted = DrmAtomicCommit(fb->fb_id, 0, true, false);
-  return m_lastPageAccepted;
+  return true;
 }
 
 bool CDRMAtomic::TestFramebuffer(struct gbm_bo* bo)
@@ -786,6 +838,8 @@ void CDRMAtomic::FlipPage(struct gbm_bo* bo, bool rendered, bool videoLayer, boo
     if (!drm_fb)
     {
       m_hdr10plusPacket.reset();
+      if (m_colorRangeTransition)
+        FinishRequest(false);
       CLog::LogF(LOGERROR, "Failed to get a new FBO");
       return;
     }

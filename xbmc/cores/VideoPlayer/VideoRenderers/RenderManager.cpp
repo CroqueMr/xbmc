@@ -46,6 +46,10 @@
 #endif
 #endif
 #ifdef HAVE_DVBRIDGE
+#include "cores/DataCacheCore.h"
+#if defined(HAVE_GBM) && defined(HAS_GLES)
+#include "LinuxRendererGLES.h"
+#endif
 #include "cores/VideoPlayer/DVDCodecs/Video/DVOutputSettings.h"
 #include "cores/VideoPlayer/DVDCodecs/Video/DVPlaybackPolicy.h"
 #include "settings/DisplaySettings.h"
@@ -341,6 +345,7 @@ bool CRenderManager::Configure()
     m_clockSync.Reset();
     m_dvdClock.SetVsyncAdjust(0);
     m_overlays.Reset();
+    OVERLAY::MarkDirty();
     m_overlays.SetStereoMode(m_picture.stereoMode);
 
     m_renderState = STATE_CONFIGURED;
@@ -624,6 +629,10 @@ void CRenderManager::ResetHDR10AIQueue()
 
 void CRenderManager::FrameMove()
 {
+#ifdef HAVE_DVBRIDGE
+  if (m_dvdClock.IsPaused() && DVBRIDGE::RefreshPausedStudioFrame())
+    CServiceBroker::GetGUI()->GetWindowManager().MarkDirty();
+#endif
   if (m_discMenuOnly)
   {
     m_playerPort->UpdateGuiRender(true);
@@ -866,6 +875,9 @@ bool CRenderManager::Flush(bool wait, bool saveBuffers)
 
     if (m_pRenderer)
     {
+#ifdef HAVE_DVBRIDGE
+      CServiceBroker::GetDataCacheCore().ClearPresentedTestImage();
+#endif
       m_overlays.Flush();
       m_discMenuBufferInvalidated = true;
       m_debugRenderer.Flush();
@@ -948,6 +960,9 @@ void CRenderManager::DeleteRenderer()
   {
     CLog::Log(LOGDEBUG, "{} - deleting renderer", __FUNCTION__);
 
+#ifdef HAVE_DVBRIDGE
+    CServiceBroker::GetDataCacheCore().ClearPresentedTestImage();
+#endif
     delete m_pRenderer;
     m_pRenderer = NULL;
   }
@@ -968,6 +983,19 @@ bool CRenderManager::CompositeVideoCapture(KODI::RENDERING::CAPTURE::CaptureResu
 
   return m_pRenderer->CompositeVideoCapture(result);
 }
+
+#ifdef HAVE_DVBRIDGE
+std::shared_ptr<const VideoPicture> CRenderManager::ReferenceTestImage()
+{
+#if defined(HAVE_GBM) && defined(HAS_GLES)
+  auto picture = CServiceBroker::GetDataCacheCore().GetPresentedTestImage();
+  if (!picture)
+    CLog::Log(LOGDEBUG, "CB1 test image unavailable: no eligible confirmed source");
+  return picture;
+#endif
+  return {};
+}
+#endif
 
 void CRenderManager::ServiceVideoCaptures()
 {
@@ -1216,8 +1244,19 @@ void CRenderManager::Render(bool clear, DWORD flags, DWORD alpha, bool gui)
 #if defined(HAVE_GBM)
     if (auto* window = dynamic_cast<KODI::WINDOWING::GBM::CWinSystemGbmDVContext*>(
             CServiceBroker::GetWinSystem()))
+    {
+#if defined(HAVE_DVBRIDGE) && defined(HAS_GLES)
+      const auto* renderer = dynamic_cast<const CLinuxRendererGLES*>(m_pRenderer);
+      window->StageTestImage(renderer && renderer->HasRenderedFrame() ?
+          renderer->ReferenceTestImage(m_presentsource) : nullptr);
+#endif
       window->StageVideoSource(m_pRenderer->HasRenderedFrame() ?
-          m_Queue[m_presentsource].sourceSideData : nullptr);
+          m_Queue[m_presentsource].sourceSideData : nullptr
+#if defined(HAS_GLES)
+          , m_Queue[m_presentsource].pts
+#endif
+          );
+    }
 #endif
   }
 

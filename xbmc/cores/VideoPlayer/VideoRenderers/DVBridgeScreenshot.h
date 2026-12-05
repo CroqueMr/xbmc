@@ -5,27 +5,28 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 namespace DVBRIDGE
 {
 enum class SDRScreenshotFormat { RGBA8, BGRA8, RGBA16, RGB10 };
-// Capture the final SDR target (movie and GUI), normalized to full-range sRGB.
-// ReadFramebufferRegion supplies contiguous rows; preserve their GL order here.
-inline bool DecodeSDRScreenshot(const uint8_t* pixels,unsigned width,unsigned height,
-    SDRScreenshotFormat format,unsigned bits,bool limited,double gamma,uint16_t* out,
+// Normalize scanout range without changing the transfer unless converting SDR to sRGB.
+inline bool DecodeRGBScreenshot(const uint8_t* pixels,unsigned width,unsigned height,
+    SDRScreenshotFormat format,unsigned bits,bool limited,std::optional<double> gamma,uint16_t* out,
     const float (*gamut)[3] = nullptr)
 {
   if (!pixels || !out || !width || !height || bits<8 || bits>16 ||
-      !std::isfinite(gamma) || gamma<1.8 || gamma>2.8) return false;
+      (gamma && (!std::isfinite(*gamma) || *gamma<1.8 || *gamma>2.8))) return false;
   if (format<SDRScreenshotFormat::RGBA8 || format>SDRScreenshotFormat::RGB10) return false;
   const double maximum=(1u<<bits)-1;
   const double offset=limited ? double(16u<<(bits-8))/maximum : 0;
   const double scale=limited ? double(219u<<(bits-8))/maximum : 1;
   const unsigned codeMaximum=format==SDRScreenshotFormat::RGBA16 ? 65535 :
       format==SDRScreenshotFormat::RGB10 ? 1023 : 255;
-  const auto encode=[](double linear) {
+  const auto encode=[gamma](double linear) {
     linear=std::clamp(linear,0.0,1.0);
+    if (!gamma) return static_cast<uint16_t>(std::lround(linear*65535));
     const double srgb=linear<=0.0031308 ? 12.92*linear : 1.055*std::pow(linear,1.0/2.4)-0.055;
     return static_cast<uint16_t>(std::lround(std::clamp(srgb,0.0,1.0)*65535));
   };
@@ -34,7 +35,8 @@ inline bool DecodeSDRScreenshot(const uint8_t* pixels,unsigned width,unsigned he
   for (unsigned code=0;code<=codeMaximum;++code)
   {
     const double value=double(code)/codeMaximum;
-    const double decoded=std::pow(std::clamp((value-offset)/scale,0.0,1.0),gamma);
+    const double normalized=std::clamp((value-offset)/scale,0.0,1.0);
+    const double decoded=gamma ? std::pow(normalized,*gamma) : normalized;
     if (gamut) linear[code]=decoded;
     else transfer[code]=encode(decoded);
   }
@@ -57,6 +59,14 @@ inline bool DecodeSDRScreenshot(const uint8_t* pixels,unsigned width,unsigned he
         format==SDRScreenshotFormat::RGB10 ? 65535 : unsigned(p[3])*257;
   }
   return true;
+}
+
+// Capture the final SDR target, normalized to full-range sRGB.
+inline bool DecodeSDRScreenshot(const uint8_t* pixels,unsigned width,unsigned height,
+    SDRScreenshotFormat format,unsigned bits,bool limited,double gamma,uint16_t* out,
+    const float (*gamut)[3] = nullptr)
+{
+  return DecodeRGBScreenshot(pixels,width,height,format,bits,limited,gamma,out,gamut);
 }
 
 // Readback only: decode the completed Master carrier, including its GUI.

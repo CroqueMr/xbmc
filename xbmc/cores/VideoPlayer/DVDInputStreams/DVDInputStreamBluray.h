@@ -158,6 +158,7 @@ public:
   };
   std::optional<ClipTime> GetClipTime() const;
   bool IsNavigationPlayback() const { return m_navmode; }
+  uint64_t GetPlaylistGeneration() const { return m_playlistGeneration; }
 #if defined(BD_BDJ_PRESENTATION_TIMING)
   void PollBdjEvents();
 #if defined(BD_BDJ_PLAYBACK_CLOCK)
@@ -298,6 +299,7 @@ protected:
   const BLURAY_TITLE* m_title = nullptr;
   BLURAY_TITLE_INFO* m_titleInfo = nullptr;
   uint32_t m_playlist = MAX_PLAYLIST_ID + 1;
+  uint64_t m_playlistGeneration{0};
   BLURAY_CLIP_INFO* m_clip = nullptr;
   uint32_t m_audioStreamNumber{0};
   uint32_t m_pgStreamNumber{0};

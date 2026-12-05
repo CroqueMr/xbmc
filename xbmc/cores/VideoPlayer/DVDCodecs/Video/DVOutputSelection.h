@@ -3,6 +3,7 @@
 #include "DVOutputSettings.h"
 #include "DVPlaybackInfo.h"
 #ifdef HAVE_DVBRIDGE
+#include "cores/VideoPlayer/CB1ProcessingConfig.h"
 #include <algorithm>
 #include <array>
 
@@ -17,6 +18,8 @@ struct OutputSelection
   int lldvFormat{};
   uint64_t lldvEdidGeneration{};
   unsigned lldvRgbScanoutBits{8};
+  std::optional<CB1::Processing::Config> curve{};
+  std::string curveName{};
 };
 
 inline OutputSelection SelectSDRExpansionOutput(const OutputPreferences& preferences,
@@ -25,6 +28,8 @@ inline OutputSelection SelectSDRExpansionOutput(const OutputPreferences& prefere
   const auto policy = preferences.SDRExpansionPolicy();
   if (preferences.sdrSource == SDRSourceMode::Native)
     return {};
+  if (preferences.sdrSource != SDRSourceMode::HDR10 && preferences.sdrSource != SDRSourceMode::DolbyVision)
+    return {OutputRoute::Vanilla, {}, OutputReason::NoGPUProcessing};
   if (!caps.isSDR || caps.stereoSource)
     return {OutputRoute::Vanilla, policy, OutputReason::SourceIneligible};
   const bool dv = preferences.sdrSource == SDRSourceMode::DolbyVision;
@@ -71,7 +76,7 @@ inline OutputSelection SelectOutput(const OutputPreferences& preferences,
             caps.processing[policy.mode].reason : OutputReason::NoGPUProcessing};
       return {OutputRoute::SDR,policy,OutputReason::None};
     }
-    if (policy.mode != DVBRIDGE_MODE_STANDARD && !preferences.ProfileValid(policy.mode))
+    if (policy.mode != DVBRIDGE_MODE_STANDARD && policy.mode != DVBRIDGE_MODE_REFERENCE_COMPACT && !preferences.ProfileValid(policy.mode))
       return {OutputRoute::Vanilla,{},OutputReason::TVProfileRequired};
     if (!caps.nativeDV)
       return {OutputRoute::Vanilla,{},OutputReason::NoDVTransport};

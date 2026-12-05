@@ -117,7 +117,7 @@ void CLog::OnSettingsLoaded()
 {
   const std::shared_ptr<CSettings> settings = CServiceBroker::GetSettingsComponent()->GetSettings();
 #ifdef HAVE_DVBRIDGE
-  DVBRIDGE::SetDetailedDiagnostics(settings->GetInt(CSettings::SETTING_DEBUG_CB1LOGDETAIL) != 0);
+  DVBRIDGE::SetDetailedDiagnostics(settings->GetInt(CSettings::SETTING_DEBUG_CB1LOGDETAIL));
 #endif
   m_componentLogEnabled = settings->GetBool(CSettings::SETTING_DEBUG_EXTRALOGGING);
   SetComponentLogLevel(settings->GetList(CSettings::SETTING_DEBUG_SETEXTRALOGLEVEL));
@@ -132,7 +132,7 @@ void CLog::OnSettingChanged(const std::shared_ptr<const CSetting>& setting)
 #ifdef HAVE_DVBRIDGE
   if (settingId == CSettings::SETTING_DEBUG_CB1LOGDETAIL)
   {
-    DVBRIDGE::SetDetailedDiagnostics(std::static_pointer_cast<const CSettingInt>(setting)->GetValue() != 0);
+    DVBRIDGE::SetDetailedDiagnostics(std::static_pointer_cast<const CSettingInt>(setting)->GetValue());
     return;
   }
 #endif

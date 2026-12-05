@@ -135,6 +135,7 @@ public:
   static std::string GetKernelVersion(void); // only digits with dots
   static std::string GetOsName(bool emptyIfUnknown = false);
   static std::string GetOsVersion(void);
+  static std::string GetOsReleaseValue(const std::string& key);
   static std::string GetOsPrettyNameWithVersion(void);
   static std::string GetUserAgent();
   static std::string GetDeviceName();

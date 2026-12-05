@@ -1,0 +1,100 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+#pragma once
+#include <nlohmann/json.hpp>
+#include <algorithm>
+#include <array>
+#include <charconv>
+#include <cstdint>
+#include <string>
+#include <string_view>
+namespace CB1::Studio
+{
+using Json = nlohmann::json;
+inline bool OriginMatches(std::string_view host, std::string_view origin)
+{
+  if (host.empty() || host.size()>255 || std::any_of(host.begin(),host.end(),[](unsigned char c){
+        return !((c>='a' && c<='z') || (c>='A' && c<='Z') || (c>='0' && c<='9') || c=='.' || c=='-' || c==':' || c=='[' || c==']');
+      })) return false;
+  return (origin.starts_with("http://") && origin.substr(7)==host) ||
+         (origin.starts_with("https://") && origin.substr(8)==host);
+}
+inline constexpr std::array<std::string_view,26> SERVICE_OPERATIONS{
+  "list","profile","advancedPreset","importSettings","previewQuick","importClf","exportClf",
+  "create","update","duplicate","delete","capabilities","assign","saveProfileRules","resolve","validate","state","apply","receipt","cancel",
+  "liveStart","liveUpdate","liveCompare","liveRestore","liveReceipt","liveSave"};
+inline constexpr std::array<std::string_view,14> STUDIO_OPERATIONS{
+  "studioState","catalogue","capture","playback","bypass","logRead","logDownload","sharePrepare","shareCreate","settingsRead","settingsApply","buildInfo","circuitChoices","circuitSwitch"};
+inline bool ServiceOperation(std::string_view op)
+{ return std::find(SERVICE_OPERATIONS.begin(),SERVICE_OPERATIONS.end(),op)!=SERVICE_OPERATIONS.end(); }
+inline bool AllowedOperation(std::string_view op)
+{ return ServiceOperation(op) || std::find(STUDIO_OPERATIONS.begin(),STUDIO_OPERATIONS.end(),op)!=STUDIO_OPERATIONS.end(); }
+inline bool Identifier(std::string_view key)
+{
+  constexpr std::array<std::string_view,18> keys{"id","revision","profileRevision","expectedId","generation","picture","selectionRevision","stream","seq","requestedId","effectiveId","effectiveProfileRevision","rememberedId","connectorId","sourceId","sourceRevision","candidateId","serial"};
+  return std::find(keys.begin(),keys.end(),key)!=keys.end();
+}
+inline bool DecodeIdentifier(Json& v)
+{
+  if(v.is_number_unsigned()) return true;
+  if(v.is_number_integer()) return v.get<int64_t>()>=0;
+  if(!v.is_string()) return false;
+  const auto& s=v.get_ref<const std::string&>();
+  uint64_t n{};
+  if(s.empty() || s.size()>20 || (s.size()>1 && s[0]=='0')) return false;
+  const auto parsed=std::from_chars(s.data(),s.data()+s.size(),n);
+  if(parsed.ec!=std::errc{} || parsed.ptr!=s.data()+s.size()) return false;
+  v=n; return true;
+}
+inline bool DecodeIdentifiers(Json& object)
+{
+  if(object.is_array())
+  {
+    for(auto& v:object) if(!DecodeIdentifiers(v)) return false;
+  }
+  else if(object.is_object())
+  {
+    for(auto it=object.begin();it!=object.end();++it)
+    {
+      if(Identifier(it.key())) { if(!DecodeIdentifier(it.value())) return false; }
+      else if(it.key()=="lldvTarget")
+      {
+        if(!it->is_array() || it->size()!=3) return false;
+        for(auto& v:*it) if(!DecodeIdentifier(v)) return false;
+      }
+      else if(!DecodeIdentifiers(it.value())) return false;
+    }
+  }
+  return true;
+}
+inline bool DecodeRequestIdentifiers(Json& request)
+{
+  // These operations use a bounded symbolic setting identifier, never a
+  // profile ID. Keep the existing numeric identifier contract everywhere else.
+  const auto op=request.value("op",std::string{});
+  if (op=="settingsRead" || op=="buildInfo") return request.size()==2;
+  if (op=="settingsApply")
+    return request.size()==6 && request.contains("id") && request["id"].is_string() &&
+           request["id"].get_ref<const std::string&>().size()<=64 &&
+           request.contains("value") && request.contains("expected") &&
+           request.contains("context") && request["context"].is_string();
+  return DecodeIdentifiers(request);
+}
+inline void EncodeIdentifier(Json& v)
+{
+  if(v.is_number_unsigned() || (v.is_number_integer() && v.get<int64_t>()>=0)) v=std::to_string(v.get<uint64_t>());
+}
+inline void EncodeIdentifiers(Json& object)
+{
+  if(object.is_array()) { for(auto& v:object) EncodeIdentifiers(v); }
+  else if(object.is_object())
+  {
+    for(auto it=object.begin();it!=object.end();++it)
+    {
+      if(Identifier(it.key())) EncodeIdentifier(it.value());
+      else if(it.key()=="assignments" && it->is_object()) { for(auto& v:*it) EncodeIdentifier(v); }
+      else if((it.key()=="lldvTarget" || it.key()=="defaultLldvTarget") && it->is_array()) { for(auto& v:*it) EncodeIdentifier(v); }
+      else EncodeIdentifiers(it.value());
+    }
+  }
+}
+}

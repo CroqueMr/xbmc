@@ -109,6 +109,7 @@ enum ESCALINGMETHOD
   VS_SCALINGMETHOD_FSR1_RCAS,
   VS_SCALINGMETHOD_EXTERNAL_1,
   VS_SCALINGMETHOD_EXTERNAL_2,
+  VS_SCALINGMETHOD_ANIME4K_HQ,
   VS_SCALINGMETHOD_MAX // do not use and keep as last enum value.
 };
 
@@ -159,6 +160,7 @@ private:
       {VS_SCALINGMETHOD_FSR1_RCAS, "FSR 1 EASU + RCAS"},
       {VS_SCALINGMETHOD_EXTERNAL_1, "external 1"},
       {VS_SCALINGMETHOD_EXTERNAL_2, "external 2"},
+      {VS_SCALINGMETHOD_ANIME4K_HQ, "Anime4K"},
   });
 
   static_assert(VS_SCALINGMETHOD_MAX == scalingMethodMap.size(),

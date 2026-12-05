@@ -1,0 +1,62 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+#include "cores/VideoPlayer/VideoRenderers/NativeStudioPeak.h"
+
+#include <gtest/gtest.h>
+
+using namespace CB1::ToneCurves;
+using Shaders::GLES::NativeCurveDomain;
+using KODI::RENDERING::CAPTURE::ReadbackBuffer;
+
+namespace
+{
+uint32_t RGB10(unsigned r, unsigned g, unsigned b)
+{
+  return r | (g << 10) | (b << 20) | (3u << 30);
+}
+
+float Peak(std::initializer_list<uint32_t> words, const NativePeakSignal& signal)
+{
+  ReadbackBuffer buffer;
+  buffer.width = words.size();
+  buffer.height = 1;
+  buffer.stride = buffer.width * sizeof(uint32_t);
+  buffer.format = AV_PIX_FMT_X2BGR10LE;
+  buffer.pixels = std::make_unique<uint8_t[]>(buffer.stride);
+  std::memcpy(buffer.pixels.get(), words.begin(), buffer.stride);
+  return DecodeNativeStudioPeak(buffer, signal);
+}
+} // namespace
+
+TEST(TestNativeStudioPeak, SDRLimitedReferenceBlackAndWhite)
+{
+  const NativePeakSignal signal{NativeCurveDomain::Sdr709, false, 64.0f / 1023, 876.0f / 1023};
+  EXPECT_FLOAT_EQ(Peak({RGB10(64, 64, 64)}, signal), 0);
+  EXPECT_NEAR(Peak({RGB10(512, 512, 512), RGB10(940, 940, 940)}, signal), 100, 0.001f);
+}
+
+TEST(TestNativeStudioPeak, PQDecodesPictureAndNotMaxComponent)
+{
+  const NativePeakSignal signal{NativeCurveDomain::Pq2020, true, 0, 1};
+  EXPECT_NEAR(Peak({RGB10(769, 769, 769)}, signal), 1000, 15);
+  EXPECT_NEAR(Peak({RGB10(1023, 0, 0)}, signal), 2627, 0.01f);
+  EXPECT_NEAR(Peak({RGB10(0, 0, 1023)}, signal), 593, 0.01f);
+}
+
+TEST(TestNativeStudioPeak, HLGReferenceDisplayOOTF)
+{
+  const NativePeakSignal signal{NativeCurveDomain::Hlg2020, true, 0, 1};
+  EXPECT_FLOAT_EQ(Peak({RGB10(0, 0, 0)}, signal), 0);
+  EXPECT_NEAR(Peak({RGB10(512, 512, 512)}, signal), 50.7, 1);
+  EXPECT_NEAR(Peak({RGB10(1023, 0, 0)}, signal), 1000 * std::pow(0.2627f, 1.2f), 0.01f);
+}
+
+TEST(TestNativeStudioPeak, ActualSDRGamutDeterminesLuminance)
+{
+  EXPECT_NEAR(Peak({RGB10(1023, 0, 0)}, {NativeCurveDomain::Sdr709, false, 0, 1}), 21.26, 0.01f);
+  EXPECT_NEAR(Peak({RGB10(1023, 0, 0)}, {NativeCurveDomain::Sdr709, true, 0, 1}), 26.27, 0.01f);
+}
+
+TEST(TestNativeStudioPeak, MissingPixelsAreNotBlack)
+{
+  EXPECT_LT(DecodeNativeStudioPeak({}, {NativeCurveDomain::Pq2020, true, 0, 1}), 0);
+}

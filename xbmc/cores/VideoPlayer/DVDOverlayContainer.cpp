@@ -82,7 +82,8 @@ void CDVDOverlayContainer::CleanUp(double pts)
     // clear takes care of removing them
     // also if stoptime = 0, it means the next subtitles will use its starttime as the stoptime
     // which means we cannot delete overlays with stoptime 0
-    if (!pOverlay->bForced && pOverlay->iPTSStopTime <= pts && pOverlay->iPTSStopTime != 0)
+    if (!pOverlay->bForced && pOverlay->iPTSStopTime != 0 &&
+        pOverlay->iPTSStopTime <= pOverlay->ToOverlayPts(pts, m_subtitleFileTimeOffset))
     {
       //CLog::Log(LOGDEBUG,"CDVDOverlay::CleanUp, removing {}", (int)(pts / 1000));
       //CLog::Log(LOGDEBUG,"CDVDOverlay::CleanUp, remove, start : {}, stop : {}", (int)(pOverlay->iPTSStartTime / 1000), (int)(pOverlay->iPTSStopTime / 1000));

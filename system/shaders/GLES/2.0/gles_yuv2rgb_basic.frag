@@ -182,6 +182,9 @@ void main()
 #if defined(KODI_SDR_OUTPUT_CONVERSION)
   rgb.rgb = encodeSDROutput(rgb.rgb);
 #endif
+#ifdef CB1_NATIVE_CURVE
+  rgb = cb1NativeCorrect(rgb, cb1Range);
+#endif
   gl_FragColor = rgb;
 }
 

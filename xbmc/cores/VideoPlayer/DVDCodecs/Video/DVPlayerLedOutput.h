@@ -23,6 +23,7 @@ inline std::optional<StreamSnapshot::Output> PlayerLedOutput(
       !connector.timingCommitted || packed.format != format ||
       packed.forced != connector.activeForced ||
       packed.rgbScanoutBits != connector.activeRgbScanoutBits ||
+      packed.experimentalPacked12 != connector.activeExperimentalPacked12 ||
       plan.status == DVBRIDGE_CREATIVE_INVALID || plan.status == DVBRIDGE_CREATIVE_UNSUPPORTED ||
       !(LldvBit(format) & LLDV_IMPLEMENTED) ||
       (connector.activeForced && format != LldvFormat::Y422_10) ||
@@ -80,7 +81,8 @@ inline std::optional<StreamSnapshot::Output> PlayerLedOutput(
   output.lldv = Trims{{plan.analysis[1], plan.analysis[2]}, groups,
                       plan.cmv40_status == CB1_CMV40_APPEND, plan.policy.lldv_edid_version,
                       connector.display.primaries,
-                      connector.display.reported, connector.activeForced, encoding};
+                      connector.display.reported, connector.activeForced, encoding,
+                      packed.connectorId, packed.edidGeneration, LldvTransportBit(packed)};
   return output;
 }
 } // namespace DVBRIDGE

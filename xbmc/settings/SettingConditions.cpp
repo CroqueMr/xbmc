@@ -27,8 +27,10 @@
 #include "utils/StringUtils.h"
 #include "windowing/WinSystem.h"
 #ifdef HAVE_DVBRIDGE
+#include "cores/VideoPlayer/CB1ToneCurveChoices.h"
 #include "cores/DataCacheCore.h"
 #include "dialogs/DVPlaybackModes.h"
+#include "cores/VideoPlayer/CB1ToneCurveRuntime.h"
 #include "cores/VideoPlayer/Interface/StreamInfo.h"
 #include "cores/VideoPlayer/DVDCodecs/Video/DVOutputSelection.h"
 #include "cores/VideoPlayer/DVDCodecs/Video/DVStreamTelemetry.h"
@@ -104,6 +106,23 @@ bool HasPowerOffFeature(const std::string& /*condition*/,
 {
   return CServiceBroker::GetPeripherals().SupportsFeature(PERIPHERALS::FEATURE_POWER_OFF);
 }
+
+#ifdef HAVE_DVBRIDGE
+bool UsesAdaptiveProfile(const std::string&, const std::string&, const SettingConstPtr& setting)
+{
+  const auto value = std::dynamic_pointer_cast<const CSettingInt>(setting);
+  if (!value) return false;
+  const bool authored = value->GetId()=="dvbridge.outputmode";
+  if (!authored && value->GetId()!="dvbridge.hdr10source") return false;
+  std::optional<bool> saved;
+  if constexpr (CB1::ToneCurves::AdaptivePresetLab)
+  {
+    const auto profile=CB1::ToneCurves::RunningCurves::Get().ProfileDefaults();
+    saved = authored ? profile.authored : profile.generated;
+  }
+  return DVBRIDGE::AdaptiveDefault(authored,value->GetValue(),saved).value_or(false);
+}
+#endif
 
 bool HasSystemSdrPeakLuminance(const std::string& /*condition*/,
                                const std::string& /*value*/,
@@ -469,6 +488,9 @@ void CSettingConditions::Initialize()
   m_simpleConditions.emplace("has_optical_drive");
 #endif
 
+#ifdef HAVE_DVBRIDGE
+  m_complexConditions.try_emplace("cb1usesadaptiveprofile", UsesAdaptiveProfile);
+#endif
   // add complex conditions
 
   m_complexConditions.try_emplace("addonhassettings", AddonHasSettings);
@@ -520,7 +542,7 @@ void CSettingConditions::DVOutputOptions(const std::shared_ptr<const CSetting>& 
   const bool hlgSource=hlgMenu || setting->GetId()=="dvbridge.hlgsource";
   const bool hdr10PlusMenu=setting->GetId()=="dvbridge.hdr10plusplaybackchoice";
   const bool hdr10Menu=hdr10PlusMenu || setting->GetId()=="dvbridge.hdr10playbackchoice";
-  auto preferences = DVBRIDGE::FrameOutputSettings();
+  auto preferences = inPlayback ? DVBRIDGE::FrameOutputSettings() : DVBRIDGE::DefaultOutputSettings();
   if (!hdr10Menu && !hlgMenu && !menu && !sdrMenu)
   {
     std::lock_guard lock(DVBRIDGE::OutputSettingsMutex());
@@ -529,7 +551,7 @@ void CSettingConditions::DVOutputOptions(const std::shared_ptr<const CSetting>& 
   const auto data=DVBRIDGE::StreamTelemetry::Read();
   auto caps=data.transaction.capabilities;
   auto* window=dynamic_cast<KODI::WINDOWING::GBM::CWinSystemGbmDVContext*>(CServiceBroker::GetWinSystem());
-  const auto available=window ? window->GetDVOutputCapabilities(nullptr, true) : DVBRIDGE::OutputCapabilities{};
+  const auto available=window ? window->GetDVOutputCapabilities(nullptr, preferences, true) : DVBRIDGE::OutputCapabilities{};
   // Global preferences use hardware capabilities, not the current or previous film.
   if ((!menu && !hdr10Menu && !hlgMenu && !sdrMenu) ||
       (!caps.sourceKnown && !data.transaction.identity.Valid()))
@@ -575,13 +597,13 @@ void CSettingConditions::DVOutputOptions(const std::shared_ptr<const CSetting>& 
   // A preference can be deferred while paused; only the renderer admits a frame.
   const bool pendingHDR10Plus=nativeHDR10Plus && !caps.sourceKnown && !data.transaction.identity.Valid();
   const auto& processing=(hdr10Source || hlgSource) && !caps.sourceKnown ? caps.hdr10Processing : caps.processing;
-  constexpr int menuModes[]{5,1,
+  constexpr int menuModes[]{5,DVBRIDGE_MODE_REFERENCE_COMPACT,
       4,0,2,3,6,7,8};
 #ifdef CB1_HAS_HDR10_AI
   constexpr int hdr10MenuModes[]{1,4,0,7};
   constexpr int hdr10PlusMenuModes[]{1,0,0,7};
 #else
-  constexpr int hdr10MenuModes[]{0};
+  constexpr int hdr10MenuModes[]{0,7};
   constexpr int hdr10PlusMenuModes[]{0,0};
 #endif
 #ifdef CB1_HAS_HDR10_AI
@@ -600,7 +622,7 @@ void CSettingConditions::DVOutputOptions(const std::shared_ptr<const CSetting>& 
         hdr10Source ? (option.value==1 || option.value==3 ? 1 : option.value==2 ? 4 : option.value==4 ? 7 : 0) :
         (menu || playback) ? (option.value>=0 && option.value<int(std::size(menuModes)) ? menuModes[option.value] : 0) :
         method ? (option.value==0 ? 2 : option.value==1 ? 3 : option.value==2 ? 6 : 0) :
-        (option.value==0 ? 1 : option.value==1 ? 2 : option.value==3 || option.value==5 ? 4 : option.value==4 ? 5 : option.value==6 ? 7 : option.value==7 ? 8 : 0);
+        (option.value==0 ? DVBRIDGE_MODE_REFERENCE_COMPACT : option.value==1 ? 2 : option.value==3 || option.value==5 ? 4 : option.value==4 ? 5 : option.value==6 ? 7 : option.value==7 ? 8 : 0);
     auto reason=DVBRIDGE::OutputReason::None;
     const bool guided = hdr10PlusSource && (hdr10PlusMenu ? option.value==0 : option.value==3);
     if (sdrSource)
@@ -609,14 +631,33 @@ void CSettingConditions::DVOutputOptions(const std::shared_ptr<const CSetting>& 
       if (!sdrMenu || !caps.sourceKnown) sdrCaps.isSDR=true;
       if (sdrMenu && !caps.sourceKnown) sdrCaps.processingKnown=false;
       auto sdrPreferences=preferences;
-      sdrPreferences.sdrSource=static_cast<DVBRIDGE::SDRSourceMode>(option.value);
-      reason=DVBRIDGE::SelectSDRExpansionOutput(sdrPreferences,sdrCaps).reason;
+      int sdrOutput=option.value;
+      if (sdrMenu)
+      {
+#ifdef CB1_HAS_HDR10_AI
+        constexpr bool ai=true;
+#else
+        constexpr bool ai=false;
+#endif
+        const auto choices=CB1::ToneCurves::PlaybackChoices(CB1::ToneCurves::CurveSource::Sdr,ai);
+        if (option.value<0 || option.value>=static_cast<int>(choices.size()))
+          continue;
+        sdrOutput=choices[option.value].output;
+      }
+      sdrPreferences.sdrSource=static_cast<DVBRIDGE::SDRSourceMode>(sdrOutput);
+      if (sdrOutput==1 || sdrOutput==2)
+        reason=DVBRIDGE::SelectSDRExpansionOutput(sdrPreferences,sdrCaps).reason;
+#if !defined(HAS_GLES)
+      else if (sdrOutput==CB1::ToneCurves::CUSTOM_SDR || sdrOutput==CB1::ToneCurves::CUSTOM_HDR10)
+        reason=DVBRIDGE::OutputReason::NoGPUProcessing;
+#endif
     }
     else if (hdr10PlusSource && option.value == nativeHDR10PlusChoice && !caps.hdr10plus)
       reason=DVBRIDGE::OutputReason::NoHDR10PlusTransport;
     else if (mode)
     {
-      const bool dv=mode==1 || mode==4 || mode==5;
+      const bool dv=mode==DVBRIDGE_MODE_STANDARD || mode==DVBRIDGE_MODE_ENHANCED_DV ||
+          dvbridge_mode_native_reference(mode);
       if (caps.hdr10AIMemoryLimited && (hdr10Source || hlgSource) && dv)
         reason=DVBRIDGE::OutputReason::InsufficientAIMemory;
       else if (guided && hdr10Menu && !(pendingHDR10Plus || (caps.sourceKnown && caps.isHDR10Plus)))

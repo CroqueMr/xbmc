@@ -8,10 +8,11 @@
 #include <string>
 
 enum class VideoOutputType { SDR, HDR10, HLG, DolbyVision, HDR10Plus };
+enum class VideoSdrSource { Unknown, HLG, HDR10Plus };
 enum class VideoProcessingReason { None, NoDVTransport, NoHDR10Transport,
   NoGPUProcessing, SourceIneligible, TVProfileRequired, ActivationFailed, RestoreFailed,
   NoHDR10PlusTransport, SDRTargetInvalid, ProcessingPending, NoPlayerLedTransport,
-  HDR10LinkDepthTooLow, TVLedModeRejected, InsufficientAIMemory };
+  HDR10LinkDepthTooLow, TVLedModeRejected, InsufficientAIMemory, HDR10PlusAuthoredGuidance };
 enum class VideoCreativeStatus { Invalid, Unsupported, Neutral, Ready };
 
 // How the decoder tagged the picture: FFmpeg AVColor* codes, -1 when unknown.
@@ -75,6 +76,9 @@ struct VideoProcessingInfo
     bool forcedTransport{};
     enum class Encoding { YCbCr422, RGB, YCbCr444 };
     Encoding encoding{Encoding::YCbCr422};
+    uint32_t connectorId{};
+    uint64_t edidGeneration{};
+    unsigned transportBit{};
   };
   struct Output
   {
@@ -86,6 +90,7 @@ struct VideoProcessingInfo
     unsigned sdrHDRInputUsed{}; // MDCV min/max, MaxCLL fallback, HDR10+ max/avg: bits 1/2/4/8/16.
     std::array<float,4> sdrHDRInputValues{}; // Imported scene_max RGB and scene_avg, in nits.
     uint64_t revision{}, stream{}, picture{};
+    uint64_t selectionRevision{}; // Accepted selector, independent of the render configuration generation.
     uint32_t format{};
     unsigned width{}, height{};
     float refresh{};
@@ -104,8 +109,13 @@ struct VideoProcessingInfo
     std::string aiModel{};
     std::array<unsigned,3> aiBaseline{};
     std::array<unsigned,3> emittedL1{};
-    std::string engine, circuit;
+    std::string engine, circuit, toneCurve{};
+    uint64_t toneCurveId{}, toneCurveRevision{};
+    std::optional<bool> nativeCurveGeometry{};
+    int nativeCurveCircuit{-1}, nativeCurveReason{};
+    int renderingCircuit{};
     std::optional<PlayerLed> lldv{};
+    VideoSdrSource sdrSource{VideoSdrSource::Unknown};
   } output;
   std::optional<VideoOutputType> outputType;
   int nativeHDR10PlusFallbackLabel{};

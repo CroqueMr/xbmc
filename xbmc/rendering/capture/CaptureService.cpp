@@ -9,9 +9,16 @@
 #include "CaptureService.h"
 
 #include "rendering/capture/CaptureHandle.h"
+#include "rendering/capture/CaptureConvert.h"
+#include "rendering/capture/StudioReferenceCarrier.h"
 #include "utils/log.h"
 
 #include <mutex>
+
+extern "C"
+{
+#include <libswscale/swscale.h>
+}
 
 namespace KODI
 {
@@ -23,6 +30,9 @@ namespace CAPTURE
 CCaptureService::~CCaptureService()
 {
   FailAll();
+#if LIBSWSCALE_BUILD >= AV_VERSION_INT(9, 0, 100)
+  sws_free_context(&m_studioSws);
+#endif
 }
 
 std::unique_ptr<CCaptureHandle> CCaptureService::Submit(const CaptureSpec& spec,
@@ -52,6 +62,43 @@ std::unique_ptr<CCaptureHandle> CCaptureService::Submit(const CaptureSpec& spec,
   return std::make_unique<CCaptureHandle>(*this, std::move(request));
 }
 
+StudioCaptureStatus CCaptureService::CaptureStudio(CaptureResult& sdr, bool framePeak)
+{
+  std::unique_lock lock(m_studioLock, std::try_to_lock);
+  if (!lock || std::chrono::steady_clock::now() < m_studioNext)
+    return StudioCaptureStatus::BUSY;
+
+  m_studioNext = std::chrono::steady_clock::now() + std::chrono::milliseconds(500);
+  CaptureSpec spec{CaptureContent::COMPOSITE, CaptureCadence::ONESHOT, StudioCaptureWidth, StudioCaptureHeight,
+                   CaptureFormat::NATIVE, true, framePeak};
+  auto handle = Submit(spec);
+  if (!handle->Wait(std::chrono::milliseconds(750)))
+    return StudioCaptureStatus::UNAVAILABLE;
+
+  auto result = handle->GetResult();
+  if (!result.identity.Valid() || !result.pixels || !result.width || !result.height ||
+      result.width > spec.width || result.height > spec.height)
+    return StudioCaptureStatus::UNAVAILABLE;
+  // The managed tap has already proved this presentation. Decode its owned
+  // carrier here, on the HTTP capture consumer, not before the EGL swap.
+  if (!DecodeStudioReferenceCarrier(result) || !result.colorEncodingVerified)
+    return StudioCaptureStatus::UNAVAILABLE;
+
+  // Ordinary full-range sRGB is already the browser encoding; the same
+  // checked CMS as screenshots handles PQ/HLG or limited/wide-gamut SDR.
+  if (result.color.primaries == AVCOL_PRI_BT709 &&
+      result.color.transfer == AVCOL_TRC_IEC61966_2_1 &&
+      result.color.range == AVCOL_RANGE_JPEG)
+    sdr = result;
+  else if (!CaptureToDisplaySDR(result, sdr, &m_studioSws))
+    return StudioCaptureStatus::UNAVAILABLE;
+  sdr.identity = result.identity;
+  sdr.frameInputPeakNits = framePeak ? result.frameInputPeakNits : -1.0f;
+  sdr.frameSourcePeakNits = framePeak ? result.frameSourcePeakNits : -1.0f;
+  sdr.frameOutputPeakNits = framePeak ? result.frameOutputPeakNits : -1.0f;
+  return StudioCaptureStatus::OK;
+}
+
 bool CCaptureService::LatchFrame()
 {
   if (!m_hasPending.load(std::memory_order_acquire) && m_stack.empty())
@@ -69,14 +116,18 @@ bool CCaptureService::LatchFrame()
                            request->state == CaptureState::FAILED;
                   });
 
-    // arriving requests push onto the stack top in submission order; each
-    // forces one frame so an idle GUI still renders something to tap
+    // Ordinary requests push to the top; Studio stays below them. A new
+    // active request forces one frame so an idle GUI renders something to tap.
     for (auto& request : m_pending)
     {
       if (request->state != CaptureState::PENDING)
         continue;
-      m_stack.push_back(request);
-      needsFrame = true;
+      if (request->spec.studio)
+        m_stack.insert(m_stack.begin(), request);
+      else
+        m_stack.push_back(request);
+      // A waiting Studio request never interrupts a normal capture.
+      needsFrame |= !request->spec.studio || m_stack.size() == 1;
     }
     m_pending.clear();
 
@@ -89,8 +140,14 @@ bool CCaptureService::LatchFrame()
         request->state = CaptureState::PENDING;
     }
     std::shared_ptr<CaptureRequest> latchedRequest;
-    if (!m_stack.empty())
-      latchedRequest = m_stack.back();
+    for (auto it = m_stack.rbegin(); it != m_stack.rend(); ++it)
+    {
+      if ((*it)->state == CaptureState::PENDING)
+      {
+        latchedRequest = *it;
+        break;
+      }
+    }
 
     if (latchedRequest)
     {
@@ -125,6 +182,53 @@ std::vector<std::shared_ptr<CaptureRequest>> CCaptureService::TakeActive(Capture
   return matches;
 }
 
+bool CCaptureService::TakeStudioPeakRequest(bool retry)
+{
+  if (m_stack.empty())
+    return false;
+  std::unique_lock lock(m_lock);
+  for (auto& request : m_stack)
+  {
+    if (request->state != CaptureState::LATCHED)
+      continue;
+    if (!request->spec.studio || !request->spec.studioPeak || (request->studioPeakTaken && !retry))
+      return false;
+    request->studioPeakTaken = true;
+    return true;
+  }
+  return false;
+}
+
+std::shared_ptr<CaptureRequest> CCaptureService::StudioPeakRequest()
+{
+  if (m_stack.empty())
+    return {};
+  std::unique_lock lock(m_lock);
+  for (const auto& request : m_stack)
+  {
+    if (request->state == CaptureState::LATCHED)
+      return request->spec.studio && request->spec.studioPeak ? request : nullptr;
+  }
+  return {};
+}
+
+std::shared_ptr<CaptureRequest> CCaptureService::ClaimStudio()
+{
+  if (m_stack.empty())
+    return {};
+  std::unique_lock lock(m_lock);
+  for (auto& request : m_stack)
+  {
+    if (request->state != CaptureState::LATCHED)
+      continue;
+    if (!request->spec.studio)
+      return {};
+    request->state = CaptureState::IN_FLIGHT;
+    return request;
+  }
+  return {};
+}
+
 void CCaptureService::Complete(const std::shared_ptr<CaptureRequest>& request, CaptureResult result)
 {
   bool dispatch = false;
@@ -132,7 +236,7 @@ void CCaptureService::Complete(const std::shared_ptr<CaptureRequest>& request, C
 
   {
     std::unique_lock lock(m_lock);
-    if (request->state == CaptureState::LATCHED)
+    if (request->state == CaptureState::LATCHED || request->state == CaptureState::IN_FLIGHT)
     {
       request->result = result;
       request->deliveries++;
@@ -174,7 +278,8 @@ void CCaptureService::Fail(const std::shared_ptr<CaptureRequest>& request)
 
   {
     std::unique_lock lock(m_lock);
-    if (request->state == CaptureState::LATCHED || request->state == CaptureState::PENDING)
+    if (request->state == CaptureState::LATCHED || request->state == CaptureState::PENDING ||
+        request->state == CaptureState::IN_FLIGHT)
     {
       request->state = CaptureState::FAILED;
       failed = true;
@@ -205,7 +310,9 @@ void CCaptureService::FrameComplete()
     {
       if (request->state != CaptureState::LATCHED)
         continue;
-      if (!request->served)
+      // A managed presentation can occur on a later render iteration. Studio has
+      // its own bounded waiter; do not fail it merely because a GUI frame drew.
+      if (!request->served && !request->spec.studio)
         unserved = request;
       break; // at most one request is latched per frame
     }
@@ -261,7 +368,8 @@ void CCaptureService::FailAll()
 
     for (auto& request : m_stack)
     {
-      if (request->state == CaptureState::LATCHED || request->state == CaptureState::PENDING)
+      if (request->state == CaptureState::LATCHED || request->state == CaptureState::PENDING ||
+        request->state == CaptureState::IN_FLIGHT)
         request->state = CaptureState::FAILED;
     }
     all.insert(all.end(), m_stack.begin(), m_stack.end());

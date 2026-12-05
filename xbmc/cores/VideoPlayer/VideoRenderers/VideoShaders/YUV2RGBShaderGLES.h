@@ -10,6 +10,7 @@
 
 #include "ConversionMatrix.h"
 #include "ShaderFormats.h"
+#include "NativeCurveDomain.h"
 #include "cores/VideoSettings.h"
 #include "guilib/Shader.h"
 #include "utils/TransformMatrix.h"
@@ -45,6 +46,11 @@ class BaseYUV2RGBGLSLShader : public CGLSLShaderProgram
                            GLuint ditherTex,
                            unsigned int ditherDepth,
                            int ditherSize);
+    void CopyDitherUniformsFrom(const BaseYUV2RGBGLSLShader& source)
+    {
+      SetDitherUniforms(source.m_ditherEnabled, source.m_ditherTex, source.m_ditherDepth,
+                        source.m_ditherSize);
+    }
     void SetDisplayMetadata(bool hasDisplayMetadata,
                             const AVMasteringDisplayMetadata& displayMetadata,
                             bool hasLightMetadata,
@@ -135,7 +141,8 @@ class BaseYUV2RGBGLSLShader : public CGLSLShaderProgram
                              AVColorPrimaries srcPrimaries,
                              bool toneMap,
                              ETONEMAPMETHOD toneMapMethod,
-                             bool dither = false);
+                             bool dither = false,
+                             NativeCurveDomain nativeCurve = NativeCurveDomain::None);
   };
 
   class YUV2RGBBobShader : public BaseYUV2RGBGLSLShader

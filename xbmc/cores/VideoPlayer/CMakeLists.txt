@@ -69,6 +69,11 @@ if("webos" IN_LIST CORE_PLATFORM_NAME_LC)
                         VideoPlayerWebOS.h)
 endif()
 
+if(ENABLE_DVBRIDGE)
+  list(APPEND SOURCES CB1ToneCurveCapture.cpp)
+  list(APPEND HEADERS CB1ToneCurveCapture.h)
+endif()
+
 core_add_library(VideoPlayer)
 if(ENABLE_DVBRIDGE)
   target_link_libraries(${CORE_LIBRARY} PRIVATE dvbridge_core)

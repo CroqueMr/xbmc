@@ -45,15 +45,22 @@ bool CScreenshotSurfaceGL::Read(const ScreenshotContext& ctx)
   logicalPQ = KODI::WINDOWING::GBM::HasDVBridgeScreenshot(ctx.winSystem);
   if (logicalPQ)
   {
-    if (!KODI::WINDOWING::GBM::ReadDVBridgeScreenshot(ctx.winSystem,buffer))
+    if (!(ctx.maxWidth && ctx.maxHeight
+              ? KODI::WINDOWING::GBM::ReadScaledDVBridgeScreenshot(ctx.winSystem, buffer,
+                                                                  ctx.maxWidth, ctx.maxHeight)
+              : KODI::WINDOWING::GBM::ReadDVBridgeScreenshot(ctx.winSystem, buffer)))
       return false;
   }
 #endif
 
   // window rows are bottom-up: flip to top-down
-  const bool read = logicalPQ || ReadFramebufferRegion(viewport[0], viewport[1], static_cast<unsigned int>(viewport[2]),
-                             static_cast<unsigned int>(viewport[3]),
-                             ctx.winSystem.GetOutputBitDepth(), true, buffer);
+  const bool read = logicalPQ ||
+      (ctx.maxWidth && ctx.maxHeight
+           ? ReadScaledFramebufferRegion(viewport[0], viewport[1], viewport[2], viewport[3],
+                                         ctx.maxWidth, ctx.maxHeight,
+                                         ctx.winSystem.GetOutputBitDepth(), true, buffer)
+           : ReadFramebufferRegion(viewport[0], viewport[1], viewport[2], viewport[3],
+                                   ctx.winSystem.GetOutputBitDepth(), true, buffer));
   if (!read)
     return false;
 

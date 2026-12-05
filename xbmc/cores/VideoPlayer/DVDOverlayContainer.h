@@ -55,6 +55,10 @@ public:
    */
   void Flush();
 
+  // Call with the overlay container locked, so cleanup and rendering use the same offset.
+  void SetSubtitleFileTimeOffset(double offset) { m_subtitleFileTimeOffset = offset; }
+  double GetSubtitleFileTimeOffset() const { return m_subtitleFileTimeOffset; }
+
   void CleanUp(double pts); // validates all overlays against current pts
   size_t GetSize();
   size_t GetSize(DVDOverlaySource source);
@@ -68,4 +72,5 @@ private:
   VecOverlays::iterator Remove(VecOverlays::iterator itOverlay); // removes a specific overlay
 
   VecOverlays m_overlays;
+  double m_subtitleFileTimeOffset{0.0};
 };

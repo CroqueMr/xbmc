@@ -70,6 +70,7 @@ extern "C"
 #include <unistd.h>
 #ifdef HAVE_DVBRIDGE
 #include "DVBridgeCapture.h"
+#include "rendering/capture/CaptureTypes.h"
 #include <fstream>
 #include "application/ApplicationComponents.h"
 #include "application/ApplicationPlayer.h"
@@ -97,7 +98,7 @@ float CWinSystemGbmGLContext::GetDisplayLatency()
   // Native policy changes commit synchronously without changing the configured queue depth.
   const bool authored = CB1AsyncAvailable() && !m_hdrConversion && !m_dvBridge->Advanced() &&
       (m_dvSelection.policy.mode == DVBRIDGE_MODE_STANDARD ||
-       m_dvSelection.policy.mode == DVBRIDGE_MODE_MASTER_REFERENCE);
+       dvbridge_mode_native_reference(m_dvSelection.policy.mode));
   const auto context = authored ? m_dvBridge->GetContext() : nullptr;
   if (CB1AsyncPlayback() || (context && context->AsyncPreparationConfigured()))
   {
@@ -666,6 +667,7 @@ void CWinSystemGbmGLContext::PresentFrame(bool rendered, bool videoLayer)
     if (m_dvFrame && m_dvBridge && m_dvBridge->ResolveHDR10(UseLimitedColor()))
     {
       submitted = m_dvBridge->CaptureSubmission();
+      m_managedStudio.Begin(*this, *m_dvBridge, submitted.sequence);
       submitted.sourceSideData = m_videoSourceSideData;
       const bool pascal = m_pascalHDRMode == PascalHDRMode::Conversion;
       const bool asynchronous = !signalChange && !pascal && CreateCB1GPUFence(submitted);
@@ -719,8 +721,11 @@ void CWinSystemGbmGLContext::PresentFrame(bool rendered, bool videoLayer)
       else if (asynchronous || pascal)
         std::dynamic_pointer_cast<CDRMAtomic>(m_DRM)->FlipPageTransactional(nullptr);
     }
-    if (m_dvBridge && m_dvBridge->Presented(presented,submitted))
+    const bool studioConfirmed = m_dvBridge && m_dvBridge->Presented(presented,submitted);
+    if (studioConfirmed)
     {
+      if (m_studioCapturePending)
+        m_studioCaptureAccepted = true;
       PublishVideoSource(true, submitted.sourceSideData);
       m_previousSourceStream = m_preparedSource.stream;
       m_previousSourcePts = m_preparedSourcePts;
@@ -729,7 +734,11 @@ void CWinSystemGbmGLContext::PresentFrame(bool rendered, bool videoLayer)
       DVBRIDGE::StreamTelemetry::NativeFormat(
           {submitted.identity.stream,submitted.identity.picture,submitted.identity.revision},
           plane ? plane->GetFormat() : 0,m_nWidth,m_nHeight,m_DRM->GetCurrentMode().fRefreshRate);
-      DVBRIDGE::StreamTelemetry::PublishNativeInfo(submitted.informationGeneration);
+      DVBRIDGE::StreamTelemetry::PublishNativeInfo(submitted.informationGeneration, m_studioCapturePending);
+    }
+    {
+      const auto drm = std::dynamic_pointer_cast<CDRMAtomic>(m_DRM);
+      m_managedStudio.Presented(submitted.sequence, studioConfirmed, drm && drm->HasPendingCB1Page());
     }
     if (presented)
     {
@@ -766,6 +775,7 @@ void CWinSystemGbmGLContext::PresentFrame(bool rendered, bool videoLayer)
     if (m_dvFrame && m_dvBridge && m_dvBridge->Pack(0, m_nWidth, m_nHeight, true))
     {
       submitted = m_dvBridge->CaptureSubmission();
+      m_managedStudio.Begin(*this, *m_dvBridge, submitted.sequence);
       submitted.sourceSideData = m_videoSourceSideData;
       const bool asynchronous = CreateCB1GPUFence(submitted);
       if (!asynchronous && !m_dvBridge->Advanced()) glFinish();
@@ -786,7 +796,7 @@ void CWinSystemGbmGLContext::PresentFrame(bool rendered, bool videoLayer)
           if (presented)
           {
             if (m_dvSelection.route == DVBRIDGE::OutputRoute::NativeDV &&
-                m_dvSelection.policy.mode == DVBRIDGE_MODE_MASTER_REFERENCE)
+                dvbridge_mode_native_reference(m_dvSelection.policy.mode))
             {
               m_lastMasterConnector = drm->GetConnector()->GetId();
               m_lastMasterPresentationMs = DVBRIDGE::DiagnosticNowMs();
@@ -815,8 +825,11 @@ void CWinSystemGbmGLContext::PresentFrame(bool rendered, bool videoLayer)
       }
       else if (asynchronous) drm->FlipPageTransactional(nullptr);
     }
-    if (m_dvBridge && m_dvBridge->Presented(presented,submitted))
+    const bool studioConfirmed = m_dvBridge && m_dvBridge->Presented(presented,submitted);
+    if (studioConfirmed)
     {
+      if (m_studioCapturePending)
+        m_studioCaptureAccepted = true;
       PublishVideoSource(true, submitted.sourceSideData);
       m_previousSourceStream = m_preparedSource.stream;
       m_previousSourcePts = m_preparedSourcePts;
@@ -825,7 +838,11 @@ void CWinSystemGbmGLContext::PresentFrame(bool rendered, bool videoLayer)
       DVBRIDGE::StreamTelemetry::NativeFormat(
           {submitted.identity.stream,submitted.identity.picture,submitted.identity.revision},
           plane ? plane->GetFormat() : 0,m_nWidth,m_nHeight,m_DRM->GetCurrentMode().fRefreshRate);
-      DVBRIDGE::StreamTelemetry::PublishNativeInfo(submitted.informationGeneration);
+      DVBRIDGE::StreamTelemetry::PublishNativeInfo(submitted.informationGeneration, m_studioCapturePending);
+    }
+    {
+      const auto drm = std::dynamic_pointer_cast<CDRMAtomic>(m_DRM);
+      m_managedStudio.Presented(submitted.sequence, studioConfirmed, drm && drm->HasPendingCB1Page());
     }
     if (presented)
     {
@@ -1047,6 +1064,7 @@ bool CWinSystemGbmGLContext::PresentPlayerLedFrame()
       m_dvBridge->PackPlayerLed(transport))
   {
     submission = m_dvBridge->CaptureSubmission();
+    m_managedStudio.Begin(*this, *m_dvBridge, submission.sequence);
     submission.sourceSideData = m_videoSourceSideData;
     // Format changes always commit synchronously. Once the link is stable,
     // use the same acquire/retire fences as the other CB1 circuits.
@@ -1077,8 +1095,15 @@ bool CWinSystemGbmGLContext::PresentPlayerLedFrame()
   }
   else if (!frame || !FinishPlayerLedFrame(*frame, m_preparedSourcePts))
   {
+    m_managedStudio.Finish(false);
     m_dvActivating = true;
     RejectDVOutputSurface();
+  }
+  else if (m_studioCapturePending)
+  {
+    // The current synchronous frame was confirmed, not a delayed CPU/page receipt.
+    DVBRIDGE::StreamTelemetry::PublishNativeInfo(frame->submission.informationGeneration, true);
+    m_studioCaptureAccepted = true;
   }
   return true;
 }
@@ -1167,10 +1192,12 @@ bool CWinSystemGbmGLContext::CompleteDVBridgePage(int timeoutMs)
     m_cb1DisplayedSource = m_cb1PageSource;
     m_cb1PageSource = {};
   }
+  m_managedStudio.CompletePage();
   if (!m_playerLedPage) return true;
   auto frame = std::move(*m_playerLedPage);
   m_playerLedPage.reset();
   if (FinishPlayerLedFrame(frame, m_playerLedPagePts)) return true;
+  m_managedStudio.Finish(false);
   m_dvActivating = true;
   RejectDVOutputSurface();
   return false;
@@ -1203,6 +1230,7 @@ bool CWinSystemGbmGLContext::FinishPlayerLedFrame(
   m_dvActivating = false;
   if (auto drm = std::dynamic_pointer_cast<CDRMAtomic>(m_DRM)) drm->SetDVActivationPending(false);
   m_hdrDeepColorPrevious.reset();
+  m_managedStudio.Presented(submission.sequence, true);
   return true;
 }
 
@@ -2365,11 +2393,11 @@ DVBRIDGE::OutputCapabilities CWinSystemGbmGLContext::GetDVOutputCapabilities(
       caps.processing[mode] = {false, DVBRIDGE::OutputReason::SourceIneligible};
     else if (mode == DVBRIDGE_MODE_HDR10_BASIC && !basic)
       caps.processing[mode] = {false, DVBRIDGE::OutputReason::SourceIneligible};
-    else if ((mode == DVBRIDGE_MODE_MASTER_REFERENCE || mode == DVBRIDGE_MODE_PLAYER_LED) && caps.processing[mode].usable)
+    else if ((dvbridge_mode_native_reference(mode) || mode == DVBRIDGE_MODE_PLAYER_LED) && caps.processing[mode].usable)
     {
       pl_cb1_dovi_reference raw{};
       if(cb1_master_reference_map(&raw,metadata.Data(),metadata.Size(),paired)!=CB1_MASTER_READY ||
-         (mode == DVBRIDGE_MODE_MASTER_REFERENCE && !cb1_master_reference_transport(metadata.Data(),metadata.Size())))
+         (dvbridge_mode_native_reference(mode) && !cb1_master_reference_transport(metadata.Data(),metadata.Size())))
         caps.processing[mode]={false,DVBRIDGE::OutputReason::SourceIneligible};
       const auto masterChroma = picture->chroma_position == AVCHROMA_LOC_UNSPECIFIED ?
           (picture->doviSourceInfo.profile == 7 ? AVCHROMA_LOC_TOPLEFT : AVCHROMA_LOC_LEFT) : picture->chroma_position;
@@ -2486,7 +2514,7 @@ bool CWinSystemGbmGLContext::RetainNativeDVOutput(const VideoPicture& picture)
 
   const auto preferences = DVBRIDGE::FrameOutputSettings();
   if (preferences.output != DVBRIDGE::OutputMode::MasterReference ||
-      m_dvSelection.policy.mode != DVBRIDGE_MODE_MASTER_REFERENCE ||
+      !dvbridge_mode_native_reference(m_dvSelection.policy.mode) ||
       m_dvSelection.policy.revision != preferences.revision || !SupportsDVOutputMode())
     return false;
 
@@ -3819,6 +3847,61 @@ bool KODI::WINDOWING::GBM::ReadDVBridgeScreenshot(CWinSystemBase& window, KODI::
   return gbm && gbm->ReadDVBridgeScreenshot(out, videoOnly);
 }
 
+bool CWinSystemGbmGLContext::ReadScaledDVBridgeScreenshot(KODI::RENDERING::CAPTURE::ReadbackBuffer& out,
+                                             unsigned int width, unsigned int height)
+{
+  return m_dvFrame && m_dvBridge && m_dvBridge->ReadScaledScreenshot(out, width, height);
+}
+
+bool KODI::WINDOWING::GBM::ReadScaledDVBridgeScreenshot(CWinSystemBase& window,
+    KODI::RENDERING::CAPTURE::ReadbackBuffer& out, unsigned int width, unsigned int height)
+{
+  auto* gbm = dynamic_cast<CWinSystemGbmGLContext*>(&window);
+  return gbm && gbm->ReadScaledDVBridgeScreenshot(out, width, height);
+}
+
+KODI::RENDERING::CAPTURE::StudioFrameIdentity CWinSystemGbmGLContext::StudioScreenshotIdentity()
+{
+  if (HasDVBridgeScreenshot() && m_dvFrame && m_dvBridge)
+  {
+    const auto identity = m_dvBridge->StudioScreenshotIdentity();
+    m_studioCapturePending = identity.Valid();
+    m_studioCaptureAccepted = false;
+    return identity;
+  }
+
+  return {};
+}
+
+KODI::RENDERING::CAPTURE::StudioFrameIdentity KODI::WINDOWING::GBM::StudioScreenshotIdentity(CWinSystemBase& window)
+{
+  auto* gbm = dynamic_cast<CWinSystemGbmGLContext*>(&window);
+  return gbm ? gbm->StudioScreenshotIdentity() : KODI::RENDERING::CAPTURE::StudioFrameIdentity{};
+}
+
+float KODI::WINDOWING::GBM::StudioInputPeak(CWinSystemBase& window, const KODI::RENDERING::CAPTURE::StudioFrameIdentity& id)
+{
+  auto* gbm = dynamic_cast<CWinSystemGbmGLContext*>(&window);
+  return gbm ? gbm->StudioInputPeak(id) : -1.0f;
+}
+
+float KODI::WINDOWING::GBM::StudioSourcePeak(CWinSystemBase& window, const KODI::RENDERING::CAPTURE::StudioFrameIdentity& id)
+{
+  auto* gbm = dynamic_cast<CWinSystemGbmGLContext*>(&window);
+  return gbm ? gbm->StudioSourcePeak(id) : -1.0f;
+}
+float KODI::WINDOWING::GBM::StudioOutputPeak(CWinSystemBase& window, const KODI::RENDERING::CAPTURE::StudioFrameIdentity& id)
+{
+  auto* gbm = dynamic_cast<CWinSystemGbmGLContext*>(&window);
+  return gbm ? gbm->StudioOutputPeak(id) : -1.0f;
+}
+
+bool KODI::WINDOWING::GBM::StudioScreenshotConfirmed(CWinSystemBase& window)
+{
+  auto* gbm = dynamic_cast<CWinSystemGbmGLContext*>(&window);
+  return gbm && gbm->StudioScreenshotConfirmed();
+}
+
 bool CWinSystemGbmGLContext::CB1AsyncAvailable() const
 {
   const auto drm = std::dynamic_pointer_cast<CDRMAtomic>(m_DRM);
@@ -3845,6 +3928,9 @@ int CWinSystemGbmGLContext::ExportCB1GPUFence()
 
 bool CWinSystemGbmGLContext::CreateCB1GPUFence(const CDVBridgeGLES::Submission& submission)
 {
+  // The composite readback is tied to the synchronously accepted page.
+  if (m_studioCapturePending)
+    return false;
 #if defined(EGL_ANDROID_native_fence_sync) && defined(EGL_KHR_fence_sync)
   const auto current = m_dvBridge ? m_dvBridge->CaptureSubmission() : CDVBridgeGLES::Submission{};
   if (submission.asyncEligible && current.asyncEligible && submission.sequence &&
@@ -3891,12 +3977,17 @@ bool CWinSystemGbmGLContext::RenderDVBridge(const CDVBridgeGLES::Layer& layer,
   const auto preferences = DVBRIDGE::FrameOutputSettings(
       !layer.sourceInfo.profile && layer.hdr10PlusSource,
       !layer.sourceInfo.profile && layer.hlg);
-  bool capturing = capture && !capture->TakeActive(
-      KODI::RENDERING::CAPTURE::CaptureContent::COMPOSITE).empty();
-  const bool masterCapture=capturing && m_dvSelection.policy.mode==DVBRIDGE_MODE_MASTER_REFERENCE;
+  const auto compositeRequests = capture ? capture->TakeActive(
+      KODI::RENDERING::CAPTURE::CaptureContent::COMPOSITE) :
+      std::vector<std::shared_ptr<KODI::RENDERING::CAPTURE::CaptureRequest>>{};
+  const bool studioCapture = !compositeRequests.empty() && compositeRequests.front()->spec.studio;
+  const auto capturePlayer = CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
+  bool capturing = !compositeRequests.empty() &&
+      (!studioCapture || (capturePlayer && capturePlayer->IsPausedPlayback()));
+  const bool masterCapture=capturing && dvbridge_mode_native_reference(m_dvSelection.policy.mode);
   if (masterCapture)
     m_dvBridge->InvalidateScreenshot();
-  else if (capture && (m_hdrConversion || m_dvSelection.policy.mode == DVBRIDGE_MODE_MASTER_REFERENCE))
+  else if (capture && (m_hdrConversion || dvbridge_mode_native_reference(m_dvSelection.policy.mode)))
   {
     // A paused frame may already have been consumed by scanout.
     using namespace KODI::RENDERING::CAPTURE;
@@ -3924,7 +4015,7 @@ bool CWinSystemGbmGLContext::RenderDVBridge(const CDVBridgeGLES::Layer& layer,
       DVBRIDGE::ContinuousPresentationPicture(layer.pts, m_previousSourcePts) &&
       m_dvSelection.reason == DVBRIDGE::OutputReason::None;
   m_masterFramePeriodNs=m_continuousFrameEligible &&
-      m_dvSelection.policy.mode==DVBRIDGE_MODE_MASTER_REFERENCE ?
+      dvbridge_mode_native_reference(m_dvSelection.policy.mode) ?
       DVBRIDGE::MasterFramePeriodNs(CServiceBroker::GetDataCacheCore().GetVideoFps()) : 0;
   if(auto drm=std::dynamic_pointer_cast<CDRMAtomic>(m_DRM))
   {
@@ -3933,7 +4024,7 @@ bool CWinSystemGbmGLContext::RenderDVBridge(const CDVBridgeGLES::Layer& layer,
     {
       std::lock_guard lock(m_dvCapabilityMutex);
       switched=m_masterSafety.Observe(margin,m_continuousFrameEligible &&
-          m_dvSelection.policy.mode==DVBRIDGE_MODE_MASTER_REFERENCE);
+          dvbridge_mode_native_reference(m_dvSelection.policy.mode));
     }
     if(switched)
     {
@@ -3956,7 +4047,7 @@ bool CWinSystemGbmGLContext::RenderDVBridge(const CDVBridgeGLES::Layer& layer,
       m_dvSelection.policy.mode == DVBRIDGE_MODE_ENHANCED_DV;
   const bool fullGUI = guiAvailable && GetGUIElementCount() &&
       (mergedPQGUI || CDVBridgeGLES::CanComposeSDRGUI(preferences.optimizedDV ||
-          m_dvSelection.policy.mode == DVBRIDGE_MODE_MASTER_REFERENCE,m_hdrConversion,capturing && !masterCapture,
+          dvbridge_mode_native_reference(m_dvSelection.policy.mode),m_hdrConversion,capturing && !masterCapture,
           m_guiFboWidth,m_guiFboHeight,m_dvPQSubtitleDraws));
   const bool overlayVisible = (guiAvailable && GetGUIElementCount()) || m_dvOverlays;
   // A Master Reference subtitle cue must not change the TV's video mapping.
@@ -4001,7 +4092,7 @@ bool CWinSystemGbmGLContext::RenderDVBridge(const CDVBridgeGLES::Layer& layer,
   m_dvBridge->EnablePlayerLedCpu(m_dvBridge->PlayerLed() && GetOutputBitDepth() == 8 &&
       allowAsync && overlayFree &&
       enhancement && player && player->GetPlaySpeed() == 1 && m_GBM ?
-      m_GBM->GetDevice().Get() : nullptr);
+      m_GBM->GetDevice().Get() : nullptr, studioCapture && !capturing);
 #ifdef CB1_HAS_HDR10_AI
   const bool aiFrame = !layer.sdrInput && !metadata.Data() && policy.mode != DVBRIDGE_MODE_SDR;
   cb1_ai_result prediction{};
@@ -4203,7 +4294,7 @@ bool CWinSystemGbmGLContext::RenderDVBridge(const CDVBridgeGLES::Layer& layer,
 bool CWinSystemGbmGLContext::ComposeDVPQGUI()
 {
   // Resolve the actual current policy here, after BeginDVBridge, not during GUI rendering.
-  if (m_dvSelection.policy.mode != DVBRIDGE_MODE_MASTER_REFERENCE || m_hdrConversion ||
+  if (!dvbridge_mode_native_reference(m_dvSelection.policy.mode) || m_hdrConversion ||
       !m_dvState.Captured() || !m_guiWillRender || !m_dvPQSubtitleDraws ||
       GetGUIElementCount() <= m_dvPQSubtitleDraws || !m_compositeShader ||
       !m_guiFbo.IsValid() || !m_dvPQSubtitleFbo.IsValid() ||
