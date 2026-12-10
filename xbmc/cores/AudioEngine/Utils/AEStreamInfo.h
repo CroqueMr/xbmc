@@ -57,6 +57,8 @@ public:
 
   int AddData(uint8_t *data, unsigned int size, uint8_t **buffer = NULL, unsigned int *bufferSize = 0);
 
+  void ReadBufferedDolbyFrame(uint8_t** buffer, unsigned int* bufferSize);
+  static bool Eac3StartsBurst(const uint8_t* frame, unsigned int size);
   void SetDialnorm(bool dolby, bool knownJoc, bool trueHd, bool dts)
   {
     m_dolbyDialnorm = dolby;

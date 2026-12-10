@@ -198,6 +198,39 @@ TEST(TestAEStreamParser, DtsHdResyncIgnoresAnEac3Header)
   EXPECT_EQ(CAEStreamInfo::STREAM_TYPE_DTSHD_MA, parser.GetDataType());
 }
 
+TEST(TestAEStreamParser, DrainsShortEac3FramesFromOneDemuxPacket)
+{
+  constexpr unsigned int frameSize = 64;
+  constexpr unsigned int framesPerBurst = 6;
+  std::vector<uint8_t> packet((framesPerBurst + 1) * frameSize);
+  for (unsigned int index = 0; index <= framesPerBurst; ++index)
+  {
+    auto frame = packet.begin() + index * frameSize;
+    const uint8_t header[] = {0x0B, 0x77, 0x00, 0x1F, 0x0F, 0x86, 0xC0, 0x00};
+    std::copy(std::begin(header), std::end(header), frame);
+    if (index % framesPerBurst == 0)
+      frame[6] |= 0x04; // convsync
+    frame[8] = index;
+  }
+
+  CAEStreamParser parser;
+  parser.SetExpectedType(CAEStreamInfo::STREAM_TYPE_EAC3);
+  uint8_t* out = nullptr;
+  unsigned int size = 0;
+  EXPECT_EQ(static_cast<int>(packet.size()),
+            parser.AddData(packet.data(), packet.size(), &out, &size));
+  for (unsigned int index = 0; index < framesPerBurst; ++index)
+  {
+    EXPECT_EQ(frameSize, size);
+    if (size == frameSize)
+      EXPECT_TRUE(std::equal(out, out + size, packet.data() + index * frameSize));
+    parser.ReadBufferedDolbyFrame(&out, &size);
+  }
+  delete[] out;
+  EXPECT_EQ(0u, size); // The last frame still needs dependent-stream lookahead.
+  EXPECT_EQ(frameSize, parser.GetBufferSize());
+}
+
 //! At peak bit rate the word after an MA extension header can be XLL payload that reads as the XCH
 //! sync. Taking such frames as DTS-HD HRA packs 8320-byte MA frames into 8192-byte HRA bursts.
 TEST(TestAEStreamParser, AnMaStreamStaysMaThroughXllPayloadThatLooksLikeXch)

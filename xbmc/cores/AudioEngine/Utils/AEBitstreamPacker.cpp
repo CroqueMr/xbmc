@@ -155,6 +155,7 @@ void CAEBitstreamPacker::PackEAC3(CAEStreamInfo &info, uint8_t* data, int size)
   {
     /* switched streams, discard partial burst */
     m_eac3Size = 0;
+    m_eac3FramesCount = 0;
     m_eac3FramesPerBurst = framesPerBurst;
   }
 
