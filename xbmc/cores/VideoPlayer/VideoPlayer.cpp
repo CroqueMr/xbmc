@@ -4647,7 +4647,7 @@ void CVideoPlayer::ReopenSubtitleStream(const SelectionStream& stream)
     mode.accurate = true;
     mode.trickplay = true;
     mode.sync = true;
-    m_messenger.Put(std::make_shared<CDVDMsgPlayerSeek>(mode));
+    m_messenger.PutIfNoPendingSeek(std::make_shared<CDVDMsgPlayerSeek>(mode));
   }
 }
 

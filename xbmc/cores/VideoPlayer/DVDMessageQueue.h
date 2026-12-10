@@ -58,6 +58,7 @@ public:
 
   MsgQueueReturnCode Put(const std::shared_ptr<CDVDMsg>& pMsg, int priority = 0);
   MsgQueueReturnCode PutBack(const std::shared_ptr<CDVDMsg>& pMsg, int priority = 0);
+  void PutIfNoPendingSeek(const std::shared_ptr<CDVDMsgPlayerSeek>& seek);
 
   /**
    * msg,       message type from DVDMessage.h
