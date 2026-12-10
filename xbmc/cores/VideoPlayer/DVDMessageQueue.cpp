@@ -95,6 +95,14 @@ MsgQueueReturnCode CDVDMessageQueue::PutBack(const std::shared_ptr<CDVDMsg>& pMs
   return Put(pMsg, priority, false);
 }
 
+void CDVDMessageQueue::PutIfNoPendingSeek(const std::shared_ptr<CDVDMsgPlayerSeek>& seek)
+{
+  std::unique_lock lock(m_section);
+  if (GetPacketCount(CDVDMsg::PLAYER_SEEK) == 0 &&
+      GetPacketCount(CDVDMsg::PLAYER_SEEK_CHAPTER) == 0)
+    Put(seek);
+}
+
 MsgQueueReturnCode CDVDMessageQueue::Put(const std::shared_ptr<CDVDMsg>& pMsg,
                                          int priority,
                                          bool front)
