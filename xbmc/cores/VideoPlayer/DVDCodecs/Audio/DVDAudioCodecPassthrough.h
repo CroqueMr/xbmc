@@ -39,6 +39,7 @@ public:
 
 private:
   int GetData(uint8_t** dst);
+  void PackEAC3();
   unsigned int PackTrueHD();
   CAEStreamParser m_parser;
   std::shared_ptr<const CSettingBool> m_dolbyDialnorm;
@@ -55,6 +56,13 @@ private:
   double m_currentPts = DVD_NOPTS_VALUE;
   double m_nextPts = DVD_NOPTS_VALUE;
   std::string m_codecName;
+
+  std::vector<uint8_t> m_eac3Buffer;
+  bool m_assembleEac3 = false;
+  unsigned int m_eac3FramesPerBurst = 0;
+  unsigned int m_eac3Frames = 0;
+  unsigned int m_eac3SyncFramesLeft = 0;
+  double m_eac3Pts = DVD_NOPTS_VALUE;
 
   // TrueHD specifics
   std::unique_ptr<CPackerMAT> m_packerMAT;

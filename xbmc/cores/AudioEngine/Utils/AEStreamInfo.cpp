@@ -209,6 +209,22 @@ int CAEStreamParser::AddData(uint8_t* data,
   }
 }
 
+void CAEStreamParser::ReadBufferedDolbyFrame(uint8_t** buffer, unsigned int* bufferSize)
+{
+  if (m_hasSync && m_syncFunc == &CAEStreamParser::SyncAC3 && !m_skipBytes &&
+      m_bufferSize >= 8 && m_bufferSize >= m_needBytes)
+  {
+    m_needBytes = 0;
+    if (TrySyncAC3(m_buffer, m_bufferSize, false, false) && !m_needBytes && m_fsize &&
+        m_fsize <= m_bufferSize)
+    {
+      GetPacket(buffer, bufferSize);
+      return;
+    }
+  }
+  *bufferSize = 0;
+}
+
 namespace
 {
 constexpr unsigned int AC3_CRC_POLYNOMIAL = 0x18005;
@@ -320,7 +336,8 @@ bool ReadEac3BsiWithoutExtensions(HeaderBits& bits,
                                   bool lfe,
                                   unsigned int rateCode,
                                   unsigned int blocks,
-                                  bool converted)
+                                  bool converted,
+                                  bool* startsBurst = nullptr)
 {
   if (bits.Read(1)) // mixmdate
   {
@@ -371,11 +388,12 @@ bool ReadEac3BsiWithoutExtensions(HeaderBits& bits,
     if (rateCode != 3)
       bits.Skip(1);
   }
-  if (!converted && blocks != 6)
-    bits.Skip(1); // convsync
-  if (converted && (blocks == 6 || bits.Read(1)))
+  const bool converterSync = blocks == 6 || bits.Read(1); // blkid or convsync
+  if (converted && converterSync)
     bits.Skip(6); // frmsizecod
   const bool additionalBsi = bits.Read(1);
+  if (startsBurst)
+    *startsBurst = bits.Valid() && converterSync;
   return bits.Valid() && !additionalBsi;
 }
 
@@ -596,6 +614,35 @@ void NeutralizeDtsDialnorm(uint8_t* data, unsigned int size)
     NeutralizeDtsExtension(data + coreSize, size - coreSize);
 }
 } // namespace
+
+bool CAEStreamParser::Eac3StartsBurst(const uint8_t* frame, unsigned int size)
+{
+  if (size < 8 || frame[0] != 0x0b || frame[1] != 0x77 || (frame[5] >> 3) <= 10)
+    return false;
+
+  const unsigned int streamType = frame[2] >> 6;
+  const unsigned int substream = (frame[2] >> 3) & 7;
+  const unsigned int frameSize = 2 * ((((frame[2] & 7) << 8) | frame[3]) + 1);
+  if ((streamType != 0 && streamType != 2) || substream || frameSize < 8 || frameSize > size)
+    return false;
+
+  const unsigned int rateCode = frame[4] >> 6;
+  const unsigned int code = (frame[4] >> 4) & 3;
+  const unsigned int blocks = rateCode == 3 ? 6 : AC3BlkCod[code];
+  const unsigned int mode = (frame[4] >> 1) & 7;
+  HeaderBits bits(frame, (frameSize - 2) * 8, 45);
+  bits.Skip(5); // dialnorm
+  bits.SkipOptional(8);
+  if (!mode)
+  {
+    bits.Skip(5);
+    bits.SkipOptional(8);
+  }
+  bool startsBurst = false;
+  ReadEac3BsiWithoutExtensions(bits, mode, (frame[4] & 1) != 0, rateCode, blocks, streamType == 2,
+                               &startsBurst);
+  return startsBurst;
+}
 
 void CAEStreamParser::NeutralizeTrueHdDialnorm(uint8_t* data, unsigned int size)
 {
