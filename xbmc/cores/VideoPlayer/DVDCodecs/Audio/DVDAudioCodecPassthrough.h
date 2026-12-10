@@ -13,8 +13,11 @@
 #include "cores/AudioEngine/Utils/AEBitstreamPacker.h"
 #include "cores/AudioEngine/Utils/AEStreamInfo.h"
 
+#include <cstdint>
+#include <deque>
 #include <list>
 #include <memory>
+#include <utility>
 #include <vector>
 
 class CProcessInfo;
@@ -58,6 +61,8 @@ private:
   std::string m_codecName;
 
   std::vector<uint8_t> m_eac3Buffer;
+  std::deque<std::pair<uint64_t, double>> m_eac3Timestamps;
+  uint64_t m_eac3InputBytes = 0;
   bool m_assembleEac3 = false;
   unsigned int m_eac3FramesPerBurst = 0;
   unsigned int m_eac3Frames = 0;

@@ -93,6 +93,8 @@ bool CDVDAudioCodecPassthrough::Open(CDVDStreamInfo &hints, CDVDCodecOptions &op
   m_bufferSize = 0;
   m_backlogSize = 0;
   m_assembleEac3 = m_format.m_streamInfo.m_type == CAEStreamInfo::STREAM_TYPE_EAC3 && !m_deviceIsRAW;
+  m_eac3Timestamps.clear();
+  m_eac3InputBytes = 0;
   m_eac3FramesPerBurst = 0;
   m_eac3Frames = 0;
   m_currentPts = DVD_NOPTS_VALUE;
@@ -163,7 +165,13 @@ bool CDVDAudioCodecPassthrough::AddData(const DemuxPacket &packet)
   unsigned char *pData(const_cast<uint8_t*>(packet.pData));
   int iSize(packet.iSize);
 
-  if (pData)
+  if (pData && m_assembleEac3 && iSize > 0)
+  {
+    if (packet.pts != DVD_NOPTS_VALUE)
+      m_eac3Timestamps.emplace_back(m_eac3InputBytes, packet.pts);
+    m_eac3InputBytes += iSize;
+  }
+  else if (pData)
   {
     if (m_currentPts == DVD_NOPTS_VALUE)
     {
@@ -183,7 +191,7 @@ bool CDVDAudioCodecPassthrough::AddData(const DemuxPacket &packet)
     }
   }
 
-  if (pData && !m_backlogSize)
+  if (pData && !m_backlogSize && !(m_assembleEac3 && m_dataSize))
   {
     if (iSize <= 0)
       return true;
@@ -212,6 +220,23 @@ bool CDVDAudioCodecPassthrough::AddData(const DemuxPacket &packet)
     }
     memcpy(m_backlogBuffer + m_backlogSize, pData, iSize);
     m_backlogSize += iSize;
+  }
+
+  if (m_assembleEac3)
+  {
+    // The parser may output a frame from the previous demux packet. Match
+    // timestamps to the start of the parsed frame, before grouping it.
+    const uint64_t frameOffset =
+        m_eac3InputBytes - m_backlogSize - m_parser.GetBufferSize() - m_dataSize;
+    while (m_eac3Timestamps.size() > 1 && m_eac3Timestamps[1].first <= frameOffset)
+      m_eac3Timestamps.pop_front();
+
+    m_currentPts = DVD_NOPTS_VALUE;
+    if (m_dataSize && !m_eac3Timestamps.empty() && m_eac3Timestamps.front().first <= frameOffset)
+    {
+      m_currentPts = m_eac3Timestamps.front().second;
+      m_eac3Timestamps.pop_front();
+    }
   }
 
   if (!m_dataSize)
@@ -292,6 +317,11 @@ void CDVDAudioCodecPassthrough::PackEAC3()
       m_eac3Buffer.clear();
       m_eac3Pts = m_currentPts;
     }
+    else if (m_eac3Pts == DVD_NOPTS_VALUE && m_currentPts != DVD_NOPTS_VALUE)
+    {
+      const double elapsed = m_format.m_streamInfo.GetDuration() * m_eac3Frames / framesPerBurst;
+      m_eac3Pts = m_currentPts - DVD_MSEC_TO_TIME(elapsed);
+    }
 
     if (m_eac3Buffer.size() + m_dataSize <= EAC3_BURST_PAYLOAD_SIZE)
     {
@@ -312,8 +342,6 @@ void CDVDAudioCodecPassthrough::PackEAC3()
   }
 
   m_dataSize = 0;
-  m_currentPts = m_nextPts;
-  m_nextPts = DVD_NOPTS_VALUE;
 }
 
 unsigned int CDVDAudioCodecPassthrough::PackTrueHD()
@@ -387,6 +415,8 @@ int CDVDAudioCodecPassthrough::GetData(uint8_t** dst)
 void CDVDAudioCodecPassthrough::Reset()
 {
   m_trueHDoffset = 0;
+  m_eac3Timestamps.clear();
+  m_eac3InputBytes = 0;
   m_eac3FramesPerBurst = 0;
   m_eac3Frames = 0;
   m_dataSize = 0;
