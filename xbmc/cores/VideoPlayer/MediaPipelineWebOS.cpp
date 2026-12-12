@@ -15,7 +15,6 @@
 #include "DVDCodecs/DVDCodecs.h"
 #include "DVDCodecs/DVDFactoryCodec.h"
 #include "DVDDemuxers/DVDDemuxUtils.h"
-#include "DVDOverlayContainer.h"
 #include "Interface/TimingConstants.h"
 #include "Process/ProcessInfo.h"
 #include "ServiceBroker.h"
@@ -172,7 +171,6 @@ CMediaPipelineWebOS::CMediaPipelineWebOS(CProcessInfo& processInfo,
                                          CRenderManager& renderManager,
                                          CDVDClock& clock,
                                          CDVDMessageQueue& parent,
-                                         CDVDOverlayContainer& overlay,
                                          const bool hasAudio)
   : CThread("MediaPipelineWebOS"),
     m_mediaAPIs(std::make_unique<StarfishMediaAPIs>()),
@@ -182,7 +180,6 @@ CMediaPipelineWebOS::CMediaPipelineWebOS(CProcessInfo& processInfo,
     m_processInfo(processInfo),
     m_renderManager(renderManager),
     m_clock(clock),
-    m_overlayContainer(overlay),
     m_hasAudio(hasAudio)
 {
   m_messageQueueAudio.Init();
@@ -561,22 +558,22 @@ double CMediaPipelineWebOS::GetCurrentPts() const
 
 void CMediaPipelineWebOS::EnableSubtitle(const bool enable)
 {
-  m_subtitle = enable;
+  m_renderManager.SetSubtitlesEnabled(enable);
 }
 
 bool CMediaPipelineWebOS::IsSubtitleEnabled() const
 {
-  return m_subtitle;
+  return m_renderManager.IsSubtitlesEnabled();
 }
 
 double CMediaPipelineWebOS::GetSubtitleDelay() const
 {
-  return m_subtitleDelay;
+  return m_renderManager.GetSubtitleDelay();
 }
 
 void CMediaPipelineWebOS::SetSubtitleDelay(const double delay)
 {
-  m_subtitleDelay = delay;
+  m_renderManager.SetSubtitleDelay(delay);
 }
 
 bool CMediaPipelineWebOS::Load(CDVDStreamInfo videoHint, CDVDStreamInfo audioHint)
@@ -1271,41 +1268,6 @@ bool CMediaPipelineWebOS::FeedVideoData(const std::shared_ptr<CDVDMsg>& msg)
   return true;
 }
 
-void CMediaPipelineWebOS::ProcessOverlays(const double pts) const
-{
-  // remove any overlays that are out of time
-  m_overlayContainer.CleanUp(pts - m_subtitleDelay);
-
-  std::vector<std::shared_ptr<CDVDOverlay>> overlays;
-  std::scoped_lock<CCriticalSection> lock(m_overlayContainer);
-
-  // Check all overlays and render those that should be rendered, based on time and forced
-  // Both forced and subs should check timing
-  for (const std::shared_ptr<CDVDOverlay>& overlay : *m_overlayContainer.GetOverlays())
-  {
-    if (!overlay->bForced && !m_subtitle)
-      continue;
-
-    const double pts2 = overlay->bForced ? pts : pts - m_subtitleDelay;
-
-    if (overlay->iPTSStartTime <= pts2 &&
-        (overlay->iPTSStopTime > pts2 || overlay->iPTSStopTime == 0LL))
-    {
-      if (overlay->IsOverlayType(DVDOVERLAY_TYPE_GROUP))
-        overlays.insert(overlays.end(), static_cast<CDVDOverlayGroup&>(*overlay).m_overlays.begin(),
-                        static_cast<CDVDOverlayGroup&>(*overlay).m_overlays.end());
-      else
-        overlays.push_back(overlay);
-    }
-  }
-
-  for (const std::shared_ptr<CDVDOverlay>& overlay : overlays)
-  {
-    const double pts2 = overlay->bForced ? pts : pts - m_subtitleDelay;
-    m_renderManager.AddOverlay(overlay, pts2);
-  }
-}
-
 unsigned int CMediaPipelineWebOS::GetQueueCapacity(const StreamType type) const
 {
   if (type == StreamType::VIDEO)
@@ -1672,7 +1634,6 @@ void CMediaPipelineWebOS::PlayerCallback(int32_t type, const int64_t numValue, c
     {
       m_pts = std::chrono::nanoseconds(numValue);
       const double pts = GetCurrentPts();
-      ProcessOverlays(pts);
       if (!m_flushed)
         m_started = true;
       m_picture.dts = pts;

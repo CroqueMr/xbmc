@@ -69,9 +69,10 @@ void CRenderManager::CClockSync::Reset()
 #endif
 }
 
-CRenderManager::CRenderManager(CDVDClock &clock, IRenderMsg *player) :
-  m_dvdClock(clock),
-  m_playerPort(player)
+CRenderManager::CRenderManager(CDVDClock& clock, IRenderMsg* player, CDVDOverlayContainer& overlays)
+  : m_overlayContainer(overlays),
+    m_dvdClock(clock),
+    m_playerPort(player)
 {
 }
 
@@ -326,6 +327,7 @@ bool CRenderManager::Configure()
     m_discard.clear();
     m_free.clear();
     m_presentsource = 0;
+    m_presentedOverlaysValid = false;
     m_presentsourcePast = -1;
     for (int i=1; i < m_QueueSize; i++)
       m_free.push_back(i);
@@ -754,6 +756,9 @@ void CRenderManager::FrameMove()
 
     m_playerPort->UpdateRenderBuffers(m_queued.size(), m_discard.size(), m_free.size());
     m_bRenderGUI = true;
+    m_overlays.UpdateOverlays(
+        m_overlayContainer,
+        m_presentedOverlaysValid ? m_Queue[m_presentsource].pts : DVD_NOPTS_VALUE, m_presentsource);
   }
 
   m_playerPort->UpdateGuiRender(IsGuiLayer() || !m_pRenderer->VideoBypassesFramebuffer() ||
@@ -888,6 +893,7 @@ bool CRenderManager::Flush(bool wait, bool saveBuffers)
         m_discard.clear();
         m_free.clear();
         m_presentsource = 0;
+        m_presentedOverlaysValid = false;
         m_presentsourcePast = -1;
         m_presentstep = PRESENT_IDLE;
 #ifdef HAVE_DVBRIDGE
@@ -1657,19 +1663,6 @@ bool CRenderManager::AddVideoPicture(const VideoPicture& picture, volatile std::
   return true;
 }
 
-void CRenderManager::AddOverlay(std::shared_ptr<CDVDOverlay> o, double pts)
-{
-  int idx;
-  {
-    std::unique_lock lock(m_presentlock);
-    if (m_free.empty())
-      return;
-    idx = m_free.front();
-  }
-  std::unique_lock lock(m_datalock);
-  m_overlays.AddOverlay(std::move(o), pts, idx);
-}
-
 bool CRenderManager::Supports(ERENDERFEATURE feature) const
 {
   std::unique_lock lock(m_statelock);
@@ -1732,7 +1725,7 @@ int CRenderManager::WaitForBuffer(volatile std::atomic_bool& bStop,
     }
   }
 
-  // make sure overlay buffer is released, this won't happen on AddOverlay
+  // Release the overlays retained by the buffer before it is reused.
   m_overlays.Release(m_free.front());
 
   // return buffer level
@@ -1928,6 +1921,7 @@ void CRenderManager::PrepareNextRender()
     m_presentstep = PRESENT_FLIP;
     m_discard.push_back(m_presentsource);
     m_presentsource = idx;
+    m_presentedOverlaysValid = true;
     m_queued.pop_front();
     if (m_discMenuOnly)
     {
@@ -1950,6 +1944,7 @@ void CRenderManager::PrepareNextRender()
     m_presentstep = PRESENT_FLIP;
     m_presentsourcePast = m_presentsource;
     m_presentsource = m_queued.front();
+    m_presentedOverlaysValid = true;
     m_queued.pop_front();
     if (m_discMenuOnly)
     {
@@ -1965,9 +1960,12 @@ void CRenderManager::PrepareNextRender()
   }
 }
 
-void CRenderManager::DiscardBuffer()
+void CRenderManager::DiscardBuffer(bool resetOverlays)
 {
   std::unique_lock lock2(m_presentlock);
+  // New cues after a seek must not expire against the pre-seek picture's timestamp.
+  if (resetOverlays)
+    m_presentedOverlaysValid = false;
 #ifdef CB1_HAS_HDR10_AI
   ResetHDR10AIQueue();
 #endif

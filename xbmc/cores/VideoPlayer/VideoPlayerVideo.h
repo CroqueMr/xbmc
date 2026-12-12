@@ -11,7 +11,6 @@
 #include "DVDClock.h"
 #include "DVDCodecs/Video/DVDVideoCodec.h"
 #include "DVDMessageQueue.h"
-#include "DVDOverlayContainer.h"
 #include "DVDStreamInfo.h"
 #include "IVideoPlayer.h"
 #include "PTSTracker.h"
@@ -50,7 +49,6 @@ class CVideoPlayerVideo : public CThread, public IDVDStreamPlayerVideo
 {
 public:
   CVideoPlayerVideo(CDVDClock* pClock,
-                    CDVDOverlayContainer* pOverlayContainer,
                     CDVDMessageQueue& parent,
                     CRenderManager& renderManager,
                     CProcessInfo& processInfo,
@@ -66,10 +64,10 @@ public:
   void SendMessage(std::shared_ptr<CDVDMsg> pMsg, int priority = 0) override;
   void FlushMessages() override;
 
-  void EnableSubtitle(bool bEnable) override { m_bRenderSubs = bEnable; }
-  bool IsSubtitleEnabled() override { return m_bRenderSubs; }
-  double GetSubtitleDelay() override { return m_iSubtitleDelay; }
-  void SetSubtitleDelay(double delay) override { m_iSubtitleDelay = delay; }
+  void EnableSubtitle(bool enable) override { m_renderManager.SetSubtitlesEnabled(enable); }
+  bool IsSubtitleEnabled() override { return m_renderManager.IsSubtitlesEnabled(); }
+  double GetSubtitleDelay() override { return m_renderManager.GetSubtitleDelay(); }
+  void SetSubtitleDelay(double delay) override { m_renderManager.SetSubtitleDelay(delay); }
   bool IsStalled() const override { return m_stalled; }
   bool IsRewindStalled() const override { return m_rewindStalled; }
   double GetCurrentPts() override;
@@ -79,7 +77,6 @@ public:
   void SetSpeed(int iSpeed) override;
 
   // classes
-  CDVDOverlayContainer* m_pOverlayContainer;
   CDVDClock* m_pClock;
 
 protected:
@@ -109,15 +106,12 @@ protected:
 #ifdef HAVE_DVBRIDGE
   bool HandleDVPlaybackFailure(const VideoPicture* picture);
 #endif
-  void ProcessOverlays(const VideoPicture* pSource, double pts);
   void OpenStream(CDVDStreamInfo& hint, std::unique_ptr<CDVDVideoCodec> codec);
 
   void ResetFrameRateCalc();
   void CalcFrameRate();
   int CalcDropRequirement(double pts);
   void ResetSeekDrop();
-
-  double m_iSubtitleDelay;
 
   int m_iLateFrames;
   int m_iDroppedFrames;
@@ -132,7 +126,6 @@ protected:
                              //this is increased exponentially from CVideoPlayerVideo::CalcFrameRate()
 
   bool m_bFpsInvalid;        // needed to ignore fps (e.g. dvd stills)
-  bool m_bRenderSubs;
   float m_fForcedAspectRatio;
   int m_speed;
 #ifdef HAVE_DVBRIDGE

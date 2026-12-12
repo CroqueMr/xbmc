@@ -40,7 +40,6 @@ struct PipelineGStreamerElements;
 class CAEEncoderFFmpeg;
 class CBitstreamConverter;
 class CRenderManager;
-class CDVDOverlayContainer;
 class CDVDAudioCodec;
 class StarfishMediaAPIs;
 
@@ -140,14 +139,12 @@ public:
    * @param renderManager Reference to the render manager.
    * @param clock Reference to the clock for timing.
    * @param parent Parent message queue for control messages.
-   * @param overlay Overlay container for subtitle rendering.
    * @param hasAudio True if audio stream is present, false otherwise.
    */
   explicit CMediaPipelineWebOS(CProcessInfo& processInfo,
                                CRenderManager& renderManager,
                                CDVDClock& clock,
                                CDVDMessageQueue& parent,
-                               CDVDOverlayContainer& overlay,
                                bool hasAudio);
 
   /**
@@ -367,12 +364,6 @@ private:
   bool FeedVideoData(const std::shared_ptr<CDVDMsg>& msg);
 
   /**
-   * @brief Render subtitle and overlay graphics at given timestamp.
-   * @param pts Presentation timestamp in seconds.
-   */
-  void ProcessOverlays(double pts) const;
-
-  /**
    * @brief Feed an audio packet to the media API.
    * @param msg Demux packet wrapped in a CDVDMsg.
    * @return true if the packet was consumed, false if not.
@@ -486,8 +477,6 @@ private:
   std::atomic<bool> m_stalled{false};
   std::atomic<bool> m_loaded{false};
   std::atomic<bool> m_flushed{false};
-  std::atomic<bool> m_subtitle{false};
-  std::atomic<double> m_subtitleDelay{0.0};
   std::atomic<bool> m_needsTranscode{false};
   std::atomic<std::chrono::nanoseconds> m_pts{std::chrono::nanoseconds(0)};
   VideoPicture m_picture{};
@@ -512,7 +501,6 @@ private:
   CProcessInfo& m_processInfo;
   CRenderManager& m_renderManager;
   CDVDClock& m_clock;
-  CDVDOverlayContainer& m_overlayContainer;
   std::atomic<bool> m_hasAudio{true};
 
   std::mutex m_audioDeviceMutex;
