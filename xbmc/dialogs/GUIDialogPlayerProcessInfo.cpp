@@ -344,12 +344,15 @@ void CGUIDialogPlayerProcessInfo::RefreshInfo()
     const bool lldv = active && data.output.lldv.has_value();
     const bool metadata = active && data.metadata;
     const auto yesno = [](bool value) { return value ? "Yes" : "No"; };
-    const auto resolution = CServiceBroker::GetWinSystem()->GetGfxContext().GetResInfo();
-    SetProperty("DV.Display", StringUtils::Format("{}x{} / {:.3f} Hz",
-        resolution.iScreenWidth, resolution.iScreenHeight, resolution.fRefreshRate));
+    const auto* winSystem = CServiceBroker::GetWinSystem();
+    const auto resolution = winSystem->GetGfxContext().GetResInfo();
+    const char* scanType = (resolution.dwFlags & D3DPRESENTFLAG_INTERLACED) ? "i" : "p";
+    SetProperty("DV.Display", StringUtils::Format("{}x{}{} / {:.3f} Hz",
+        resolution.iScreenWidth, resolution.iScreenHeight, scanType, resolution.fRefreshRate));
     if (active && data.output.width && data.output.height && data.output.refresh>0)
-      SetProperty("DV.Display", StringUtils::Format("{}x{} / {:.3f} Hz",
+      SetProperty("DV.Display", StringUtils::Format("{}x{}p / {:.3f} Hz",
           data.output.width,data.output.height,data.output.refresh));
+    const auto wire = winSystem->GetWireOutputTelemetry();
     const auto cpu = CServiceBroker::GetCPUInfo();
     SetProperty("DV.CPU", cpu ? StringUtils::Format("{} %", cpu->GetUsedPercentage()) : "N/A");
     // Sampled here: System.Memory parses /proc/meminfo on every frame it is displayed.
@@ -461,19 +464,16 @@ void CGUIDialogPlayerProcessInfo::RefreshInfo()
         data.nativeHDR10PlusFallbackLabel ? localizer.Get(data.nativeHDR10PlusFallbackLabel) : "");
     SetProperty("DV.MinimumLinkBits", active && data.output.minimumLinkBits ?
         StringUtils::Format("{}-bit",data.output.minimumLinkBits) : "");
-    SetProperty("DV.Transport", active ? CDVPlaybackInfo::Transport(data.output.format) : "");
+    SetProperty("DV.Transport", active ? CDVPlaybackInfo::Transport(data.output.format) :
+        (wire && wire->scanoutFourcc) ? CDVPlaybackInfo::Transport(wire->scanoutFourcc) : "");
     using LldvEncoding = VideoProcessingInfo::PlayerLed::Encoding;
+    const std::string wireHdmiFormat = (wire && !wire->format.empty()) ?
+        (wire->bpc > 0 ? StringUtils::Format("{} / {}-bit", wire->format, wire->bpc) : wire->format) :
+        std::string{};
     SetProperty("DV.HdmiFormat", lldv ?
         (data.output.lldv->encoding == LldvEncoding::RGB ? "RGB" :
          data.output.lldv->encoding == LldvEncoding::YCbCr444 ? "YCbCr 4:4:4" :
-         data.output.lldv->forcedTransport ? localizer.Get(41339) : "YCbCr 4:2:2") : "");
-    SetProperty("DV.SignalIntent", lldv ? "LLDV" : active & CDVPlaybackInfo::HDMI ?
-        (data.output.iptTransport ? "TV-Led / IPT-PQc2 tunnel" : "TV-Led / YCbCr tunnel") :
-        active & CDVPlaybackInfo::HDR10PLUS ? "PQ / BT.2020 / HDR10+" :
-        hdr10 ? "PQ / BT.2020" : "");
-    SetProperty("DV.SignalDisplay", active & CDVPlaybackInfo::HDMI && !lldv ?
-        Text(data.output.iptTransport ? 41751 : 41752) :
-        GetProperty("DV.SignalIntent").asString());
+         data.output.lldv->forcedTransport ? localizer.Get(41339) : "YCbCr 4:2:2") : wireHdmiFormat);
     const char* sdrGamut = "";
     if (data.outputType == VideoOutputType::SDR)
     {
@@ -483,6 +483,23 @@ void CGUIDialogPlayerProcessInfo::RefreshInfo()
         sdrGamut = "BT.2020";
     }
     SetProperty("DV.SDROutputGamut", sdrGamut);
+    std::string signalIntent;
+    if (lldv)
+      signalIntent = "LLDV";
+    else if (active & CDVPlaybackInfo::HDMI)
+      signalIntent = data.output.iptTransport ? "TV-Led / IPT-PQc2 tunnel" : "TV-Led / YCbCr tunnel";
+    else if ((active & CDVPlaybackInfo::HDR10PLUS) || data.outputType == VideoOutputType::HDR10Plus)
+      signalIntent = "PQ / BT.2020 / HDR10+";
+    else if (hdr10 || data.outputType == VideoOutputType::HDR10)
+      signalIntent = "PQ / BT.2020";
+    else if (data.outputType == VideoOutputType::HLG)
+      signalIntent = "HLG / BT.2020";
+    else if (data.outputType == VideoOutputType::SDR)
+      signalIntent = *sdrGamut ? StringUtils::Format("SDR / {}", sdrGamut) : "SDR";
+    SetProperty("DV.SignalIntent", signalIntent);
+    SetProperty("DV.SignalDisplay", active & CDVPlaybackInfo::HDMI && !lldv ?
+        Text(data.output.iptTransport ? 41751 : 41752) :
+        GetProperty("DV.SignalIntent").asString());
     SetProperty("DV.Committed", active && data.output.stream ? StringUtils::Format("{} / {} / {}",
         data.output.stream,data.output.picture,data.output.revision) : "");
     // Next-picture preparation is not an output-mode transition.
