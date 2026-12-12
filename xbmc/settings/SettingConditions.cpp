@@ -542,24 +542,28 @@ void CSettingConditions::DVOutputOptions(const std::shared_ptr<const CSetting>& 
   caps.playerLed = available.playerLed;
   caps.lldvUnavailableLabel = available.lldvUnavailableLabel;
   double lldvUnsupportedRate = 0.0;
-  if (window && menu && inPlayback)
+  if (window && inPlayback && (menu || hdr10Menu || hlgMenu || sdrMenu))
   {
-    const auto lldv = window->GetDVOutputCapabilities(nullptr, false);
-    caps.playerLed = lldv.playerLed;
-    caps.lldvUnavailableLabel = lldv.lldvUnavailableLabel;
-    const double fps = CServiceBroker::GetDataCacheCore().GetVideoFps();
-    if (DVBRIDGE::LldvFrameRateTooHigh(fps) &&
-        (available.playerLed || available.lldvUnavailableLabel == DVBRIDGE::LLDV_CHOOSE_FORMAT_LABEL))
+    const auto current = window->GetDVOutputCapabilities(nullptr, false);
+    caps.nativeDV = current.nativeDV;
+    if (menu)
     {
-      caps.playerLed = false;
-      caps.lldvUnavailableLabel = 41504;
-      lldvUnsupportedRate = fps;
-    }
-    else if ((caps.playerLed || caps.lldvUnavailableLabel == DVBRIDGE::LLDV_CHOOSE_FORMAT_LABEL) &&
-             !window->LldvSupportsPlaybackTiming(fps, true))
-    {
-      caps.playerLed = false;
-      caps.lldvUnavailableLabel = 41212;
+      caps.playerLed = current.playerLed;
+      caps.lldvUnavailableLabel = current.lldvUnavailableLabel;
+      const double fps = CServiceBroker::GetDataCacheCore().GetVideoFps();
+      if (DVBRIDGE::LldvFrameRateTooHigh(fps) &&
+          (available.playerLed || available.lldvUnavailableLabel == DVBRIDGE::LLDV_CHOOSE_FORMAT_LABEL))
+      {
+        caps.playerLed = false;
+        caps.lldvUnavailableLabel = 41504;
+        lldvUnsupportedRate = fps;
+      }
+      else if ((caps.playerLed || caps.lldvUnavailableLabel == DVBRIDGE::LLDV_CHOOSE_FORMAT_LABEL) &&
+               !window->LldvSupportsPlaybackTiming(fps, true))
+      {
+        caps.playerLed = false;
+        caps.lldvUnavailableLabel = 41212;
+      }
     }
   }
   if (caps.isDV && preferences.output==DVBRIDGE::OutputMode::Disabled)
