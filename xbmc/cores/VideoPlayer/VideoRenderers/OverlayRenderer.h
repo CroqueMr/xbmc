@@ -270,6 +270,8 @@ namespace OVERLAY {
     std::atomic<double> m_subtitleDelay{0.0};
     mutable CCriticalSection m_section;
     std::vector<SElement> m_buffers[MAX_RENDER_BUFFERS + 1];
+    // Selection belongs to the displayed frame, while queue slots are recycled.
+    std::vector<std::weak_ptr<CDVDOverlay>> m_lastOverlaySelection;
     std::map<unsigned int, std::shared_ptr<COverlay>> m_textureCache;
     static unsigned int m_textureid;
     CRect m_rv; // Frame size

@@ -119,10 +119,17 @@ void CRenderer::UpdateOverlays(CDVDOverlayContainer& container, double pts, int 
   }
 
   std::unique_lock lock(m_section);
-  if (!std::equal(overlays.begin(), overlays.end(), m_buffers[index].begin(),
-                  m_buffers[index].end(), [](const SElement& left, const SElement& right)
-                  { return left.overlay_dvd == right.overlay_dvd; }))
+  if (!std::equal(overlays.begin(), overlays.end(), m_lastOverlaySelection.begin(),
+                  m_lastOverlaySelection.end(),
+                  [](const SElement& next, const std::weak_ptr<CDVDOverlay>& last) {
+                    return next.overlay_dvd == last.lock();
+                  }))
+  {
+    m_lastOverlaySelection.clear();
+    for (const auto& element : overlays)
+      m_lastOverlaySelection.emplace_back(element.overlay_dvd);
     MarkDirty();
+  }
   m_buffers[index] = std::move(overlays);
 }
 
