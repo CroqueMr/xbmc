@@ -1067,9 +1067,13 @@ void CActiveAE::StateMachine(int signal, Protocol *port, Message *msg)
         {
         case CActiveAEControlProtocol::RESUMESTREAM:
           CActiveAEStream *stream;
+          bool streaming;
           stream = *(CActiveAEStream**)msg->data;
           stream->m_paused = false;
           stream->m_syncState = CAESyncInfo::AESyncState::SYNC_START;
+          streaming = true;
+          m_sink.m_controlPort.SendOutMessage(CSinkControlProtocol::STREAMING, &streaming,
+                                             sizeof(bool));
           m_state = AE_TOP_CONFIGURED_PLAY;
           m_extTimeout = 0ms;
           return;
@@ -1391,8 +1395,16 @@ void CActiveAE::Configure(AEAudioFormat *desiredFmt)
   // resample buffers for streams
   else
   {
-    bool streaming = true;
-    m_sink.m_controlPort.SendOutMessage(CSinkControlProtocol::STREAMING, &streaming, sizeof(bool));
+    if (m_streams.size() == 1 && m_streams.front()->m_paused && m_streams.front()->m_started)
+    {
+      m_sink.m_controlPort.SendOutMessage(CSinkControlProtocol::STREAMPAUSED);
+    }
+    else
+    {
+      bool streaming = true;
+      m_sink.m_controlPort.SendOutMessage(CSinkControlProtocol::STREAMING, &streaming,
+                                         sizeof(bool));
+    }
 
     AEAudioFormat outputFormat;
     if (m_mode == MODE_RAW)

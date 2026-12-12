@@ -345,15 +345,21 @@ void CActiveAESink::StateMachine(int signal, Protocol *port, Message *msg)
           return;
 
         case CSinkControlProtocol::SETSILENCETIMEOUT:
-          m_silenceTimeOut = std::chrono::minutes(*reinterpret_cast<int*>(msg->data));
-          if (m_extStreamPaused && m_silenceTimeOut == 0min &&
-              m_state != S_TOP_UNCONFIGURED)
+        {
+          const auto timeout = std::chrono::minutes(*reinterpret_cast<int*>(msg->data));
+          if (m_silenceTimeOut == timeout)
+            return;
+
+          m_silenceTimeOut = timeout;
+          if (m_extStreamPaused && m_state != S_TOP_UNCONFIGURED)
           {
-            m_extStreamPaused = false;
             SetSilenceTimer();
+            if (m_state == S_TOP_CONFIGURED_IDLE && !m_extSilenceTimer.IsTimePast())
+              m_state = S_TOP_CONFIGURED_SILENCE;
             m_extTimeout = 0ms;
           }
           return;
+        }
 
         case CSinkControlProtocol::SETNOISETYPE:
           m_streamNoise = *(bool*)msg->data;
@@ -623,6 +629,13 @@ void CActiveAESink::StateMachine(int signal, Protocol *port, Message *msg)
         switch (signal)
         {
         case CSinkControlProtocol::TIMEOUT:
+          if (m_extSilenceTimer.IsTimePast())
+          {
+            m_state = S_TOP_CONFIGURED_PLAY;
+            m_extTimeout = 0ms;
+            return;
+          }
+
           OutputSamples(&m_sampleOfSilence);
           if (m_extError)
           {
