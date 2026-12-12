@@ -141,6 +141,7 @@ public:
 
 protected:
 #ifdef HAVE_DVBRIDGE
+  void RelinkChangedSink();
   bool NativeSDRBT2020Committed() const { return m_nativeSDRSubmitted; }
   std::pair<uint64_t, std::string> SDRBT2020OutputKey() const;
   std::optional<uint64_t> ConvertedSDRBT2020Yuv422() const;
@@ -196,6 +197,11 @@ protected:
 
   bool m_dispReset = false;
   XbmcThreads::EndTime<> m_dispResetTimer;
+#ifdef HAVE_DVBRIDGE
+  bool m_sinkRelink = false;
+  unsigned int m_sinkRelinkAttempts = 0;
+  XbmcThreads::EndTime<> m_sinkRelinkTimer;
+#endif
   std::unique_ptr<CLibInputHandler> m_libinput;
 
 private:
