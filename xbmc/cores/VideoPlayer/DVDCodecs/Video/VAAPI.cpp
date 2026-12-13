@@ -26,6 +26,7 @@
 #include <array>
 #include <mutex>
 #include <optional>
+#include <string_view>
 #ifdef HAVE_DVBRIDGE
 #include "DVDVideoCodecFFmpeg.h"
 #include "utils/DVBridgeDiagnosticLog.h"
@@ -371,33 +372,41 @@ bool CVideoSurfaces::IsValid(VASurfaceID surf)
     return false;
 }
 
-VASurfaceID CVideoSurfaces::GetFree(VASurfaceID surf)
+void CVideoSurfaces::SetPreferRecycled(bool enabled)
 {
   std::unique_lock lock(m_section);
-  if (m_state.contains(surf))
+  m_preferRecycled = enabled;
+}
+
+VASurfaceID CVideoSurfaces::GetFree(VASurfaceID requested, bool* needsSync)
+{
+  std::unique_lock lock(m_section);
+  auto free = m_freeSurfaces.end();
+  if (m_state.contains(requested))
   {
-    auto it = std::find(m_freeSurfaces.begin(), m_freeSurfaces.end(), surf);
-    if (it == m_freeSurfaces.end())
-    {
+    free = std::find(m_freeSurfaces.begin(), m_freeSurfaces.end(), requested);
+    if (free == m_freeSurfaces.end())
       CLog::Log(LOGWARNING, "CVideoSurfaces::GetFree - surface not free");
-    }
-    else
-    {
-      m_freeSurfaces.erase(it);
-      m_state[surf] = SURFACE_USED_FOR_REFERENCE;
-      return surf;
-    }
   }
 
-  if (!m_freeSurfaces.empty())
+  if (free == m_freeSurfaces.end() && m_preferRecycled)
   {
-    VASurfaceID freeSurf = m_freeSurfaces.front();
-    m_freeSurfaces.pop_front();
-    m_state[freeSurf] = SURFACE_USED_FOR_REFERENCE;
-    return freeSurf;
+    free = std::find_if(m_freeSurfaces.begin(), m_freeSurfaces.end(),
+                        [this](VASurfaceID surf) { return m_usedSurfaces.contains(surf); });
   }
 
-  return VA_INVALID_SURFACE;
+  if (free == m_freeSurfaces.end())
+    free = m_freeSurfaces.begin();
+  if (free == m_freeSurfaces.end())
+    return VA_INVALID_SURFACE;
+
+  const VASurfaceID surf = *free;
+  m_freeSurfaces.erase(free);
+  m_state[surf] = SURFACE_USED_FOR_REFERENCE;
+  const bool recycled = m_preferRecycled && !m_usedSurfaces.insert(surf).second;
+  if (needsSync)
+    *needsSync = recycled;
+  return surf;
 }
 
 VASurfaceID CVideoSurfaces::GetAtIndex(int idx)
@@ -421,6 +430,7 @@ VASurfaceID CVideoSurfaces::RemoveNext(bool skiprender)
       continue;
     surf = it->first;
     m_state.erase(surf);
+    m_usedSurfaces.erase(surf);
 
     auto it2 = std::find(m_freeSurfaces.begin(), m_freeSurfaces.end(), surf);
     if (it2 != m_freeSurfaces.end())
@@ -435,6 +445,8 @@ void CVideoSurfaces::Reset()
   std::unique_lock lock(m_section);
   m_freeSurfaces.clear();
   m_state.clear();
+  m_usedSurfaces.clear();
+  m_preferRecycled = false;
 }
 
 int CVideoSurfaces::Size()
@@ -815,6 +827,10 @@ bool CDecoder::Open(AVCodecContext* avctx, AVCodecContext* mainctx, const enum A
       static_cast<ICallbackHWAccel*>(avctx->opaque));
   if (dvDecoder && dvDecoder->NeedsDVEnhancement())
   {
+    const char* vendor = vaQueryVendorString(m_vaapiConfig.dpy);
+    if (vendor && std::string_view(vendor).starts_with("VA-API NVDEC driver [direct backend]"))
+      m_videoSurfaces.SetPreferRecycled(true);
+
     // A second FFmpeg-managed decoder needs the device's format table initialized.
     vaapiDeviceCtx->driver_quirks |= AV_VAAPI_DRIVER_QUIRK_USER_SET;
     if (av_hwdevice_ctx_init(m_deviceRef.get()) < 0)
@@ -918,7 +934,8 @@ int CDecoder::FFGetBuffer(AVCodecContext *avctx, AVFrame *pic, int flags)
   }
 
   VASurfaceID surf = (VASurfaceID)(uintptr_t)pic->data[3];
-  surf = va->m_videoSurfaces.GetFree(surf != 0 ? surf : VA_INVALID_SURFACE);
+  bool needsSync = false;
+  surf = va->m_videoSurfaces.GetFree(surf != 0 ? surf : VA_INVALID_SURFACE, &needsSync);
 
   if (surf == VA_INVALID_SURFACE)
   {
@@ -929,6 +946,19 @@ int CDecoder::FFGetBuffer(AVCodecContext *avctx, AVFrame *pic, int flags)
               decoded, render);
     va->m_getBufferError++;
     return -1;
+  }
+
+  // The retired picture can fail to decode and still be safe to overwrite.
+  if (needsSync)
+  {
+    const VAStatus status = vaSyncSurface(va->m_vaapiConfig.dpy, surf);
+    if (status != VA_STATUS_SUCCESS && status != VA_STATUS_ERROR_DECODING_ERROR &&
+        status != VA_STATUS_ERROR_ALLOCATION_FAILED)
+    {
+      va->m_videoSurfaces.ClearReference(surf);
+      CLog::Log(LOGERROR, "VAAPI::FFGetBuffer - cannot synchronise released surface {}", surf);
+      return -1;
+    }
   }
 
   va->m_getBufferError = 0;

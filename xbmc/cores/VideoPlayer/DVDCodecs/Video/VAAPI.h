@@ -398,7 +398,8 @@ public:
   bool MarkRender(VASurfaceID surf);
   void ClearRender(VASurfaceID surf);
   bool IsValid(VASurfaceID surf);
-  VASurfaceID GetFree(VASurfaceID surf);
+  void SetPreferRecycled(bool enabled);
+  VASurfaceID GetFree(VASurfaceID requested, bool* needsSync = nullptr);
   VASurfaceID GetAtIndex(int idx);
   VASurfaceID RemoveNext(bool skiprender = false);
   void Reset();
@@ -409,6 +410,8 @@ public:
 protected:
   std::map<VASurfaceID, int> m_state;
   std::list<VASurfaceID> m_freeSurfaces;
+  std::set<VASurfaceID> m_usedSurfaces;
+  bool m_preferRecycled{false};
   CCriticalSection m_section;
 };
 
