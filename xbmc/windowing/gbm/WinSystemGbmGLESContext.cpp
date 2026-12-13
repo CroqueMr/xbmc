@@ -2846,11 +2846,13 @@ bool CWinSystemGbmGLESContext::PrepareHDR10Scanout(const VideoPicture* picture)
   std::ifstream("/sys/module/nvidia/version") >> driverVersion;
   if (!driverVersion.starts_with("580."))
     return false;
+  // A live handoff releases the Dolby link ceiling in the same transaction.
+  const auto maxBpc = GetEffectiveMaxBpc(m_dvState.Before("max bpc"));
   if (native && (!IsSelectedPascal(*drm) ||
                  !GetDisplayHDRCapabilities().SupportsHDR10() ||
                  !CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(
                      SETTING_WINSYSTEM_IS_HDR_DISPLAY) ||
-                 (GetEffectiveMaxBpc() > 0 && GetEffectiveMaxBpc() < 10)))
+                 (maxBpc > 0 && maxBpc < 10)))
     return false;
   if (!ChooseEGLConfig(m_renderableType, 8))
     return false;
