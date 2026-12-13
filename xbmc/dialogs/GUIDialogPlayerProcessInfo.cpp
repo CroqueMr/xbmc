@@ -13,6 +13,7 @@
 #ifdef HAVE_DVBRIDGE
 #include "DVPlaybackModes.h"
 #include "LangInfo.h"
+#include "ServiceBroker.h"
 #include "DVPixelFormat.h"
 #include "cores/VideoPlayer/DVDCodecs/Video/DVOutputSettings.h"
 #include "cores/VideoPlayer/DVDCodecs/Video/DVPlaybackInfo.h"
@@ -27,6 +28,7 @@
 #include "utils/MemUtils.h"
 #include "resources/LocalizeStrings.h"
 #include "resources/ResourcesComponent.h"
+#include "rendering/RenderSystem.h"
 #include "guilib/GUIMessage.h"
 #include "filesystem/File.h"
 #include "guilib/GUIControlGroupList.h"
@@ -121,6 +123,9 @@ void CGUIDialogPlayerProcessInfo::OnInitWindow()
   SetProperty("DV.GPURender", "N/A");
   if (enhanced)
   {
+    const auto* renderSystem = CServiceBroker::GetRenderSystem();
+    SetProperty("DV.RenderBackend",
+                renderSystem ? renderSystem->GetRenderRenderer() : std::string{});
     RefreshInfo();
     m_nextRefresh = CTimeUtils::GetFrameTime() + (m_renderUsage.Available() ? 200 : 500);
   }
