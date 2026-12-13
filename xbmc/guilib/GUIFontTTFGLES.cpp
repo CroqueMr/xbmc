@@ -166,12 +166,22 @@ void CGUIFontTTFGLES::LastEnd()
   GLint matrixUniformLoc = renderSystem->GUIShaderGetMatrix();
   GLint depthLoc = renderSystem->GUIShaderGetDepth();
 
+  // NVIDIA can omit unused GUI shader attributes. Passing -1 as an attribute
+  // index leaves an error in the context that the next DV fence would inherit.
+  const bool nvidia = renderSystem->GetRenderVendor() == "NVIDIA Corporation";
+  const bool hasPosition = !nvidia || posLoc >= 0;
+  const bool hasColour = !nvidia || colLoc >= 0;
+  const bool hasTextureCoord = !nvidia || tex0Loc >= 0;
+
   CreateStaticVertexBuffers();
 
   // Enable the attributes used by this shader
-  glEnableVertexAttribArray(posLoc);
-  glEnableVertexAttribArray(colLoc);
-  glEnableVertexAttribArray(tex0Loc);
+  if (hasPosition)
+    glEnableVertexAttribArray(posLoc);
+  if (hasColour)
+    glEnableVertexAttribArray(colLoc);
+  if (hasTextureCoord)
+    glEnableVertexAttribArray(tex0Loc);
 
   if (!m_vertexTrans.empty())
   {
@@ -270,15 +280,18 @@ void CGUIFontTTFGLES::LastEnd()
 
         // Set up the offsets of the various vertex attributes within the buffer
         // object bound to GL_ARRAY_BUFFER
-        glVertexAttribPointer(
-            posLoc, 3, GL_FLOAT, GL_FALSE, sizeof(SVertex),
-            reinterpret_cast<GLvoid*>(character * sizeof(SVertex) * 4 + offsetof(SVertex, x)));
-        glVertexAttribPointer(
-            colLoc, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(SVertex),
-            reinterpret_cast<GLvoid*>(character * sizeof(SVertex) * 4 + offsetof(SVertex, r)));
-        glVertexAttribPointer(
-            tex0Loc, 2, GL_FLOAT, GL_FALSE, sizeof(SVertex),
-            reinterpret_cast<GLvoid*>(character * sizeof(SVertex) * 4 + offsetof(SVertex, u)));
+        if (hasPosition)
+          glVertexAttribPointer(
+              posLoc, 3, GL_FLOAT, GL_FALSE, sizeof(SVertex),
+              reinterpret_cast<GLvoid*>(character * sizeof(SVertex) * 4 + offsetof(SVertex, x)));
+        if (hasColour)
+          glVertexAttribPointer(
+              colLoc, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(SVertex),
+              reinterpret_cast<GLvoid*>(character * sizeof(SVertex) * 4 + offsetof(SVertex, r)));
+        if (hasTextureCoord)
+          glVertexAttribPointer(
+              tex0Loc, 2, GL_FLOAT, GL_FALSE, sizeof(SVertex),
+              reinterpret_cast<GLvoid*>(character * sizeof(SVertex) * 4 + offsetof(SVertex, u)));
 
         glDrawElements(GL_TRIANGLES, 6 * count, GL_UNSIGNED_SHORT, 0);
         CRenderSystemBase::m_GUIElementCount++;
@@ -294,9 +307,12 @@ void CGUIFontTTFGLES::LastEnd()
   }
 
   // Disable the attributes used by this shader
-  glDisableVertexAttribArray(posLoc);
-  glDisableVertexAttribArray(colLoc);
-  glDisableVertexAttribArray(tex0Loc);
+  if (hasPosition)
+    glDisableVertexAttribArray(posLoc);
+  if (hasColour)
+    glDisableVertexAttribArray(colLoc);
+  if (hasTextureCoord)
+    glDisableVertexAttribArray(tex0Loc);
 
   renderSystem->DisableGUIShader();
 }
