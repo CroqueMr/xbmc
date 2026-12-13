@@ -11,6 +11,9 @@
 #include "guilib/GUIDialog.h"
 #ifdef HAVE_DVBRIDGE
 #include "utils/DVRenderUsage.h"
+#if defined(HAVE_GBM)
+#include <future>
+#endif
 #endif
 
 class CGUIDialogPlayerProcessInfo : public CGUIDialog
@@ -30,6 +33,14 @@ private:
   void RefreshInfo();
   void UpdatePanelHeight();
   DVBRIDGE::RenderUsage m_renderUsage;
+#ifdef HAVE_GBM
+  std::optional<double> SampleNvidiaRenderUsage();
+  std::string m_nvidiaRenderPci;
+  std::future<std::optional<double>> m_nvidiaRenderJob;
+  std::optional<double> m_nvidiaRenderUsage;
+  std::chrono::steady_clock::time_point m_nvidiaRenderNext{};
+  std::chrono::steady_clock::time_point m_nvidiaRenderReadAt{};
+#endif
 #endif
   unsigned int m_nextRefresh{0};
 };
