@@ -42,6 +42,74 @@
 #include <cmath>
 #include <iterator>
 #include <vector>
+#ifdef HAVE_GBM
+#include "jobs/IJobManager.h"
+#include "utils/DVNvidiaRenderUsage.h"
+#include "windowing/gbm/WinSystemGbm.h"
+#endif
+#endif
+
+#if defined(HAVE_DVBRIDGE) && defined(HAVE_GBM)
+namespace
+{
+std::string NvidiaRenderPci()
+{
+  using namespace KODI::WINDOWING::GBM;
+  auto* window = dynamic_cast<CWinSystemGbm*>(CServiceBroker::GetWinSystem());
+  const auto drm = window ? window->GetDrm() : nullptr;
+  if (!drm)
+    return {};
+
+  const int renderFd = drm->GetRenderNodeFileDescriptor();
+  drmDevicePtr device = nullptr;
+  if (drmGetDevice2(renderFd >= 0 ? renderFd : drm->GetFileDescriptor(), 0, &device) != 0)
+    return {};
+  std::string pci;
+  if (device->bustype == DRM_BUS_PCI && device->deviceinfo.pci && device->businfo.pci &&
+      device->deviceinfo.pci->vendor_id == 0x10de)
+  {
+    const auto& bus = *device->businfo.pci;
+    pci = StringUtils::Format("{:08x}:{:02x}:{:02x}.{:x}", bus.domain, bus.bus, bus.dev, bus.func);
+  }
+  drmFreeDevice(&device);
+  return pci;
+}
+} // namespace
+
+std::optional<double> CGUIDialogPlayerProcessInfo::SampleNvidiaRenderUsage()
+{
+  using Clock = std::chrono::steady_clock;
+  const auto now = Clock::now();
+  if (m_nvidiaRenderJob.valid() &&
+      m_nvidiaRenderJob.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+  {
+    try
+    {
+      m_nvidiaRenderUsage = m_nvidiaRenderJob.get();
+    }
+    catch (const std::future_error&)
+    {
+      m_nvidiaRenderUsage.reset();
+    }
+    m_nvidiaRenderReadAt = m_nvidiaRenderNext - std::chrono::seconds(1);
+  }
+  if (!m_nvidiaRenderJob.valid() && now >= m_nvidiaRenderNext)
+  {
+    const auto jobs = CServiceBroker::GetJobManager();
+    if (!jobs)
+      return {};
+    m_nvidiaRenderNext = now + std::chrono::seconds(1);
+    auto task = std::make_shared<std::packaged_task<std::optional<double>()>>(
+        [pci = m_nvidiaRenderPci] {
+          static const DVBRIDGE::NvidiaRenderUsage nvml;
+          return nvml.Read(pci);
+        });
+    m_nvidiaRenderJob = task->get_future();
+    jobs->Submit([task] { (*task)(); });
+  }
+  return now - m_nvidiaRenderReadAt <= std::chrono::seconds(3) ?
+             m_nvidiaRenderUsage : std::nullopt;
+}
 #endif
 
 CGUIDialogPlayerProcessInfo::CGUIDialogPlayerProcessInfo(void)
@@ -119,6 +187,13 @@ void CGUIDialogPlayerProcessInfo::OnInitWindow()
   SetProperty("DV.Enhanced", enhanced);
   m_nextRefresh = 0;
   m_renderUsage.Reset();
+#ifdef HAVE_GBM
+  m_nvidiaRenderPci = enhanced ? NvidiaRenderPci() : std::string{};
+  m_nvidiaRenderJob = {};
+  m_nvidiaRenderUsage.reset();
+  m_nvidiaRenderNext = {};
+  m_nvidiaRenderReadAt = {};
+#endif
   SetProperty("DV.GPUAvailable", false);
   SetProperty("DV.GPURender", "N/A");
   if (enhanced)
@@ -324,7 +399,11 @@ std::string L11Content(const VideoDVLevels& levels)
 void CGUIDialogPlayerProcessInfo::RefreshInfo()
 {
     const DVBRIDGE::OverlayTimer timing(DVBRIDGE::OverlayStage::Refresh);
+#ifdef HAVE_GBM
+    const auto render = m_nvidiaRenderPci.empty() ? m_renderUsage.Sample() : SampleNvidiaRenderUsage();
+#else
     const auto render = m_renderUsage.Sample();
+#endif
     const bool gpuAvailable = render.has_value() || m_renderUsage.Available();
     SetProperty("DV.GPUAvailable", gpuAvailable);
     SetProperty("DV.GPURender", render ? StringUtils::Format("{:.0f} %", *render) :
