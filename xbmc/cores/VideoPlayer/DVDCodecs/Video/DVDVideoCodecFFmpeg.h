@@ -14,6 +14,7 @@
 #include "cores/VideoPlayer/DVDCodecs/DVDCodecs.h"
 #include "cores/VideoPlayer/DVDStreamInfo.h"
 
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -60,7 +61,8 @@ public:
 #endif
 #ifdef HAVE_DVBRIDGE
   static constexpr unsigned DVEnhancementPendingPictures = 16;
-  static bool ReprimeDVEnhancement(std::unique_ptr<CDVDVideoCodec>& codec);
+  static bool ReprimeDVEnhancement(std::unique_ptr<CDVDVideoCodec>& codec,
+                                  std::function<bool()> rejectDevice);
   bool NeedsDVEnhancement() const
   {
     return m_dvNativeOutput && m_hints.dovi.dv_profile == 7 && m_hints.dovi.el_present_flag &&
@@ -83,6 +85,7 @@ protected:
   uint64_t m_dvDiagnosticGeneration{};
   void ReportDVStartup(unsigned fact, const char* stage) noexcept;
   bool m_dvNativeOutput{false};
+  std::function<bool()> m_rejectDVDevice;
   DVBRIDGE::SourceOwner m_dvSourceOwner;
   bool m_sdrExpansionBlocked{false};
   // Last in-band HDR10 static metadata of this stream (see GetPictureCommon).

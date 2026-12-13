@@ -631,6 +631,7 @@ void CDVDVideoCodecFFmpeg::Dispose()
   m_dvVideoWindow = false;
   m_dvFailed = false;
   m_dvNativeOutput = false;
+  m_rejectDVDevice = {};
 #endif
   av_frame_free(&m_pFrame);
   av_frame_free(&m_pDecodedFrame);
@@ -1034,7 +1035,21 @@ CDVDVideoCodec::VCReturn CDVDVideoCodecFFmpeg::GetPicture(VideoPicture* pVideoPi
       {
         auto* frames = reinterpret_cast<AVHWFramesContext*>(m_pCodecContext->hw_frames_ctx->data);
         if (!dvbridge_fel_device(m_dvFel.get(), frames->device_ref))
-          break;
+        {
+          // The device becomes known only after decoding starts. A first-bind
+          // refusal can keep the live base decoder; pairing errors stay fatal.
+          if (!m_rejectDVDevice || result == VC_FATAL || !m_rejectDVDevice())
+            break;
+          m_rejectDVDevice = {};
+          m_dvFel.reset();
+          m_dvPending.clear();
+          m_dvNativeOutput = false;
+          if (result == VC_PICTURE)
+            pVideoPicture->CopyRef(*base);
+          return result;
+        }
+        if (m_rejectDVDevice)
+          m_rejectDVDevice = {};
       }
       if (result == VC_PICTURE)
       {
@@ -1470,7 +1485,8 @@ void CDVDVideoCodecFFmpeg::Reset()
 }
 
 #ifdef HAVE_DVBRIDGE
-bool CDVDVideoCodecFFmpeg::ReprimeDVEnhancement(std::unique_ptr<CDVDVideoCodec>& codec)
+bool CDVDVideoCodecFFmpeg::ReprimeDVEnhancement(std::unique_ptr<CDVDVideoCodec>& codec,
+                                                std::function<bool()> rejectDevice)
 {
   auto* current = dynamic_cast<CDVDVideoCodecFFmpeg*>(codec.get());
   if (!current || current->m_hints.dovi.dv_profile != 7 ||
@@ -1490,6 +1506,7 @@ bool CDVDVideoCodecFFmpeg::ReprimeDVEnhancement(std::unique_ptr<CDVDVideoCodec>&
     current->UpdateName();
     return false;
   }
+  replacement->m_rejectDVDevice = std::move(rejectDevice);
   codec = std::move(replacement);
   return true;
 }
