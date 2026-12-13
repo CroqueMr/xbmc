@@ -38,7 +38,7 @@ private:
 
   bool Init(gbm_device* device, CDRMAtomic& drm, CDRMPlane& plane, uint32_t format,
             bool checkUpload);
-  bool Probe() const;
+  bool Probe(bool copyForReadback) const;
   std::array<Buffer, 2> m_buffers;
   unsigned int m_source{};
   unsigned int m_texture{};

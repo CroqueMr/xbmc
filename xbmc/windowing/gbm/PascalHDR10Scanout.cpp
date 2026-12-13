@@ -149,14 +149,14 @@ bool CPascalHDR10Scanout::Init(gbm_device* device,
       if (!uploaded || !Attach(buffer.framebuffer, buffer.texture) || !drm.TestFramebuffer(bo))
         return false;
     }
-    return Probe();
+    return Probe(format == DRM_FORMAT_XBGR2101010);
   };
   const bool ready = create();
   glBindTexture(GL_TEXTURE_2D, previousTexture);
   return ready;
 }
 
-bool CPascalHDR10Scanout::Probe() const
+bool CPascalHDR10Scanout::Probe(bool copyForReadback) const
 {
   const bool scissor = glIsEnabled(GL_SCISSOR_TEST);
   GLint box[4], packBuffer{};
@@ -174,12 +174,26 @@ bool CPascalHDR10Scanout::Probe() const
   glEnable(GL_SCISSOR_TEST);
   glScissor(0, 0, 1, 1);
   glClearBufferfv(GL_COLOR, 0, sample);
+  glDisable(GL_SCISSOR_TEST);
 
+  // Fill both carriers before using the source framebuffer to read them back.
   bool valid = true;
   for (const auto& buffer : m_buffers)
-  {
     valid &= FlipHDR10Frame(m_source, buffer.framebuffer, m_width, m_height);
+
+  for (const auto& buffer : m_buffers)
+  {
     glBindFramebuffer(GL_READ_FRAMEBUFFER, buffer.framebuffer);
+    if (copyForReadback)
+    {
+      // NVIDIA exposes RGB readback on opaque XB30. Copy the two samples into
+      // RGB10_A2, which supports the packed RGBA read without reducing precision.
+      glBindFramebuffer(GL_DRAW_FRAMEBUFFER, m_source);
+      glBlitFramebuffer(0, 0, 1, 1, 0, 0, 1, 1, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+      glBlitFramebuffer(0, m_height - 1, 1, m_height, 0, m_height - 1, 1, m_height,
+                        GL_COLOR_BUFFER_BIT, GL_NEAREST);
+      glBindFramebuffer(GL_READ_FRAMEBUFFER, m_source);
+    }
     GLuint top{}, bottom{};
     glReadPixels(0, m_height - 1, 1, 1, GL_RGBA, GL_UNSIGNED_INT_2_10_10_10_REV, &top);
     glReadPixels(0, 0, 1, 1, GL_RGBA, GL_UNSIGNED_INT_2_10_10_10_REV, &bottom);
@@ -189,8 +203,8 @@ bool CPascalHDR10Scanout::Probe() const
   }
   glBindBuffer(GL_PIXEL_PACK_BUFFER, packBuffer);
   glScissor(box[0], box[1], box[2], box[3]);
-  if (!scissor)
-    glDisable(GL_SCISSOR_TEST);
+  if (scissor)
+    glEnable(GL_SCISSOR_TEST);
   glColorMask(mask[0], mask[1], mask[2], mask[3]);
   return valid;
 }
