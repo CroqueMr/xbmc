@@ -2030,6 +2030,9 @@ bool CDVBridgeGLES::RebindOutputSurface(bool hdr10, bool sdr, unsigned int frame
     DVBRIDGE::DiagnosticLog(LOGINFO, "DVBridge renderer init: rgb={}/{}/{} samples={} linear={} direct_target={} renderer={} packer={}",
         red, green, blue, samples, encoding == GL_LINEAR, m_scanout != nullptr,
         m_renderer != nullptr, m_packer != nullptr);
+  // A half-float HDR drawable carries 10-bit PQ codes, not 16-bit integers.
+  if (hdr10 && !sdr && m_outputBits == 16 && m_scanout->params.format->type == PL_FMT_FLOAT)
+    m_outputBits = 10;
   return true;
 }
 
