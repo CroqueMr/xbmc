@@ -1043,6 +1043,8 @@ CDVDVideoCodec::VCReturn CDVDVideoCodecFFmpeg::GetPicture(VideoPicture* pVideoPi
           m_rejectDVDevice = {};
           m_dvFel.reset();
           m_dvPending.clear();
+          m_dvLayerEpoch = 0;
+          m_dvVideoWindow = false;
           m_dvNativeOutput = false;
           if (result == VC_PICTURE)
             pVideoPicture->CopyRef(*base);
@@ -1959,6 +1961,11 @@ bool CDVDVideoCodecFFmpeg::GetPictureCommon(VideoPicture* pVideoPicture)
         (m_pFrame->flags & AV_FRAME_FLAG_CORRUPT) || !raw || !raw->data || raw->size < 5 ||
         raw->data[0] != 25 || (raw->data[1] >> 2) != 2)
       pVideoPicture->doviMetadata.Reset();
+  }
+  else if (m_pFrame->opaque == &decodeOnlyDVPacket)
+  {
+    // A windowed preroll packet may still be in the base decoder after an EL refusal.
+    pVideoPicture->iFlags |= DVP_FLAG_DROPPED;
   }
 #endif
 
