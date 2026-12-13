@@ -1469,6 +1469,32 @@ void CDVDVideoCodecFFmpeg::Reset()
   m_dropCtrl.Reset(false);
 }
 
+#ifdef HAVE_DVBRIDGE
+bool CDVDVideoCodecFFmpeg::ReprimeDVEnhancement(std::unique_ptr<CDVDVideoCodec>& codec)
+{
+  auto* current = dynamic_cast<CDVDVideoCodecFFmpeg*>(codec.get());
+  if (!current || current->m_hints.dovi.dv_profile != 7 ||
+      !current->m_hints.dovi.el_present_flag || current->m_hints.preferHybridHDR10Plus ||
+      current->m_hints.hdrType == StreamHdrType::HDR_TYPE_HDR10PLUS)
+    return false;
+  if (current->m_dvFel)
+    return true;
+  if (!DVBRIDGE::WantsNativeOutput(current->m_hints))
+    return false;
+
+  // Kodi Default opened a base-only decoder. The hardware pool and EL decoder
+  // must be negotiated together before the first packet of the new seek.
+  auto replacement = std::make_unique<CDVDVideoCodecFFmpeg>(current->m_processInfo);
+  if (!replacement->Open(current->m_hints, current->m_options) || !replacement->m_dvFel)
+  {
+    current->UpdateName();
+    return false;
+  }
+  codec = std::move(replacement);
+  return true;
+}
+#endif
+
 void CDVDVideoCodecFFmpeg::Reopen()
 {
   Dispose();

@@ -60,6 +60,7 @@ public:
 #endif
 #ifdef HAVE_DVBRIDGE
   static constexpr unsigned DVEnhancementPendingPictures = 16;
+  static bool ReprimeDVEnhancement(std::unique_ptr<CDVDVideoCodec>& codec);
   bool NeedsDVEnhancement() const
   {
     return m_dvNativeOutput && m_hints.dovi.dv_profile == 7 && m_hints.dovi.el_present_flag &&
