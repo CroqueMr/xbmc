@@ -43,7 +43,7 @@
 #include <iterator>
 #include <vector>
 #ifdef HAVE_GBM
-#include "jobs/IJobManager.h"
+#include "jobs/JobManager.h"
 #include "utils/DVNvidiaRenderUsage.h"
 #include "windowing/gbm/WinSystemGbm.h"
 #endif
