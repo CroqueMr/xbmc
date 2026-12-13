@@ -631,6 +631,7 @@ void CDVDVideoCodecFFmpeg::Dispose()
   m_dvVideoWindow = false;
   m_dvFailed = false;
   m_dvNativeOutput = false;
+  m_rejectDVDevice = {};
 #endif
   av_frame_free(&m_pFrame);
   av_frame_free(&m_pDecodedFrame);
@@ -1034,7 +1035,23 @@ CDVDVideoCodec::VCReturn CDVDVideoCodecFFmpeg::GetPicture(VideoPicture* pVideoPi
       {
         auto* frames = reinterpret_cast<AVHWFramesContext*>(m_pCodecContext->hw_frames_ctx->data);
         if (!dvbridge_fel_device(m_dvFel.get(), frames->device_ref))
-          break;
+        {
+          // The device becomes known only after decoding starts. A first-bind
+          // refusal can keep the live base decoder; pairing errors stay fatal.
+          if (!m_rejectDVDevice || result == VC_FATAL || !m_rejectDVDevice())
+            break;
+          m_rejectDVDevice = {};
+          m_dvFel.reset();
+          m_dvPending.clear();
+          m_dvLayerEpoch = 0;
+          m_dvVideoWindow = false;
+          m_dvNativeOutput = false;
+          if (result == VC_PICTURE)
+            pVideoPicture->CopyRef(*base);
+          return result;
+        }
+        if (m_rejectDVDevice)
+          m_rejectDVDevice = {};
       }
       if (result == VC_PICTURE)
       {
@@ -1468,6 +1485,34 @@ void CDVDVideoCodecFFmpeg::Reset()
   FilterClose();
   m_dropCtrl.Reset(false);
 }
+
+#ifdef HAVE_DVBRIDGE
+bool CDVDVideoCodecFFmpeg::ReprimeDVEnhancement(std::unique_ptr<CDVDVideoCodec>& codec,
+                                                std::function<bool()> rejectDevice)
+{
+  auto* current = dynamic_cast<CDVDVideoCodecFFmpeg*>(codec.get());
+  if (!current || current->m_hints.dovi.dv_profile != 7 ||
+      !current->m_hints.dovi.el_present_flag || current->m_hints.preferHybridHDR10Plus ||
+      current->m_hints.hdrType == StreamHdrType::HDR_TYPE_HDR10PLUS)
+    return false;
+  if (current->m_dvFel)
+    return true;
+  if (!DVBRIDGE::WantsNativeOutput(current->m_hints))
+    return false;
+
+  // Kodi Default opened a base-only decoder. The hardware pool and EL decoder
+  // must be negotiated together before the first packet of the new seek.
+  auto replacement = std::make_unique<CDVDVideoCodecFFmpeg>(current->m_processInfo);
+  if (!replacement->Open(current->m_hints, current->m_options) || !replacement->m_dvFel)
+  {
+    current->UpdateName();
+    return false;
+  }
+  replacement->m_rejectDVDevice = std::move(rejectDevice);
+  codec = std::move(replacement);
+  return true;
+}
+#endif
 
 void CDVDVideoCodecFFmpeg::Reopen()
 {
@@ -1916,6 +1961,11 @@ bool CDVDVideoCodecFFmpeg::GetPictureCommon(VideoPicture* pVideoPicture)
         (m_pFrame->flags & AV_FRAME_FLAG_CORRUPT) || !raw || !raw->data || raw->size < 5 ||
         raw->data[0] != 25 || (raw->data[1] >> 2) != 2)
       pVideoPicture->doviMetadata.Reset();
+  }
+  else if (m_pFrame->opaque == &decodeOnlyDVPacket)
+  {
+    // A windowed preroll packet may still be in the base decoder after an EL refusal.
+    pVideoPicture->iFlags |= DVP_FLAG_DROPPED;
   }
 #endif
 
