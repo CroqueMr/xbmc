@@ -46,6 +46,7 @@ extern "C"
 #include "utils/log.h"
 
 #include <algorithm>
+#include <limits>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -292,6 +293,7 @@ bool CDVDDemuxFFmpeg::Open(const std::shared_ptr<CDVDInputStream>& pInput, bool 
   m_blurayPacketPositions.clear();
   m_blurayBytes = 0;
   m_blurayNavigationIn.reset();
+  m_blurayTitleTime.reset();
 #endif
 #ifdef HAVE_DVBRIDGE
   m_blurayVideoWindow = {};
@@ -1167,6 +1169,7 @@ void CDVDDemuxFFmpeg::CaptureBlurayClip(int bytes)
 
 void CDVDDemuxFFmpeg::TranslateBlurayTimestamps(DemuxPacket& packet, const AVStream& stream)
 {
+  m_blurayTitleTime.reset();
   if (m_blurayClips.empty() || stream.time_base.num != 1 || stream.time_base.den != 90000)
     return;
 
@@ -1187,6 +1190,16 @@ void CDVDDemuxFFmpeg::TranslateBlurayTimestamps(DemuxPacket& packet, const AVStr
     return;
 
   const auto& bluray = static_cast<const CDVDInputStreamBluray&>(*m_pInput);
+  if (bluray.IsNavigationPlayback() && source.dts != AV_NOPTS_VALUE)
+  {
+    // The packet's place on the playlist, for subtitle files and the time shown. libbluray's
+    // read position (bd_tell_time) only moves from one entry point to the next and was tied to
+    // whichever packet was read then (audio is muxed later than video), so text subtitles ran
+    // up to a second early in menu playback, and seconds off around clip changes.
+    const int64_t title = KODI::BLURAY::PresentationTime(source.dts, clip.in, clip.start);
+    if (title >= 0 && title / 90 <= std::numeric_limits<int>::max())
+      m_blurayTitleTime = static_cast<int>(title / 90);
+  }
   int64_t anchor = clip.start;
   if (bluray.IsNavigationPlayback())
   {
@@ -1226,6 +1239,7 @@ void CDVDDemuxFFmpeg::FlushInputSeek()
     m_blurayClips.clear();
     m_blurayBytes = 0;
     m_blurayNavigationIn.reset();
+    m_blurayTitleTime.reset();
   }
 }
 #endif
@@ -1437,6 +1451,11 @@ DemuxPacket* CDVDDemuxFFmpeg::ReadInternal(bool keep)
               pPacket->dispTime = m_displayTime;
               pPacket->dispTime += DVD_TIME_TO_MSEC(pPacket->dts - m_dtsAtDisplayTime);
             }
+#ifdef HAVE_LIBBLURAY
+            // the packet's own clip gives its exact playlist time (navigation playback)
+            if (m_blurayTitleTime && pPacket->dts != DVD_NOPTS_VALUE)
+              pPacket->dispTime = *m_blurayTitleTime;
+#endif
           }
 
           // used to guess streamlength
