@@ -511,6 +511,10 @@ void CWinSystemGbmGLContext::PresentFrame(bool rendered, bool videoLayer)
   }
   // Yield to the pending scanout instead of repeatedly redrawing the GUI.
   if (!CompleteDVBridgePage(8)) return;
+  if (m_modeHold.Holding() == CModeChangeHold::Kind::NONE &&
+      m_modeAnnouncement.Pending() == CHeldModeAnnouncement::Step::NONE &&
+      !HasPendingDVOutputSurface())
+    RelinkChangedSink();
   // Once the first output owns the mode, its real flip (or restoration) ends
   // the hold. The ordinary deadline must not turn prepared output into failure.
   const bool startupHold = m_modeHold.Holding() == CModeChangeHold::Kind::START;

@@ -1158,8 +1158,55 @@ bool CWinSystemGbm::RefreshDisplayInfoForVideo()
     return lldvChanged;
   m_displayEdid = information ? std::move(edid) : std::vector<uint8_t>{};
   m_info = std::move(information);
+  // A sink that powers up behind a running output can lose the HDMI 2.0
+  // scrambling state of the link. Its EDID changes several times while it
+  // starts, so the link is re-enabled once the EDID has settled.
+  const auto atomic = std::dynamic_pointer_cast<CDRMAtomic>(m_DRM);
+  m_sinkRelink = m_info && atomic && atomic->IsActive();
+  m_sinkRelinkAttempts = 0;
+  m_sinkRelinkTimer.Set(5s);
   DVBRIDGE::DiagnosticLog(LOGINFO,"DVBridge display refresh: connector={} changed=true",id);
   return true;
+}
+
+void CWinSystemGbm::RelinkChangedSink()
+{
+  const auto atomic = std::dynamic_pointer_cast<CDRMAtomic>(m_DRM);
+  if (!m_sinkRelink || !m_sinkRelinkTimer.IsTimePast() || m_dispReset ||
+      (atomic && atomic->HasPendingCB1Page()))
+    return;
+  if (!atomic || !atomic->IsActive())
+  {
+    m_sinkRelink = false;
+    return;
+  }
+  ++m_sinkRelinkAttempts;
+  CLog::Log(LOGINFO, "CWinSystemGbm::{} - re-enabling the output after a sink change",
+            __FUNCTION__);
+  // The AMD depth guard requires an active CRTC.
+  auto* connector = atomic->GetConnector();
+  const auto deepColor = connector->GetPropertyValue("DVBRIDGE_HDR10_DEEP_COLOR");
+  // Hide()/Show() report SetActive(), not whether the atomic commit succeeded.
+  const bool disabled =
+      (!deepColor.value_or(0) || atomic->AddProperty(connector, "DVBRIDGE_HDR10_DEEP_COLOR", 0)) &&
+      atomic->SetActive(false) && FlipPage(false, false, false, {}) &&
+      !atomic->LastCommitFellBack();
+  const bool enabled =
+      atomic->SetActive(true) &&
+      (!deepColor.value_or(0) ||
+       atomic->AddProperty(connector, "DVBRIDGE_HDR10_DEEP_COLOR", *deepColor)) &&
+      FlipPage(false, false, false, {}) && !atomic->LastCommitFellBack();
+  if (disabled && enabled)
+    m_sinkRelink = false;
+  else if (m_sinkRelinkAttempts >= 3)
+  {
+    m_sinkRelink = false;
+    CLog::Log(LOGWARNING, "CWinSystemGbm::{} - output recovery failed after {} attempts; "
+                         "waiting for a new EDID",
+              __FUNCTION__, m_sinkRelinkAttempts);
+  }
+  else
+    m_sinkRelinkTimer.Set(5s);
 }
 
 namespace

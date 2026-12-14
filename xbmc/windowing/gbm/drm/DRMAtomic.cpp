@@ -356,8 +356,8 @@ bool CDRMAtomic::DrmAtomicCommit(int fb_id, int flags, bool rendered, bool video
     m_old_crtc = nullptr;
   }
 
-  const bool dvTransport = (flags & DRM_MODE_ATOMIC_ALLOW_MODESET) && strict && !m_dvRestoring &&
-      m_req->requestedDV.value_or(
+  const bool dvTransport = (flags & DRM_MODE_ATOMIC_ALLOW_MODESET) && (strict || !rendered) &&
+      !m_dvRestoring && m_req->requestedDV.value_or(
           m_connector->GetPropertyValue("DVBRIDGE_DV_STANDARD_LAB").value_or(0));
   const auto* mode = dvTransport ? GetDVTransportMode() : m_mode;
 
