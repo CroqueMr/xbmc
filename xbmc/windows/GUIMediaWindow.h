@@ -105,7 +105,7 @@ protected:
   virtual void OnCacheFileItems(CFileItemList &items);
   virtual void GetGroupedItems(CFileItemList &items) { }
 
-  void ClearFileItems();
+  void ClearFileItems(bool keepUnfiltered = false);
   virtual void SortItems(CFileItemList &items);
 
   /*! \brief Check if the given list can be advance filtered or not
@@ -158,7 +158,16 @@ protected:
   virtual void OnDeleteItem(int iItem);
   void OnRenameItem(int iItem);
   bool WaitForNetwork() const;
-  bool GetDirectoryItems(CURL& url, CFileItemList& items, bool useDir);
+  enum class DirectoryResult
+  {
+    LOADED,
+    FAILED,
+    RESTORE_PREVIOUS
+  };
+  DirectoryResult GetDirectoryItems(CURL& url,
+                                    CFileItemList& items,
+                                    bool useDir,
+                                    bool restoreSmb = false);
 
   /*! \brief Translate the folder to start in from the given quick path
    \param url the folder the user wants

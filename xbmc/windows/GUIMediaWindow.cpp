@@ -56,6 +56,7 @@
 #include "resources/LocalizeStrings.h"
 #include "resources/ResourcesComponent.h"
 #include "settings/AdvancedSettings.h"
+#include "settings/MediaSourceSettings.h"
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
 #include "storage/MediaManager.h"
@@ -85,6 +86,21 @@ using namespace ADDON;
 using namespace KODI;
 using namespace KODI::MESSAGING;
 using namespace std::chrono_literals;
+
+namespace
+{
+bool IsVideoSourceConfiguredAndUnlocked(const std::string& path)
+{
+  auto* sources = CMediaSourceSettings::GetInstance().GetSources("video");
+  if (!sources)
+    return false;
+
+  bool isName = false;
+  const int index = CUtil::GetMatchingSource(path, *sources, isName);
+  return index >= 0 && index < static_cast<int>(sources->size()) &&
+         (*sources)[index].GetLockInfo().GetState() != LOCK_STATE_LOCKED;
+}
+} // namespace
 
 CGUIMediaWindow::CGUIMediaWindow(int id, const char *xmlFile)
     : CGUIWindow(id, xmlFile)
@@ -231,7 +247,12 @@ bool CGUIMediaWindow::OnMessage(CGUIMessage& message)
 
     // Call ClearFileItems() after our window has finished doing any WindowClose
     // animations
-    ClearFileItems();
+    // Keep only the existing list for a possible return from full-screen video.
+    const bool keepSmb = GetID() == WINDOW_VIDEO_NAV &&
+                         message.GetParam1() == WINDOW_FULLSCREEN_VIDEO &&
+                         m_vecItems->GetURL().IsProtocol("smb") &&
+                         !m_vecItems->GetURL().GetShareName().empty();
+    ClearFileItems(keepSmb);
     return true;
   }
     break;
@@ -306,6 +327,8 @@ bool CGUIMediaWindow::OnMessage(CGUIMessage& message)
     { // Message is received even if this window is inactive
       if (message.GetParam1() == GUI_MSG_WINDOW_RESET)
       {
+        if (GetID() == WINDOW_VIDEO_NAV && m_vecItems->IsEmpty())
+          m_unfilteredItems->Clear();
         m_vecItems->SetPath("?");
         return true;
       }
@@ -498,6 +521,10 @@ bool CGUIMediaWindow::OnMessage(CGUIMessage& message)
     break;
   case GUI_MSG_WINDOW_INIT:
     {
+      if (GetID() == WINDOW_VIDEO_NAV && m_vecItems->IsEmpty() &&
+          (message.GetParam1() != WINDOW_INVALID || !message.GetStringParam(0).empty()))
+        m_unfilteredItems->Clear();
+
       if (m_vecItems->GetPath() == "?")
         m_vecItems->SetPath("");
 
@@ -616,11 +643,12 @@ void CGUIMediaWindow::UpdateButtons()
   SET_CONTROL_LABEL2(CONTROL_BTN_FILTER, GetProperty("filter").asString());
 }
 
-void CGUIMediaWindow::ClearFileItems()
+void CGUIMediaWindow::ClearFileItems(bool keepUnfiltered)
 {
   m_viewControl.Clear();
   m_vecItems->Clear();
-  m_unfilteredItems->Clear();
+  if (!keepUnfiltered)
+    m_unfilteredItems->Clear();
 }
 
 /*!
@@ -752,8 +780,25 @@ bool CGUIMediaWindow::GetDirectory(const std::string &strDirectory, CFileItemLis
       SetupShares();
 
     CFileItemList dirItems;
-    if (!GetDirectoryItems(pathToUrl, dirItems, UseFileDirectories()))
+    const bool restoreSmb =
+        !m_backgroundLoad && GetID() == WINDOW_VIDEO_NAV && pathToUrl.IsProtocol("smb") &&
+        m_vecItems->IsEmpty() && !m_unfilteredItems->IsEmpty() &&
+        m_unfilteredItems->GetPath() == strDirectory;
+    const auto result = GetDirectoryItems(pathToUrl, dirItems, UseFileDirectories(), restoreSmb);
+    if (result == DirectoryResult::FAILED)
       return false;
+    if (result == DirectoryResult::RESTORE_PREVIOUS)
+    {
+      // Unrelated drive changes also broadcast GUI_MSG_UPDATE_SOURCES. Check the
+      // actual source before reusing its list, including any lock applied since playback.
+      if (m_unfilteredItems->GetPath() != strDirectory || m_unfilteredItems->IsEmpty() ||
+          !IsVideoSourceConfiguredAndUnlocked(strDirectory))
+        return false;
+
+      // The saved list already contains the parent item. Never cache it as a new read.
+      items.Assign(*m_unfilteredItems);
+      return true;
+    }
 
     // assign fetched directory items
     items.Assign(dirItems);
@@ -2218,38 +2263,40 @@ bool CGUIMediaWindow::ProcessRenderLoop(bool renderOnly)
   return CServiceBroker::GetGUI()->GetWindowManager().ProcessRenderLoop(renderOnly);
 }
 
-bool CGUIMediaWindow::GetDirectoryItems(CURL &url, CFileItemList &items, bool useDir)
+CGUIMediaWindow::DirectoryResult CGUIMediaWindow::GetDirectoryItems(CURL& url,
+                                                                    CFileItemList& items,
+                                                                    bool useDir,
+                                                                    bool restoreSmb)
 {
-  if (m_backgroundLoad)
-  {
-    bool ret = true;
-    XFILE::CGetDirectoryItems getItems(m_rootDir, url, items, useDir, true);
+  if (!m_backgroundLoad && !restoreSmb)
+    return m_rootDir.GetDirectory(url, items, useDir, false) ? DirectoryResult::LOADED
+                                                            : DirectoryResult::FAILED;
 
-    if (!CGUIDialogBusy::Wait(&getItems, 100, true))
-    {
-      // cancelled
-      ret = false;
-    }
-    else if (!getItems.GetResult())
-    {
-      if (CServiceBroker::GetAppMessenger()->IsProcessThread() && m_rootDir.GetDirImpl() &&
-          !m_rootDir.GetDirImpl()->ProcessRequirements())
-      {
-        ret = false;
-      }
-      else if (!CGUIDialogBusy::Wait(&getItems, 100, true) || !getItems.GetResult())
-      {
-        ret = false;
-      }
-    }
-
-    m_rootDir.ReleaseDirImpl();
-    return ret;
-  }
-  else
+  DirectoryResult result = DirectoryResult::LOADED;
+  XFILE::CGetDirectoryItems getItems(m_rootDir, url, items, useDir, true, restoreSmb);
+  const bool completed = CGUIDialogBusy::Wait(&getItems, 100, true);
+  if (!completed || !getItems.GetResult())
   {
-    return m_rootDir.GetDirectory(url, items, useDir, false);
+    const auto impl = m_rootDir.GetDirImpl();
+    if (restoreSmb && impl && impl->HasTransientError())
+    {
+      if (completed)
+      {
+        const auto& strings = CServiceBroker::GetResourcesComponent().GetLocalizeStrings();
+        CGUIDialogKaiToast::QueueNotification(CGUIDialogKaiToast::Warning, strings.Get(1001),
+                                             strings.Get(15301));
+      }
+      result = DirectoryResult::RESTORE_PREVIOUS;
+    }
+    else if (!completed || (CServiceBroker::GetAppMessenger()->IsProcessThread() && impl &&
+                            !impl->ProcessRequirements()))
+      result = DirectoryResult::FAILED;
+    else if (!CGUIDialogBusy::Wait(&getItems, 100, true) || !getItems.GetResult())
+      result = DirectoryResult::FAILED;
   }
+
+  m_rootDir.ReleaseDirImpl();
+  return result;
 }
 
 void CGUIMediaWindow::RemoveDiscCache(const std::string& directory) const

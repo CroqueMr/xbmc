@@ -155,6 +155,8 @@ public:
    */
   bool ProcessRequirements();
 
+  bool HasTransientError() const { return m_requirements["transient"].asBoolean(); }
+
   /*!
   \brief Resolves a given item to a playable item
   \note Some directories (e.g. dvd, bluray, plugins etc) need to be translated/resolved to the actual playback url

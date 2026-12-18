@@ -34,6 +34,7 @@
 
 #include "platform/posix/filesystem/SMBWSDiscovery.h"
 
+#include <cerrno>
 #include <mutex>
 
 #include <fmt/format.h>
@@ -43,6 +44,25 @@ using namespace XFILE;
 
 namespace
 {
+
+bool IsTransientNetworkError(int error)
+{
+  switch (error)
+  {
+    case EHOSTUNREACH:
+    case ENETUNREACH:
+    case ENETDOWN:
+    case ECONNABORTED:
+    case ECONNRESET:
+    case ECONNREFUSED:
+    case ETIMEDOUT:
+    case ENOTCONN:
+    case EPIPE:
+      return true;
+    default:
+      return false;
+  }
+}
 
 KODI::TIME::FileTime GetDirEntryTime(const struct stat& st)
 {
@@ -300,7 +320,10 @@ int CSMBDirectory::OpenDir(const CURL& url, std::string& strAuth)
       cError = strerror(openErrno);
 
     if (m_flags & DIR_FLAG_ALLOW_PROMPT)
+    {
       SetErrorDialog(257, cError.c_str());
+      m_requirements["transient"] = IsTransientNetworkError(openErrno);
+    }
     break;
   }
 
