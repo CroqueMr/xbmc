@@ -25,6 +25,37 @@ using namespace XFILE;
 namespace XFILE
 {
 
+void CGetDirectoryItems::Run()
+{
+  using namespace std::chrono_literals;
+
+  const auto deadline = std::chrono::steady_clock::now() + 1500ms;
+  m_result = m_dir.GetDirectory(m_url, m_items, m_useDir, m_keepImpl);
+  if (!m_retryTransient)
+    return;
+
+  // A slow network timeout must not trigger another full series of opens.
+  for (const auto delay : {250ms, 500ms})
+  {
+    if (m_result || !m_dir.GetDirImpl() || !m_dir.GetDirImpl()->HasTransientError() ||
+        std::chrono::steady_clock::now() + delay > deadline || m_cancelled.Wait(delay))
+      break;
+
+    m_dir.ReleaseDirImpl();
+    m_items.Clear();
+    m_result = m_dir.GetDirectory(m_url, m_items, m_useDir, m_keepImpl);
+  }
+}
+
+void CGetDirectoryItems::Cancel()
+{
+  // Only the retry worker may replace or access its directory implementation.
+  if (m_retryTransient)
+    m_cancelled.Set();
+  else
+    m_dir.CancelDirectory();
+}
+
 CVirtualDirectory::CVirtualDirectory(void)
 {
   m_flags = DIR_FLAG_ALLOW_PROMPT;

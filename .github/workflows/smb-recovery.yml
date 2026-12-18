@@ -1,0 +1,20 @@
+name: SMB video folder recovery
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/smb-recovery.yml'
+      - 'tools/test_smb_recovery.py'
+      - 'xbmc/filesystem/IDirectory.*'
+      - 'xbmc/filesystem/VirtualDirectory.*'
+      - 'xbmc/platform/posix/filesystem/SMBDirectory.*'
+      - 'xbmc/windows/GUIMediaWindow.*'
+
+permissions:
+  contents: read
+
+jobs:
+  recovery:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m unittest -v tools/test_smb_recovery.py

@@ -10,6 +10,7 @@
 
 #include "IDirectory.h"
 #include "MediaSource.h"
+#include "threads/Event.h"
 #include "threads/IRunnable.h"
 
 #include <memory>
@@ -60,18 +61,23 @@ namespace XFILE
   class CGetDirectoryItems final : public IRunnable
   {
   public:
-    CGetDirectoryItems(
-        CVirtualDirectory& dir, const CURL& url, CFileItemList& items, bool useDir, bool keepImpl)
+    CGetDirectoryItems(CVirtualDirectory& dir,
+                       const CURL& url,
+                       CFileItemList& items,
+                       bool useDir,
+                       bool keepImpl,
+                       bool retryTransient = false)
       : m_dir(dir),
         m_url(url),
         m_items(items),
         m_useDir(useDir),
-        m_keepImpl(keepImpl)
+        m_keepImpl(keepImpl),
+        m_retryTransient(retryTransient)
     {
     }
 
-    void Run() override { m_result = m_dir.GetDirectory(m_url, m_items, m_useDir, m_keepImpl); }
-    void Cancel() override { m_dir.CancelDirectory(); }
+    void Run() override;
+    void Cancel() override;
 
     bool GetResult() const { return m_result; }
 
@@ -82,5 +88,7 @@ namespace XFILE
     bool m_useDir{false};
     bool m_result{false};
     bool m_keepImpl{false};
+    const bool m_retryTransient;
+    CEvent m_cancelled{true};
   };
 }
