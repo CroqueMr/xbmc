@@ -62,11 +62,12 @@ public:
   bool InitWindowSystem() override;
   bool SetFullScreen(bool fullScreen, RESOLUTION_INFO& res, bool blankOtherDisplays) override;
   void PresentRender(bool rendered, bool videoLayer) override;
-  void StageVideoSource(std::shared_ptr<const VideoSourceSideData> source,double pts)
+  void StageVideoSource(bool rendered, std::shared_ptr<const VideoSourceSideData> source, double pts)
   {
-    m_videoSourceSideData = std::move(source);
+    m_videoSourceSideData = rendered ? std::move(source) : nullptr;
 #ifdef HAVE_DVBRIDGE
     m_nativeSourcePts=pts;
+    m_videoFrameRendered = rendered;
     m_nativeSourceStaged = true;
 #endif
   }

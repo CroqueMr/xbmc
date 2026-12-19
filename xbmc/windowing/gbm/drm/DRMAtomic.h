@@ -37,6 +37,7 @@ public:
   void RecordGuiHDR(uint32_t blob, uint64_t ordinaryColorspace);
   std::optional<uint64_t> GuiHDRBaseline(const CDRMObject* object, std::string_view property) const;
   void SetColorRangeTransition() { m_colorRangeTransition = true; }
+  bool LastPageBusy() const { return m_lastPageBusy; }
   bool LastPageAccepted() const { return m_lastPageAccepted; }
   bool IsSDRRestorePending() const { return m_sdrRestorePending; }
   void SetSDRRestorePending(bool pending)
@@ -166,6 +167,7 @@ private:
   bool m_need_modeset{true};
   bool m_commitFellBack{false};
   bool m_colorRangeTransition{false};
+  bool m_lastPageBusy{false};
   bool m_cb1Pending{}, m_cb1Uncertain{};
   int m_cb1OutFence{-1};
   uint64_t m_cb1CompletedNs{};

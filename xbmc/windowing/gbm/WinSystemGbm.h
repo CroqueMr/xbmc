@@ -166,8 +166,10 @@ protected:
 #ifdef HAVE_DVBRIDGE
   // Both payload precisions use the same HDMI 4:2:2 carrier.
   std::atomic<bool> m_packedHDR10TenBit{false};
+  bool m_waitForNativeHDR10Frame{};
+  bool m_videoFrameRendered{};
   virtual bool StageNativeHDR10(bool = false) { return true; }
-  virtual void CompleteNativeHDR10(bool) {}
+  virtual void CompleteNativeHDR10(bool, bool = false) {}
   virtual bool NativeHDR10Yuv() const { return false; }
   bool NativeSDRBT2020Committed() const { return m_nativeSDRSubmitted; }
   std::pair<uint64_t, std::string> SDRBT2020OutputKey() const;

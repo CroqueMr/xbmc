@@ -17,6 +17,63 @@ class NativeHDR10(unittest.TestCase):
         self.assertEqual([(o.text, o.get("label")) for o in item.findall("constraints/options/option")],
                          [("0", "16316"), ("1", "41207"), ("3", "41203"), ("2", "41204")])
 
+    def test_native_retry_needs_a_draw_and_owns_failure(self):
+        gbm = ROOT / "xbmc/windowing/gbm"
+        flip = (gbm / "WinSystemGbm.cpp").read_text()
+        egl = (gbm / "WinSystemGbmEGLContext.cpp").read_text()
+        guard = re.search(r"^bool CWinSystemGbm::FlipPage\(.*?^\{\n(.*?)^  if \(m_videoLayerBridge",
+                          flip, re.S | re.M)
+        fallback = re.search(r"^void CWinSystemGbmEGLContext::CheckFloatOutput\([^)]*\)\n(\{.*?^})",
+                             egl, re.S | re.M)
+        self.assertIsNotNone(guard)
+        self.assertIsNotNone(fallback)
+        program = r"""
+#define HAVE_DVBRIDGE
+#include <cassert>
+#include <memory>
+#include <utility>
+struct Window
+{
+  bool m_waitForNativeHDR10Frame{true}, m_videoFrameRendered{};
+  bool m_nativeLinkPending{true}, m_floatOutputBlocked{};
+  std::unique_ptr<int> m_floatOutputPicture = std::make_unique<int>();
+  bool HasFloatOutput() const { return true; }
+  int changes{}, requeues{};
+  bool SetVideoOutput(int*) { ++changes; return true; }
+  void RequeueOutputProperties() { ++requeues; }
+  bool admit(bool rendered)
+  {
+    GUARD
+    return true;
+  }
+  void check(bool accepted) FALLBACK
+};
+int main()
+{
+  Window w;
+  assert(!w.admit(true)); // GUI-only update
+  w.m_videoFrameRendered = true;
+  assert(!w.admit(false));
+  assert(!w.admit(true)); // Previous draw expired
+  w.m_videoFrameRendered = true;
+  assert(w.admit(true));
+  assert(!w.admit(true));
+  w.check(false);
+  assert(!w.m_floatOutputBlocked && !w.changes && !w.requeues);
+  w.m_nativeLinkPending = w.m_waitForNativeHDR10Frame = false;
+  assert(w.admit(true));
+  w.check(true);
+  assert(!w.changes && !w.requeues);
+  w.check(false);
+  assert(w.m_floatOutputBlocked && w.changes == 1 && w.requeues == 1);
+}
+""".replace("GUARD", guard.group(1)).replace("FALLBACK", fallback.group(1))
+        with tempfile.TemporaryDirectory() as tmp:
+            binary = Path(tmp) / "native-retry"
+            subprocess.run(["c++", "-std=c++17", "-x", "c++", "-", "-o", str(binary)],
+                           input=program, text=True, check=True)
+            subprocess.run([binary], check=True)
+
     def test_reference_pq_intermediate_precision(self):
         source = (ROOT / "xbmc/cores/VideoPlayer/VideoRenderers/DVBridgeGLES.cpp").read_text()
         assignment = re.search(r"params\.min_fbo_precision\s*=[^;]+;", source)

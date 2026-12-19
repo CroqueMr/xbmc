@@ -44,6 +44,7 @@
 
 #include <algorithm>
 #include <array>
+#include <utility>
 #include <vector>
 #include <mutex>
 #include <cmath>
@@ -1529,6 +1530,12 @@ bool CWinSystemGbm::FlipPage(bool rendered, bool videoLayer, bool async,
                              const std::shared_ptr<gbm_bo>& carrier,
                              bool guardFrame, uint32_t hdrBlob)
 {
+#ifdef HAVE_DVBRIDGE
+  // Only this draw may acknowledge the retry, even if buffer acquisition fails.
+  const bool videoFrame = std::exchange(m_videoFrameRendered, false);
+  if (m_waitForNativeHDR10Frame && (!rendered || !videoFrame))
+    return false;
+#endif
   if (m_videoLayerBridge && !videoLayer)
   {
     // disable video plane when video layer no longer is active
@@ -1555,7 +1562,7 @@ bool CWinSystemGbm::FlipPage(bool rendered, bool videoLayer, bool async,
   {
     if (atomic)
       atomic->DiscardPendingColorRequest();
-    CompleteNativeHDR10(false);
+    CompleteNativeHDR10(false, GetEotf() != KODI::UTILS::Eotf::PQ);
     return false;
   }
   if (auto* connector = atomic ? atomic->GetConnector() : nullptr;
@@ -1605,7 +1612,8 @@ bool CWinSystemGbm::FlipPage(bool rendered, bool videoLayer, bool async,
   m_DRM->FlipPage(bo, rendered, videoLayer, transactional ? false : async);
 #ifdef HAVE_DVBRIDGE
   if (rendered && atomic)
-    CompleteNativeHDR10(atomic->LastPageAccepted() && !atomic->LastCommitFellBack());
+    CompleteNativeHDR10(atomic->LastPageAccepted() && !atomic->LastCommitFellBack(),
+                        atomic->LastPageBusy());
 #endif
   if (transactional)
   {

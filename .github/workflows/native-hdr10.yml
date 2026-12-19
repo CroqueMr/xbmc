@@ -13,6 +13,8 @@ on:
       - 'xbmc/cores/VideoPlayer/VideoRenderers/VideoShaders/test/TestConversionMatrix.cpp'
       - 'xbmc/windowing/gbm/PascalHDR10Scanout.*'
       - 'xbmc/windowing/gbm/WinSystemGbm*'
+      - 'xbmc/windowing/gbm/drm/DRMAtomic.*'
+      - 'xbmc/cores/VideoPlayer/VideoRenderers/RenderManager.cpp'
       - 'xbmc/dialogs/DVPlaybackModes.cpp'
       - 'xbmc/network/httprequesthandler/HTTPStudioHandler.cpp'
 

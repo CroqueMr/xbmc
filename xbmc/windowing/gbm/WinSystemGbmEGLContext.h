@@ -115,7 +115,7 @@ protected:
 #ifdef HAVE_DVBRIDGE
   enum class NativeLink { Off, Unavailable, Auto, Y444, Y422, Y422_10, Packed422, Packed422_10 };
   bool StageNativeHDR10(bool force = false) override;
-  void CompleteNativeHDR10(bool accepted) override;
+  void CompleteNativeHDR10(bool accepted, bool retryable = false) override;
   bool NativeHDR10Yuv() const override { return m_nativeLink >= NativeLink::Y444; }
   bool UsesPacked422() const
   {

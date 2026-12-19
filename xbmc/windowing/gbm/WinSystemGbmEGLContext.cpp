@@ -258,6 +258,8 @@ CWinSystemGbmEGLContext::NativeLink CWinSystemGbmEGLContext::NativeHDR10Link(
 
 bool CWinSystemGbmEGLContext::StageNativeHDR10(bool force)
 {
+  if (!force && m_nativeLinkRefused)
+    return false;
   if (m_nativeLink == NativeLink::Off || (!force && !m_nativeLinkPending))
     return true;
   const auto drm = std::dynamic_pointer_cast<CDRMAtomic>(m_DRM);
@@ -284,23 +286,31 @@ bool CWinSystemGbmEGLContext::StageNativeHDR10(bool force)
                           y422Ten ? 4 : y444 ? 3 : NativeHDR10Yuv() ? 2 : 1);
 }
 
-void CWinSystemGbmEGLContext::CompleteNativeHDR10(bool accepted)
+void CWinSystemGbmEGLContext::CompleteNativeHDR10(bool accepted, bool retryable)
 {
-  if (!m_nativeLinkPending || m_nativeLink == NativeLink::Off)
+  if (!m_nativeLinkPending || m_nativeLinkRefused || m_nativeLink == NativeLink::Off)
     return;
   if (!accepted)
   {
-    if (!m_nativeLinkRefused)
+    // The modeset can precede PQ setup or a previous flip can still own the CRTC.
+    // Rebuild the same guarded request on the next frame, never relax the depth.
+    if (retryable && m_nativeLink == NativeLink::Auto && !m_waitForNativeHDR10Frame)
     {
-      CLog::Log(LOGERROR, "HDR10 Native: HDMI mode refused, stopping before a depth downgrade");
-      const auto& strings = CServiceBroker::GetResourcesComponent().GetLocalizeStrings();
-      CGUIDialogKaiToast::QueueNotification(CGUIDialogKaiToast::Warning, strings.Get(41310), strings.Get(43913));
-      CServiceBroker::GetAppMessenger()->PostMsg(TMSG_MEDIA_STOP);
-      m_nativeLinkRefused = true;
+      m_waitForNativeHDR10Frame = true;
+      CLog::Log(LOGINFO, "HDR10 Native: retrying pending Auto output on the next frame");
+      if (auto* gui = CServiceBroker::GetGUI())
+        gui->GetWindowManager().MarkDirty();
+      return;
     }
+    CLog::Log(LOGERROR, "HDR10 Native: HDMI mode refused, stopping before a depth downgrade");
+    const auto& strings = CServiceBroker::GetResourcesComponent().GetLocalizeStrings();
+    CGUIDialogKaiToast::QueueNotification(CGUIDialogKaiToast::Warning, strings.Get(41310), strings.Get(43913));
+    CServiceBroker::GetAppMessenger()->PostMsg(TMSG_MEDIA_STOP);
+    m_nativeLinkRefused = true;
     return;
   }
   m_nativeLinkPending = false;
+  m_waitForNativeHDR10Frame = false;
   m_packedHDR10TenBit = m_nativeLink == NativeLink::Packed422_10;
   CLog::Log(LOGINFO, "HDR10 Native: accepted {}",
             m_nativeLink == NativeLink::Y444 ? "YCbCr 4:4:4 10-bit" :
@@ -1039,6 +1049,7 @@ bool CWinSystemGbmEGLContext::SetVideoOutput(const VideoPicture* videoPicture)
   if (!m_nativeLinkPending)
     m_packedHDR10TenBit = false;
   m_nativeLinkRefused = false;
+  m_waitForNativeHDR10Frame = false;
   if (m_priorNativeLink != NativeLink::Off && next != m_priorNativeLink)
   {
     auto drm = std::dynamic_pointer_cast<CDRMAtomic>(m_DRM);
@@ -1246,6 +1257,11 @@ bool CWinSystemGbmEGLContext::SetVideoOutputDepth(const VideoPicture* videoPictu
 void CWinSystemGbmEGLContext::CheckFloatOutput(bool accepted)
 {
   if (accepted || !HasFloatOutput()) return;
+#ifdef HAVE_DVBRIDGE
+  // Native admission owns this rejection, including its single retry budget.
+  if (m_nativeLinkPending)
+    return;
+#endif
   m_floatOutputBlocked = true;
   if (m_floatOutputPicture && SetVideoOutput(m_floatOutputPicture.get()))
     RequeueOutputProperties();
@@ -1259,6 +1275,8 @@ bool CWinSystemGbmEGLContext::CompleteDVOutputSurface(bool submitted)
   {
     m_nativeLink = m_priorNativeLink;
     m_nativeLinkPending = m_nativeLink != NativeLink::Off;
+    m_nativeLinkRefused = false;
+    m_waitForNativeHDR10Frame = false;
   }
   if (!NativePacked422())
     m_packedHDR.reset();
