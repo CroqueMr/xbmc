@@ -1,0 +1,64 @@
+/*
+ *  Copyright (C) 2026 Team Kodi
+ *  SPDX-License-Identifier: GPL-2.0-or-later
+ *  See LICENSES/README.md for more information.
+ */
+
+#include "windowing/gbm/TVLedEdidRecovery.h"
+
+#include <cassert>
+#include <vector>
+
+int main()
+{
+  using Recovery = KODI::WINDOWING::GBM::CTVLedEdidRecovery;
+  using Result = Recovery::Result;
+  const std::vector<uint8_t> edid{0x12, 0x34};
+  const Recovery::Owner film{3, 5, 7};
+  const Recovery::Owner first{4, 5, 8};
+  const Recovery::Owner last{9, 5, 13};
+  Recovery link;
+  link.Track(film, 534, 30, edid, 1000);
+  link.FirstPresented(film, 1100);
+
+  // The first loss cleared without a seek. It must not consume the next one.
+  assert(link.PublishedLoss(534, edid, 2000));
+  assert(!link.BeginHandoff(first, 3800));
+  assert(link.PublishedLoss(534, edid, 5000));
+  assert(link.BeginHandoff(first, 5020));
+  assert(link.Inspect(534, 0, {}, false, 5021) == Result::Waiting);
+  for (uint64_t i = 1; i <= 5; ++i)
+  {
+    const Recovery::Owner current{first.stream + i, film.policy, first.generation + i};
+    assert(!link.DeferStaleHandoff(current, current.generation, 5020 + i * 120));
+    assert(link.DeferStaleHandoff(first, current.generation, 5021 + i * 120));
+    assert(link.Matches(current));
+  }
+  assert(link.Matches(last));
+  assert(link.Inspect(534, 31, edid, true, 5840) == Result::Ready);
+  assert(link.Inspect(535, 31, edid, true, 5840) == Result::Failed);
+  assert(link.Inspect(534, 31, {0x56}, true, 5840) == Result::Failed);
+  assert(link.Inspect(534, 31, edid, true, 6800) == Result::Failed);
+
+  // The handoff clears the old admission even if the HDMI mode is unchanged.
+  link = {};
+  link.Track(last, 534, 31, edid, 7000);
+  assert(link.NeedsFirstFrame());
+  link.FirstPresented(first, 7010);
+  assert(link.NeedsFirstFrame());
+  link.FirstPresented(last, 7020);
+  assert(!link.NeedsFirstFrame());
+  link.Stop(true);
+  assert(link.TakeStopCheck(8000) == 0);
+  assert(link.TakeStopCheck(8999) == 0);
+  assert(link.TakeStopCheck(9000) == 534);
+  assert(link.TakeStopCheck(9001) == 0);
+
+  // A new playback must cancel a pending GUI probe, including an SDR successor.
+  link.Track(film, 534, 32, edid, 10000);
+  link.FirstPresented(film, 10100);
+  link.Stop(true);
+  assert(link.TakeStopCheck(10200) == 0);
+  link.CancelStopCheck();
+  assert(link.TakeStopCheck(11200) == 0);
+}

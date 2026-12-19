@@ -234,6 +234,20 @@ std::vector<uint8_t> CDRMConnector::GetEDID(bool refresh, uint64_t* publishedBlo
   return edid;
 }
 
+bool CDRMConnector::ReprobeIfDisconnected() const
+{
+  std::unique_ptr<drmModeConnector, DrmModeConnectorDeleter> current(
+      drmModeGetConnectorCurrent(m_fd, GetId()));
+  if (!current || current->connection != DRM_MODE_DISCONNECTED)
+    return false;
+
+  current.reset(drmModeGetConnector(m_fd, GetId()));
+  const bool connected = current && current->connection == DRM_MODE_CONNECTED;
+  CLog::Log(LOGINFO, "CB1 TV-led recovery: post-stop probe connector={} connected={}",
+            GetId(), connected);
+  return connected;
+}
+
 int CDRMConnector::GetMaxFrlRate() const
 {
   return ParseMaxFrlRate(GetEDID());

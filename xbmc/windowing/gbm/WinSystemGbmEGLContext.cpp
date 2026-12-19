@@ -19,6 +19,7 @@
 #include "resources/ResourcesComponent.h"
 #include "application/ApplicationComponents.h"
 #include "application/ApplicationPlayer.h"
+#include "utils/DVBridgeDiagnosticState.h"
 #include "guilib/DirtyRegionSolvers.h"
 #include "guilib/GUIComponent.h"
 #include "guilib/GUIWindowManager.h"
@@ -254,6 +255,20 @@ CWinSystemGbmEGLContext::NativeLink CWinSystemGbmEGLContext::NativeHDR10Link(
   if (selection == 3)
     return HDR10Y422ScanoutDepth() == 8 ? NativeLink::Packed422_10 : NativeLink::Y422_10;
   return HDR10Y422ScanoutDepth() == 8 ? NativeLink::Packed422 : NativeLink::Y422;
+}
+
+bool CWinSystemGbmEGLContext::CheckStoppedTVLedLink()
+{
+  if (!m_tvLedEdidRecovery.StopCheckPending())
+    return false;
+  const auto id = m_tvLedEdidRecovery.TakeStopCheck(DVBRIDGE::DiagnosticNowMs());
+  if (!id)
+    return false;
+
+  const auto player = CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
+  auto* connector = m_DRM ? m_DRM->GetConnector() : nullptr;
+  return player && !player->IsPlayingVideo() && connector && connector->GetId() == id &&
+         connector->GetType() == "HDMI-A" && connector->ReprobeIfDisconnected();
 }
 
 bool CWinSystemGbmEGLContext::StageNativeHDR10(bool force)

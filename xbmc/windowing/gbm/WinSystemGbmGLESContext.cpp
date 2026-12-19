@@ -485,6 +485,8 @@ void CWinSystemGbmGLESContext::PresentRender(bool rendered, bool videoLayer)
 #ifdef HAVE_DVBRIDGE
   RefreshHDR10LinkDepth();
   RefreshNativeDVCapability();
+  if (!m_dvStopPending && !m_dvOrdinaryFrame && !m_dvState.Captured() && CheckStoppedTVLedLink())
+    m_lldvEdidRefresh.Set(0ms);
   if (m_lldvEdidRefresh.IsTimePast())
   {
     const bool startupEdid = PendingDVStartupEdid();
@@ -1517,7 +1519,8 @@ void CWinSystemGbmGLESContext::PresentFrame(bool rendered, bool videoLayer)
 #ifdef CB1_HAS_HDR10_AI
           drm->SetGeneratedTimingRequest(false);
 #endif
-          if (presented && m_dvActivating && m_dvSelection.route == DVBRIDGE::OutputRoute::NativeDV)
+          if (presented && (m_dvActivating || m_tvLedEdidRecovery.NeedsFirstFrame()) &&
+              m_dvSelection.route == DVBRIDGE::OutputRoute::NativeDV)
             m_tvLedEdidRecovery.FirstPresented(
                 {m_dvActivationStream, m_dvActivationPolicy,
                  CServiceBroker::GetDataCacheCore().GetVideoProcessingGeneration()},
@@ -3045,6 +3048,17 @@ bool CWinSystemGbmGLESContext::WaitForCommittedTVLedEdid(const VideoPicture& pic
   const auto owner = TVLedEdidOwner(picture);
   const bool authoredDV = picture.doviSourceInfo.profile ||
                           picture.hdrType == StreamHdrType::HDR_TYPE_DOLBYVISION;
+  if (m_tvLedEdidRecovery.Active(Recovery::Cause::Handoff))
+  {
+    if (!authoredDV || picture.doviSourceInfo.profile == 20 ||
+        DVBRIDGE::TransportForMode(DVBRIDGE::FrameOutputSettings().output) !=
+            DVBRIDGE::OutputTransport::TVLed)
+      m_tvLedEdidRecovery.Finish();
+    else if (m_tvLedEdidRecovery.DeferStaleHandoff(
+                 owner, CServiceBroker::GetDataCacheCore().GetVideoProcessingGeneration(),
+                 DVBRIDGE::DiagnosticNowMs()))
+      return true;
+  }
   if (!m_tvLedEdidRecovery.Matches(owner) || picture.doviSourceInfo.profile == 20)
   {
     if (m_tvLedEdidRecovery.Active(Recovery::Cause::Committed) ||
@@ -3102,6 +3116,8 @@ bool CWinSystemGbmGLESContext::WaitForCommittedTVLedEdid(const VideoPicture& pic
   if (owner != TVLedEdidOwner(picture) ||
       owner.generation != CServiceBroker::GetDataCacheCore().GetVideoProcessingGeneration())
   {
+    if (handoff && result != Recovery::Result::Failed)
+      return true; // The seek superseded this picture during the EDID read.
     m_tvLedEdidRecovery.Finish();
     return false;
   }
@@ -5049,6 +5065,8 @@ bool CWinSystemGbmGLESContext::SetVideoOutput(const VideoPicture* picture)
   if (picture && ToneCurvePreviewActive() &&
       SelectedDVOutput(picture).route == DVBRIDGE::OutputRoute::Vanilla)
     return true; // A refused test image must not negotiate the source format.
+  if (picture)
+    m_tvLedEdidRecovery.CancelStopCheck();
   if (picture && WaitForCommittedTVLedEdid(*picture))
     return false;
   if (picture && !(SelectedDVOutput(picture).route == DVBRIDGE::OutputRoute::SDR ?
@@ -6635,7 +6653,7 @@ bool CWinSystemGbmGLESContext::DeferRendererForOutputRestore()
 
 bool CWinSystemGbmGLESContext::StopDVBridgePlayback()
 {
-  m_tvLedEdidRecovery.Stop();
+  m_tvLedEdidRecovery.Stop(m_dvState.Captured() && m_dvBridge && !m_dvBridge->PlayerLed());
 #ifdef CB1_HAS_HDR10_AI
   m_pilotSource.reset();
 #endif
