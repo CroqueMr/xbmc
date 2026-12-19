@@ -507,6 +507,13 @@ bool CRendererVAAPIGLES::UploadTexture(int index, [[maybe_unused]] bool publishI
   if (!m_vaapiTextures[index])
     return false;
 
+  // The R16/RG16 import preserves the high-bit alignment of the VA surface.
+  const auto fourcc = pic->procPic.fourcc;
+  const bool highBits = fourcc == VA_FOURCC_P010 || fourcc == VA_FOURCC_P012;
+  if (highBits)
+    buf.m_srcBits = fourcc == VA_FOURCC_P010 ? 10 : 12;
+  buf.m_srcTextureBits = highBits ? 16 : 8;
+
   YuvImage &im = buf.image;
   CYuvPlane (&planes)[3] = buf.fields[0];
 

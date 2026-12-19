@@ -97,6 +97,7 @@ class BaseYUV2RGBGLSLShader : public CGLSLShaderProgram
     GLint m_hUTex{-1};
     GLint m_hVTex{-1};
     GLint m_hYuvMat{-1};
+    GLint m_hChromaCenter{-1};
     GLint m_hStep{-1};
     GLint m_hGammaSrc{-1};
     GLint m_hGammaDstInv{-1};

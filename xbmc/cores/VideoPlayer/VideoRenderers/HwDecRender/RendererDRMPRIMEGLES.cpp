@@ -212,9 +212,13 @@ bool CRendererDRMPRIMEGLES::Configure(const VideoPicture& picture,
           sourceFourcc == DRM_FORMAT_S016 ||
 #endif
           false;
-      const int textureBits = lsbAligned ? picture.colorBits : 8;
-      shader->SetColParams(picture.color_space, picture.colorBits, picture.color_range != 1,
-                           textureBits);
+      // Override the legacy no-rescale convention for P010/P012. The imported
+      // layout determines the padding even when the codec omits the depth.
+      const int bits = sourceFourcc == DRM_FORMAT_P010 ? 10 :
+                       sourceFourcc == DRM_FORMAT_P012 ? 12 : picture.colorBits;
+      const bool highBits = sourceFourcc == DRM_FORMAT_P010 || sourceFourcc == DRM_FORMAT_P012;
+      const int textureBits = highBits ? 16 : (lsbAligned ? bits : 8);
+      shader->SetColParams(picture.color_space, bits, picture.color_range != 1, textureBits);
       m_yuvShader = std::move(shader);
       CLog::Log(LOGINFO,
                 "RendererDRMPRIMEGLES::Configure: limited-range YUV path "

@@ -5,6 +5,11 @@ on:
       - '.github/workflows/native-hdr10.yml'
       - 'system/settings/settings.xml'
       - 'tools/test_native_hdr10.py'
+      - 'system/shaders/GLES/**/gles*yuv2rgb*.frag'
+      - 'xbmc/cores/VideoPlayer/VideoRenderers/HwDecRender/Renderer*GLES.cpp'
+      - 'xbmc/cores/VideoPlayer/VideoRenderers/VideoShaders/ConversionMatrix.*'
+      - 'xbmc/cores/VideoPlayer/VideoRenderers/VideoShaders/YUV2RGBShaderGLES.*'
+      - 'xbmc/cores/VideoPlayer/VideoRenderers/VideoShaders/test/TestConversionMatrix.cpp'
       - 'xbmc/windowing/gbm/PascalHDR10Scanout.*'
       - 'xbmc/windowing/gbm/WinSystemGbm*'
       - 'xbmc/dialogs/DVPlaybackModes.cpp'
@@ -18,5 +23,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update -qq && sudo apt-get install -y libegl-dev libgles-dev libegl-mesa0 libgl1-mesa-dri
+      - run: sudo apt-get update -qq && sudo apt-get install -y libegl-dev libgles-dev libegl-mesa0 libgl1-mesa-dri libgtest-dev libavutil-dev glslang-tools
       - run: python3 tools/test_native_hdr10.py -v
+      - name: Check native video matrices and GLES layouts
+        run: |
+          shaders=xbmc/cores/VideoPlayer/VideoRenderers/VideoShaders
+          g++ -O2 -std=c++20 -Ixbmc "$shaders"/{test/TestConversionMatrix.cpp,ConversionMatrix.cpp} \
+            -lgtest_main -lgtest -pthread -o "$RUNNER_TEMP/test-matrix"
+          "$RUNNER_TEMP/test-matrix"
+          for shader in system/shaders/GLES/2.0/gles_yuv2rgb_{basic,bob}.frag \
+                        system/shaders/GLES/3.1/gles310_yuv2rgb_filter.frag; do
+            sed -n '/^#version/,$p' "$shader" > "$RUNNER_TEMP/yuv.frag"
+            for format in XBMC_NV12_RRG XBMC_NV12 XBMC_YV12_HI XBMC_YV12; do
+              glslangValidator -l -S frag -D"$format"=1 "$RUNNER_TEMP/yuv.frag"
+            done
+          done

@@ -538,7 +538,12 @@ const CGlMatrix& CConvertMatrix::GenMat()
 
   if (m_srcTextureBits > 8)
   {
-    float val = 65535.0f / ((1 << m_srcTextureBits) - 1);
+    // UNORM16 divides the stored word by 65535. P010 and P012 occupy its high
+    // bits, so their largest words are 65472 and 65520 respectively.
+    const bool highBits = m_srcTextureBits == 16 && (m_srcBits == 10 || m_srcBits == 12);
+    const int maxWord = highBits ? ((1 << m_srcBits) - 1) << (16 - m_srcBits)
+                                 : (1 << m_srcTextureBits) - 1;
+    const float val = 65535.0f / maxWord;
     CScale scale(val, val, val);
     mat *= scale;
   }
@@ -581,6 +586,33 @@ Matrix4 CConvertMatrix::GetYuvMat()
   dst[3][3] = 1.0f;
 
   return dst;
+}
+
+Matrix4 CConvertMatrix::GetCenteredYuvMat(float& center)
+{
+  Matrix4 mat = GetYuvMat();
+  center = 0.0f;
+  if (!m_limitedSrc)
+    return mat;
+
+  if (m_srcBits == 8 && m_srcTextureBits == 8)
+    center = 128.0f / 255.0f;
+  else if ((m_srcBits == 10 || m_srcBits == 12) &&
+           (m_srcTextureBits == 16 || m_srcTextureBits == m_srcBits))
+    center = static_cast<float>(1 << (m_srcTextureBits - 1)) / 65535.0f;
+  else
+    return mat;
+
+  // Moving the chroma origin out of the affine transform leaves one luma
+  // term. Share both its gain and pedestal to avoid per-row inverse rounding.
+  const float gain = mat[0][0];
+  const float pedestal = mat[3][0] + center * (mat[1][0] + mat[2][0]);
+  for (int i = 0; i < 3; ++i)
+  {
+    mat[0][i] = gain;
+    mat[3][i] = pedestal;
+  }
+  return mat;
 }
 
 Matrix3 CConvertMatrix::GetPrimMat()

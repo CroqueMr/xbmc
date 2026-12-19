@@ -11,12 +11,14 @@
 #define texture2D texture
 
 precision highp float;
+precision highp sampler2D;
 
 uniform sampler2D m_sampY;
 uniform sampler2D m_sampU;
 uniform sampler2D m_sampV;
 uniform vec2 m_step;
 uniform mat4 m_yuvmat;
+uniform highp float m_chromaCenter;
 uniform float m_stretch;
 uniform float m_alpha;
 uniform sampler2D m_kernelTex;
@@ -89,6 +91,13 @@ void main()
              texture2D(m_sampV, m_cordV).a,
              1.0);
 
+#elif defined(XBMC_YV12_HI)
+
+  yuv = vec4(filter_0(m_sampY, m_cordY),
+             texture2D(m_sampU, m_cordU).r,
+             texture2D(m_sampV, m_cordV).r,
+             1.0);
+
 #elif defined(XBMC_NV12_RRG)
 
   yuv = vec4(filter_0(m_sampY, m_cordY),
@@ -98,6 +107,7 @@ void main()
 
 #endif
 
+  yuv.yz -= vec2(m_chromaCenter);
   rgb = m_yuvmat * yuv;
   rgb.a = m_alpha;
 

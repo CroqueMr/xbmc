@@ -160,6 +160,64 @@ TEST(TestConvertMatrix, YUV2RGB)
   EXPECT_TRUE(CompareMatrices(bt709Mat_10bit_texture, yuvMat, 0.0001f));
 }
 
+TEST(TestConvertMatrix, CenteredLimitedYuv)
+{
+  for (auto space : {AVCOL_SPC_BT709, AVCOL_SPC_BT2020_NCL})
+  {
+    CConvertMatrix conv;
+    conv.SetSourceColorSpace(space).SetSourceLimitedRange(true);
+    for (int bits : {8, 10, 12})
+    {
+      const int step = 1 << (bits - 8);
+      for (int texture : {bits, 16})
+      {
+        if (bits == 8 && texture == 16)
+          continue;
+
+        conv.SetSourceBitDepth(bits).SetSourceTextureBitDepth(texture);
+        float center = 0.0f;
+        const auto mat = conv.GetCenteredYuvMat(center);
+        const auto affine = conv.GetYuvMat();
+        const float unit = static_cast<float>(1 << (texture - bits)) /
+                           (texture == 8 ? 255.0f : 65535.0f);
+        EXPECT_FLOAT_EQ(center, 128 * step * unit);
+
+        for (int y = 16 * step; y <= 235 * step; ++y)
+        {
+          const float expected = static_cast<float>(y - 16 * step) / (219 * step);
+          const float luma = y * unit;
+          const float gray = mat[0][0] * luma + mat[3][0];
+          EXPECT_NEAR(gray, expected, 0.000002f);
+          for (int c = 0; c < 3; ++c)
+          {
+            EXPECT_EQ(mat[0][c] * luma + mat[3][c], gray);
+            EXPECT_NEAR(affine[0][c] * luma + (affine[1][c] + affine[2][c]) * center +
+                            affine[3][c],
+                        expected, 0.000002f);
+          }
+        }
+
+        for (int c = 0; c < 3; ++c)
+        {
+          const float cb = 80 * step * unit;
+          const float cr = 180 * step * unit;
+          const float original = cb * affine[1][c] + cr * affine[2][c] + affine[3][c];
+          EXPECT_NEAR((cb - center) * mat[1][c] + (cr - center) * mat[2][c] + mat[3][c],
+                      original, 0.000002f);
+        }
+      }
+    }
+    conv.SetSourceLimitedRange(false);
+    float center = 1.0f;
+    const auto full = conv.GetCenteredYuvMat(center);
+    EXPECT_FLOAT_EQ(center, 0.0f);
+    const auto normal = conv.GetYuvMat();
+    for (int i = 0; i < 4; ++i)
+      for (int j = 0; j < 4; ++j)
+        EXPECT_EQ(full[i][j], normal[i][j]);
+  }
+}
+
 TEST(TestConvertMatrix, ColorSpaceConversion)
 {
   CConvertMatrix convMat;

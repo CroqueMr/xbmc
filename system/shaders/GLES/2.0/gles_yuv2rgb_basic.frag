@@ -20,7 +20,12 @@
 
 #version 100
 
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+precision highp sampler2D;
+#else
 precision mediump float;
+#endif
 
 uniform sampler2D m_sampY;
 uniform sampler2D m_sampU;
@@ -30,6 +35,7 @@ varying vec2 m_cordU;
 varying vec2 m_cordV;
 uniform vec2 m_step;
 uniform mat4 m_yuvmat;
+uniform float m_chromaCenter;
 uniform mat3 m_primMat;
 uniform float m_gammaDstInv;
 uniform float m_gammaSrc;
@@ -139,6 +145,7 @@ void main()
 
 #endif
 
+  yuv.yz -= vec2(m_chromaCenter);
   rgb = m_yuvmat * yuv;
   rgb.a = m_alpha;
 

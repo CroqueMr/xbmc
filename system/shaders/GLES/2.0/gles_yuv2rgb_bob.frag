@@ -21,6 +21,7 @@
 #version 100
 
 precision highp float;
+precision highp sampler2D;
 uniform sampler2D m_sampY;
 uniform sampler2D m_sampU;
 uniform sampler2D m_sampV;
@@ -29,6 +30,7 @@ varying vec2 m_cordU;
 varying vec2 m_cordV;
 uniform float m_alpha;
 uniform mat4 m_yuvmat;
+uniform float m_chromaCenter;
 uniform float m_stepX;
 uniform float m_stepY;
 uniform int m_field;
@@ -38,6 +40,18 @@ uniform float m_gammaSrc;
 uniform float m_toneP1;
 uniform float m_luminance;
 uniform vec3 m_coefsDst;
+
+vec4 sampleField(vec2 y, vec2 u, vec2 v)
+{
+#if defined(XBMC_NV12_RRG)
+  vec2 uv = vec2(texture2D(m_sampU, u).r, texture2D(m_sampV, v).g);
+#elif defined(XBMC_YV12_HI)
+  vec2 uv = vec2(texture2D(m_sampU, u).r, texture2D(m_sampV, v).r);
+#else
+  vec2 uv = vec2(texture2D(m_sampU, u).g, texture2D(m_sampV, v).a);
+#endif
+  return vec4(texture2D(m_sampY, y).r, uv - vec2(m_chromaCenter), 1.0);
+}
 
 void main()
 {
@@ -73,11 +87,11 @@ void main()
   vec4 yuvAbove;
   vec4 yuvBelow;
 
-  yuvAbove = vec4(texture2D(m_sampY, offsetY).r, texture2D(m_sampU, offsetU).g, texture2D(m_sampV, offsetV).a, 1.0);
+  yuvAbove = sampleField(offsetY, offsetU, offsetV);
   rgbAbove = m_yuvmat * yuvAbove;
   rgbAbove.a = m_alpha;
 
-  yuvBelow = vec4(texture2D(m_sampY, belowY).r, texture2D(m_sampU, belowU).g, texture2D(m_sampV, belowV).a, 1.0);
+  yuvBelow = sampleField(belowY, belowU, belowV);
   rgbBelow = m_yuvmat * yuvBelow;
   rgbBelow.a = m_alpha;
 
