@@ -2133,12 +2133,10 @@ hdr_output_metadata MakeHDRMetadata(const VideoPicture& picture, KODI::UTILS::Eo
       // where 0x0000 represents zero and 0xC350 represents 1.0000
       for (int i = 0; i < 3; i++)
       {
-        // FFmpeg uses RGB. Keep the conventional GBR order on the HDMI wire.
-        const int primary = (i + 1) % 3;
         hdr_metadata.hdmi_metadata_type1.display_primaries[i].x =
-            std::round(av_q2d(mdmd->display_primaries[primary][0]) * 50000.0);
+            std::round(av_q2d(mdmd->display_primaries[i][0]) * 50000.0);
         hdr_metadata.hdmi_metadata_type1.display_primaries[i].y =
-            std::round(av_q2d(mdmd->display_primaries[primary][1]) * 50000.0);
+            std::round(av_q2d(mdmd->display_primaries[i][1]) * 50000.0);
 
         CLog::Log(LOGDEBUG, LOGVIDEO, "CWinSystemGbm::{} - display_primaries[{}].x: {}",
                   __FUNCTION__, i, hdr_metadata.hdmi_metadata_type1.display_primaries[i].x);
@@ -2383,9 +2381,9 @@ std::optional<uint64_t> CWinSystemGbm::StageGuiHDR10(bool hdr,
   {
     auto& type1 = packet.wire.hdmi_metadata_type1;
     type1.eotf = 2; // CTA-861 SMPTE ST 2084
-    type1.display_primaries[0] = {8500, 39850};
-    type1.display_primaries[1] = {6550, 2300};
-    type1.display_primaries[2] = {35400, 14600};
+    type1.display_primaries[0] = {35400, 14600};
+    type1.display_primaries[1] = {8500, 39850};
+    type1.display_primaries[2] = {6550, 2300};
     type1.white_point = {15635, 16450};
     type1.max_display_mastering_luminance = whiteNits;
     type1.max_cll = whiteNits;
