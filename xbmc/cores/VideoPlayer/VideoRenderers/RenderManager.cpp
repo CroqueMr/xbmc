@@ -1275,8 +1275,7 @@ void CRenderManager::Render(bool clear, DWORD flags, DWORD alpha, bool gui)
       window->StageTestImage(renderer && renderer->HasRenderedFrame() ?
           renderer->ReferenceTestImage(m_presentsource) : nullptr);
 #endif
-      window->StageVideoSource(m_pRenderer->HasRenderedFrame() ?
-          m_Queue[m_presentsource].sourceSideData : nullptr
+      window->StageVideoSource(m_pRenderer->HasRenderedFrame(), m_Queue[m_presentsource].sourceSideData
 #if defined(HAS_GLES)
           , m_Queue[m_presentsource].pts
 #endif

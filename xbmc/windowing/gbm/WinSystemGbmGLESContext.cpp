@@ -450,6 +450,7 @@ bool CWinSystemGbmGLESContext::Show(bool raise)
 
 bool CWinSystemGbmGLESContext::BeginRender()
 {
+  m_videoFrameRendered = false;
   TickGuiOutput();
   m_nativeStudioPeak.reset();
   m_nativeCurveDraw.reset();
@@ -1813,9 +1814,10 @@ void CWinSystemGbmGLESContext::PresentFrame(bool rendered, bool videoLayer)
 #ifdef HAVE_DVBRIDGE
     if (auto drm=std::dynamic_pointer_cast<CDRMAtomic>(m_DRM))
     {
+      const bool committed = accepted && !drm->LastCommitFellBack();
       if (m_dvSelection.reason != DVBRIDGE::OutputReason::ProcessingPending)
-        DVBRIDGE::PlaybackNotification::OrdinaryOutputAccepted(drm->LastPageAccepted());
-      if (drm->LastPageAccepted() &&
+        DVBRIDGE::PlaybackNotification::OrdinaryOutputAccepted(committed);
+      if (committed &&
           CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>()->IsPlayingVideo())
       {
         auto& cache=CServiceBroker::GetDataCacheCore();

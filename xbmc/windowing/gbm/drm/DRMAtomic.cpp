@@ -361,6 +361,8 @@ bool CDRMAtomic::DrmAtomicCommit(int fb_id, int flags, bool rendered, bool video
       if (m_dvActivating && !m_dvRestoring) m_dvRetry.Failed(error, modeTest);
       ReportDVFailure(stage, error);
     }
+    if (!strict && m_colorRangeTransition && !m_req->sdrRestore)
+      m_lastPageBusy = error == EBUSY || error == EAGAIN;
     m_old_crtc = oldCrtc;
     FinishRequest(false);
     return false;
@@ -895,7 +897,8 @@ void CDRMAtomic::FlipPage(struct gbm_bo* bo, bool rendered, bool videoLayer, boo
 {
   ResetCB1PresentationTime();
   m_commitFellBack = false;
-  m_lastPageAccepted=false;
+  m_lastPageAccepted = false;
+  m_lastPageBusy = false;
   struct drm_fb* drm_fb = nullptr;
   uint32_t flags = 0;
 
