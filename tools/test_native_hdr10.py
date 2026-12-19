@@ -17,6 +17,35 @@ class NativeHDR10(unittest.TestCase):
         self.assertEqual([(o.text, o.get("label")) for o in item.findall("constraints/options/option")],
                          [("0", "16316"), ("1", "41207"), ("3", "41203"), ("2", "41204")])
 
+    def test_reference_pq_intermediate_precision(self):
+        source = (ROOT / "xbmc/cores/VideoPlayer/VideoRenderers/DVBridgeGLES.cpp").read_text()
+        assignment = re.search(r"params\.min_fbo_precision\s*=[^;]+;", source)
+        self.assertIsNotNone(assignment)
+        with tempfile.TemporaryDirectory() as tmp:
+            binary = Path(tmp) / "precision"
+            program = r"""
+#include <cassert>
+#include <initializer_list>
+enum Transfer { PL_COLOR_TRC_PQ, PL_COLOR_TRC_SRGB };
+int main()
+{
+  for (bool m_exact : {false, true})
+    for (bool carrier : {false, true})
+      for (auto transfer : {PL_COLOR_TRC_PQ, PL_COLOR_TRC_SRGB})
+      {
+        struct { struct { Transfer transfer; } color; } image{{transfer}};
+        struct { int min_fbo_precision; } params{};
+        """ + assignment.group() + r"""
+        const bool referencePQ = m_exact && !carrier && transfer == PL_COLOR_TRC_PQ;
+        assert(params.min_fbo_precision == (referencePQ ? 32 : 16));
+      }
+}
+"""
+            subprocess.run(["c++", "-std=c++17", "-x", "c++", "-", "-o", str(binary)],
+                           input=program, text=True, check=True)
+            subprocess.run([binary], check=True)
+
+
     def test_packed_codes(self):
         source = (ROOT / "xbmc/windowing/gbm/PascalHDR10Scanout.cpp").read_text()
         bindings = re.search(r"struct FramebufferBindings\n\{.*?^};", source, re.S | re.M)
