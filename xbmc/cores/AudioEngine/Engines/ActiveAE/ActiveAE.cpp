@@ -1334,6 +1334,12 @@ void CActiveAE::Configure(AEAudioFormat *desiredFmt)
     m_currentDeviceFollowsDefault =
         requestedDefaultDevice || !IsSameDevice(m_openedDriver, m_openedDevice, dev);
     initSink = true;
+    // A start error measured on the previous sink does not apply to the new one
+    for (auto* activeStream : m_streams)
+    {
+      if (activeStream->m_syncState == CAESyncInfo::AESyncState::SYNC_MUTE)
+        activeStream->m_syncState = CAESyncInfo::AESyncState::SYNC_START;
+    }
     m_stats.Reset(m_sinkFormat.m_sampleRate, m_mode == MODE_PCM);
     m_sink.m_controlPort.SendOutMessage(CSinkControlProtocol::VOLUME, &m_volume, sizeof(float));
 
