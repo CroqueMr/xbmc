@@ -6,6 +6,7 @@ on:
       - 'system/settings/settings.xml'
       - 'tools/test_native_hdr10.py'
       - 'system/shaders/GLES/**/gles*yuv2rgb*.frag'
+      - 'xbmc/cores/VideoPlayer/VideoRenderers/DVBridgeGLES.cpp'
       - 'xbmc/cores/VideoPlayer/VideoRenderers/HwDecRender/Renderer*GLES.cpp'
       - 'xbmc/cores/VideoPlayer/VideoRenderers/VideoShaders/ConversionMatrix.*'
       - 'xbmc/cores/VideoPlayer/VideoRenderers/VideoShaders/YUV2RGBShaderGLES.*'

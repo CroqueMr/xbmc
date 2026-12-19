@@ -559,7 +559,7 @@ private:
     params.num_hooks = static_cast<int>(m_hooks.size());
     params.upscaler = &pl_filter_bilinear;
     params.downscaler = &pl_filter_hermite;
-    params.min_fbo_precision = 16;
+    params.min_fbo_precision = m_exact && !carrier && image.color.transfer == PL_COLOR_TRC_PQ ? 32 : 16;
     params.dither_params = nullptr;
     params.peak_detect_params = nullptr;
     params.sigmoid_params = nullptr;
@@ -3290,7 +3290,8 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareFrame(const Layer& base, const 
   m_spatialMethod = scalingMethod;
   m_context->SetSpatialMethod(m_spatialMethod.first, m_spatialMethod.second,
       dvbridge_mode_native_reference(policy.mode) ||
-      policy.mode == DVBRIDGE_MODE_PLAYER_LED, base.binding.stream);
+      policy.mode == DVBRIDGE_MODE_PLAYER_LED || policy.mode == DVBRIDGE_MODE_HDR10_EXPERT,
+      base.binding.stream);
   policy.revision = revision;
   dvbridge_renderer_set_optimized_dv(m_renderer,preferences.optimizedDV);
   dvbridge_renderer_set_fel_filter(m_renderer, preferences.felUpscaling == 2 ? DVBRIDGE_FEL_REFERENCE : preferences.felUpscaling == 1 || (enhancement && enhancement->layout != DVBRIDGE_Y416) ? DVBRIDGE_FEL_BILINEAR : DVBRIDGE_FEL_DEFAULT);
