@@ -35,7 +35,9 @@ public:
     {
       m_handoffUntil = 0;
       m_lastPresentedGeneration = 0;
+      m_presentedOnLink = false;
     }
+    CancelStopCheck();
     m_owner = owner;
     m_connector = connector;
     m_blob = blob;
@@ -49,27 +51,60 @@ public:
   bool Matches(Owner owner) const { return owner.stream && m_owner == owner; }
   bool IsStale(Owner owner) const { return m_owner.stream && !Matches(owner); }
 
+  // Re-admission after an EDID withdrawal can reuse the active HDMI mode.
+  bool NeedsFirstFrame() const { return m_owner.stream && !m_lastPresentedGeneration && !m_deadline; }
+
   void FirstPresented(Owner owner, uint64_t now)
   {
     if (Matches(owner))
     {
+      CancelStopCheck();
       m_committedUntil = now + WINDOW_MS;
       m_lastPresentedGeneration = owner.generation;
+      m_presentedOnLink = true;
       m_handoffUntil = 0;
       m_handoffUsed = false;
     }
   }
 
-  void Stop()
+  void CancelStopCheck()
   {
+    m_stopCheckAt = 0;
+    m_waitForHome = false;
+  }
+
+  void Stop(bool leavingTVLed)
+  {
+    // A seek can replace the stream owner without activating HDMI again.
+    if (m_presentedOnLink && leavingTVLed)
+      m_waitForHome = true;
+    m_presentedOnLink = false;
     Finish();
     m_recentUntil = 0;
     m_committedUntil = 0;
   }
 
+  // A mode change may temporarily drop HPD without a second interrupt.
+  // Allow one check after the link has settled, never on a later playback.
+  bool StopCheckPending() const { return m_waitForHome || m_stopCheckAt; }
+
+  uint32_t TakeStopCheck(uint64_t now)
+  {
+    if (m_waitForHome)
+    {
+      m_waitForHome = false;
+      m_stopCheckAt = now + 1000;
+    }
+    if (!m_stopCheckAt || now < m_stopCheckAt)
+      return 0;
+    const bool current = now - m_stopCheckAt < WAKE_MS;
+    m_stopCheckAt = 0;
+    return current ? m_connector : 0;
+  }
+
   bool PublishedLoss(uint32_t connector, const std::vector<uint8_t>& previousEdid, uint64_t now)
   {
-    if (m_deadline || m_handoffUsed || m_handoffUntil || !m_lastPresentedGeneration ||
+    if (m_deadline || m_handoffUsed || now < m_handoffUntil || !m_lastPresentedGeneration ||
         connector != m_connector ||
         previousEdid != m_edid)
       return false;
@@ -92,6 +127,20 @@ public:
     m_cause = Cause::Handoff;
     m_sawAbsence = true;
     return true;
+  }
+
+  // A chapter change can replace the owner while HDMI is still renegotiating.
+  // Transfer only ownership. Stale pictures must not consume or extend the wait.
+  bool DeferStaleHandoff(Owner owner, uint64_t generation, uint64_t now)
+  {
+    if (!Active(Cause::Handoff) || now >= m_deadline || !owner.stream ||
+        !owner.generation || owner.policy != m_owner.policy)
+      return false;
+    if (owner.generation != generation || owner.generation < m_owner.generation ||
+        (owner.generation == m_owner.generation && owner.stream < m_owner.stream))
+      return true;
+    m_owner = owner;
+    return false;
   }
 
   bool PauseRecovery() const { return Active(Cause::Paused) || Active(Cause::Resuming); }
@@ -171,6 +220,7 @@ private:
   uint64_t m_deadline{};
   uint64_t m_committedUntil{};
   uint64_t m_handoffUntil{};
+  uint64_t m_stopCheckAt{};
   uint64_t m_lastPresentedGeneration{};
   uint64_t m_blob{};
   uint32_t m_connector{};
@@ -179,6 +229,8 @@ private:
   bool m_testUsed{};
   bool m_commitUsed{};
   bool m_handoffUsed{};
+  bool m_presentedOnLink{};
+  bool m_waitForHome{};
   bool m_sawAbsence{};
 };
 } // namespace KODI::WINDOWING::GBM

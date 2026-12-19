@@ -114,6 +114,7 @@ protected:
   bool SetVideoOutputDepth(const VideoPicture* picture, std::optional<int> depth = std::nullopt);
 #ifdef HAVE_DVBRIDGE
   enum class NativeLink { Off, Unavailable, Auto, Y444, Y422, Y422_10, Packed422, Packed422_10 };
+  bool CheckStoppedTVLedLink();
   bool StageNativeHDR10(bool force = false) override;
   void CompleteNativeHDR10(bool accepted, bool retryable = false) override;
   bool NativeHDR10Yuv() const override { return m_nativeLink >= NativeLink::Y444; }

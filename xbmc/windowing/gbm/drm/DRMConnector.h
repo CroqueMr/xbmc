@@ -38,6 +38,7 @@ public:
 
   bool IsConnected() { return m_connector->connection == DRM_MODE_CONNECTED; }
   bool CheckConnector(const drmModeModeInfo& mode);
+  bool ReprobeIfDisconnected() const;
 
   bool SupportsHDR10PlusOutput()
   {
