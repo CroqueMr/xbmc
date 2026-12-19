@@ -157,6 +157,7 @@ void BaseYUV2RGBGLSLShader::OnCompiledAndLinked()
   m_hUTex = glGetUniformLocation(ProgramHandle(), "m_sampU");
   m_hVTex = glGetUniformLocation(ProgramHandle(), "m_sampV");
   m_hYuvMat = glGetUniformLocation(ProgramHandle(), "m_yuvmat");
+  m_hChromaCenter = glGetUniformLocation(ProgramHandle(), "m_chromaCenter");
   m_hStep = glGetUniformLocation(ProgramHandle(), "m_step");
   m_hPrimMat = glGetUniformLocation(ProgramHandle(), "m_primMat");
   m_hGammaSrc = glGetUniformLocation(ProgramHandle(), "m_gammaSrc");
@@ -195,7 +196,11 @@ bool BaseYUV2RGBGLSLShader::OnEnabled()
     glUniform2f(m_hSDRRange, scale, black);
   }
 
-  Matrix4 yuvMat = m_convMatrix.GetYuvMat();
+  float center = 0.0f;
+  Matrix4 yuvMat = m_hChromaCenter >= 0 ? m_convMatrix.GetCenteredYuvMat(center)
+                                      : m_convMatrix.GetYuvMat();
+  if (m_hChromaCenter >= 0)
+    glUniform1f(m_hChromaCenter, center);
   glUniformMatrix4fv(m_hYuvMat, 1, GL_FALSE, yuvMat.ToRaw());
   glUniformMatrix4fv(m_hProj,  1, GL_FALSE, m_proj);
   glUniformMatrix4fv(m_hModel, 1, GL_FALSE, m_model);

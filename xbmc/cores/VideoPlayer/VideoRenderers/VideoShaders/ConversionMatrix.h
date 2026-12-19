@@ -201,6 +201,9 @@ public:
    */
   Matrix4 GetYuvMat();
 
+  //! Return the matrix for a sampler which subtracts the neutral chroma code first.
+  Matrix4 GetCenteredYuvMat(float& center);
+
   /**
    * @brief Get the Primaries Matrix for the primaries conversion.
    */
