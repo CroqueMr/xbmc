@@ -18,7 +18,7 @@ public:
                  const pl_cb1_hdr_mapping& base = {});
     uint64_t ResourceRevision() const { return m_resourceRevision; }
     bool Neutral() const { return !m_textures[0] && !m_stages[0] && !m_stages[1] && !m_stages[2] && !m_stages[3]; }
-    bool Link(unsigned program, bool limited = false) const;
+    bool Link(unsigned program, bool limited = false, int outputBits = 10) const;
     void Bind() const;
     void Unbind() const;
 private:

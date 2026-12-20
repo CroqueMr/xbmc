@@ -194,7 +194,7 @@ public:
   /**
    * @brief Set the destination limited range boolean.
    */
-  CConvertMatrix& SetDestinationLimitedRange(bool limited);
+  CConvertMatrix& SetDestinationLimitedRange(bool limited, int bits = 10);
 
   /**
    * @brief Get the YUV Matrix for the YUV to RGB conversion.
@@ -238,6 +238,7 @@ private:
   AVColorPrimaries m_colPrimariesDst = AVCOL_PRI_BT709;
   float m_gammaDst = 2.2f;
   bool m_limitedDst = false;
+  int m_dstBits = 10;
   int m_srcBits = 8;
   int m_srcTextureBits = 8;
   float m_contrast = 1.0;

@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "NativeToneCurve.h"
 #include "cores/VideoPlayer/CB1AdvancedTone.h"
+#include "utils/SDROutputGamut.h"
 #include <libplacebo/tone_mapping.h>
 #include <algorithm>
 #include <array>
@@ -155,7 +156,7 @@ bool NativeToneCurve::Prepare(Shaders::GLES::NativeCurveDomain domain,
     return true;
 }
 
-bool NativeToneCurve::Link(unsigned program, bool limited) const
+bool NativeToneCurve::Link(unsigned program, bool limited, int outputBits) const
 {
     // Called after linking the corrected variant and on each accepted profile revision.
     if (!program)
@@ -192,7 +193,8 @@ bool NativeToneCurve::Link(unsigned program, bool limited) const
     glUniform3fv(luma, 1, m_luma);
     glUniform2f(peaks, m_peakNorm, m_inversePeakPQ);
     // Native CConvertMatrix::GetYuvMat uses normalized ten-bit endpoints.
-    glUniform2f(range, limited ? 876.0f/1023.0f : 1.0f, limited ? 64.0f/1023.0f : 0.0f);
+    const auto [span, black] = KODI::UTILS::SDROutputRange(limited, outputBits);
+    glUniform2f(range, span, black);
     glUniform1f(hasCurve,m_textures[0]!=0);
     glUniform4fv(stages,1,m_stages);
     glUniform1i(scalar,LUT_UNIT+1);

@@ -2804,13 +2804,11 @@ void CLinuxRendererGLES::SampleNativeStudioPeak(const NativeCurveDraw& draw,
                     colorimetry == Colorimetry::BT2020_CYCC;
   const auto domain = eotf == Eotf::PQ ? NativeCurveDomain::Pq2020 :
                       eotf == Eotf::HLG ? NativeCurveDomain::Hlg2020 : NativeCurveDomain::Sdr709;
-  // CConvertMatrix uses normalized 10-bit endpoints; the dedicated SDR
-  // output gamut encoder instead uses the selected physical signal depth.
   const bool sdrGamutConversion = domain == NativeCurveDomain::Sdr709 &&
       (window->UsesNativeSDRBT2020() ||
        (window->IsNativeSDRVideo() && buffer.m_srcPrimaries == AVCOL_PRI_BT2020 && !m_toneMap));
   const auto [span, black] = KODI::WINDOWING::GBM::SDROutputRange(
-      !m_fullRange, sdrGamutConversion ? window->GetOutputBitDepth() : 10);
+      !m_fullRange, window->GetOutputBitDepth());
   const NativePeakSignal signal{domain, wide, black, span};
   if (analyzer)
   {
@@ -3128,16 +3126,17 @@ bool CLinuxRendererGLES::SelectNativeCurveShader(
                            draw.configRevision, draw.resourceRevision};
   const unsigned program = EnsureNativeCurveShader(m_nativeCurveDomain)
       ? m_nativeCurveShader->ProgramHandle() : 0;
-  if (!program || ((program != m_nativeCurveProgram || m_nativeCurveFullRange != m_fullRange ||
+  const int limitedBits = m_fullRange ? 0 : CServiceBroker::GetWinSystem()->GetOutputBitDepth();
+  if (!program || ((program != m_nativeCurveProgram || m_nativeCurveLimitedBits != limitedBits ||
                     m_linkedNativeCurveKey != key) &&
-                   !draw.lut->Link(program, !m_fullRange)))
+                   !draw.lut->Link(program, !m_fullRange, limitedBits)))
   {
     draw.available = false;
     RefuseNativeCurve(draw, buffer, draw.curveId);
     return !draw.rejected;
   }
   m_nativeCurveProgram = program;
-  m_nativeCurveFullRange = m_fullRange;
+  m_nativeCurveLimitedBits = limitedBits;
   m_linkedNativeCurveKey = key;
   shader = m_nativeCurveShader.get();
   shader->SetAlpha(alpha);

@@ -18,6 +18,7 @@
 namespace KODI::WINDOWING::GBM
 {
 using KODI::UTILS::SDROutputGamut;
+using KODI::UTILS::SDROutputRange;
 using KODI::UTILS::WantsSDRBT2020;
 
 inline constexpr const char* SDR_BT2020_DEEP_COLOR = "CB1_SDR_BT2020_DEEP_COLOR";
@@ -84,14 +85,5 @@ constexpr std::optional<uint64_t> SelectSDRBT2020MaxBpc(
   if (ceiling < 10 || (!automatic && ceiling < limits->first))
     return {};
   return std::clamp(ceiling, limits->first, limits->second);
-}
-
-constexpr std::pair<float, float> SDROutputRange(bool limited, int bits)
-{
-  if (!limited)
-    return {1.0f, 0.0f};
-  const int depth = std::clamp(bits, 8, 16);
-  const float unit = static_cast<float>(1u << (depth - 8)) / ((1u << depth) - 1);
-  return {219.0f * unit, 16.0f * unit};
 }
 } // namespace KODI::WINDOWING::GBM
