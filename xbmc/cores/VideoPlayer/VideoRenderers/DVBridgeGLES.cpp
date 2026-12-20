@@ -2598,10 +2598,10 @@ struct CDVBridgeGLES::PlayerLedCpu
   {
     if (!slot.carrier->Sync(DMA_BUF_SYNC_START)) return false;
     const auto primaries = cb1_display_primaries(&slot.policy);
-    const bool identity = !slot.policy.lldv_edid_version && slot.policy.tv.gamut == DVBRIDGE_GAMUT_BT2020;
+    const auto* bt2020 = pl_raw_primaries_get(PL_COLOR_PRIM_BT_2020);
+    const bool identity = pl_raw_primaries_equal(&primaries, bt2020);
     const auto matrix = identity ? pl_matrix3x3_identity : pl_get_color_mapping_matrix(
-        &primaries, pl_raw_primaries_get(PL_COLOR_PRIM_BT_2020),
-        PL_INTENT_RELATIVE_COLORIMETRIC);
+        &primaries, bt2020, PL_INTENT_RELATIVE_COLORIMETRIC);
     const cb1_lldv_cpu_frame input{reinterpret_cast<const float*>(slot.host->data),
         slot.carrier->data, slot.carrier->stride, identity ? nullptr : &matrix.m[0][0],
         slot.policy.tv.peak_nits,

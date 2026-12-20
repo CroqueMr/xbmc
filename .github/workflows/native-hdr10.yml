@@ -29,7 +29,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update -qq && sudo apt-get install -y libegl-dev libgles-dev libegl-mesa0 libgl1-mesa-dri libgtest-dev libavutil-dev glslang-tools
+      - run: sudo apt-get update -qq && sudo apt-get install -y libegl-dev libgles-dev libegl-mesa0 libgl1-mesa-dri libgtest-dev libavutil-dev libplacebo-dev glslang-tools
       - run: python3 tools/test_native_hdr10.py -v
       - name: Check TV-led EDID recovery across chapter changes
         run: |

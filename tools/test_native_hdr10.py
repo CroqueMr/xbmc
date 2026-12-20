@@ -72,6 +72,53 @@ int main()
                            input=program.replace("RECEIPT", receipt), text=True, check=True)
             subprocess.run([binary], check=True)
 
+    def test_player_led_cpu_matrix_uses_effective_primaries(self):
+        renderer = (ROOT / "xbmc/cores/VideoPlayer/VideoRenderers/DVBridgeGLES.cpp").read_text()
+        start = renderer.index("    const auto primaries = cb1_display_primaries(&slot.policy);")
+        selection = renderer[start:renderer.index("    const cb1_lldv_cpu_frame input{", start)]
+        matrix = renderer.index("slot.carrier->stride,", start) + len("slot.carrier->stride,")
+        argument = renderer[matrix:renderer.index(",\n", matrix)].strip()
+        program = r'''
+extern "C" {
+#include <libplacebo/colorspace.h>
+}
+#include <cassert>
+constexpr int DVBRIDGE_GAMUT_BT2020 = 0;
+struct Policy
+{
+  pl_raw_primaries display;
+  int lldv_edid_version;
+  struct { int gamut; } tv;
+};
+struct Slot { Policy policy; };
+static auto cb1_display_primaries(const Policy* policy) { return policy->display; }
+
+static bool bypassesMatrix(const Slot& slot)
+{
+  SELECTION
+  const float* toBt2020 = ARGUMENT;
+  return toBt2020 == nullptr;
+}
+
+int main()
+{
+  Slot slot{{*pl_raw_primaries_get(PL_COLOR_PRIM_BT_2020), 0, {DVBRIDGE_GAMUT_BT2020}}};
+  assert(bypassesMatrix(slot));
+  slot.policy.lldv_edid_version = 2;
+  assert(bypassesMatrix(slot));
+  slot.policy.display.red.x = 0.7079f;
+  assert(!bypassesMatrix(slot));
+  slot.policy.display = *pl_raw_primaries_get(PL_COLOR_PRIM_DISPLAY_P3);
+  assert(!bypassesMatrix(slot));
+}
+'''
+        with tempfile.TemporaryDirectory() as temp:
+            binary = Path(temp) / "player-led-matrix"
+            subprocess.run(["g++", "-std=c++20", "-O2", "-x", "c++", "-", "-lplacebo", "-o", binary],
+                           input=program.replace("SELECTION", selection).replace("ARGUMENT", argument),
+                           text=True, check=True)
+            subprocess.run([binary], check=True)
+
     def test_native_retry_needs_a_draw_and_owns_failure(self):
         gbm = ROOT / "xbmc/windowing/gbm"
         flip = (gbm / "WinSystemGbm.cpp").read_text()
