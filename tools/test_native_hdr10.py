@@ -17,6 +17,56 @@ class NativeHDR10(unittest.TestCase):
         self.assertEqual([(o.text, o.get("label")) for o in item.findall("constraints/options/option")],
                          [("0", "16316"), ("1", "41207"), ("3", "41203"), ("2", "41204")])
 
+    def test_used_l1_tracks_the_accepted_scene_without_changing_the_file(self):
+        renderer = (ROOT / "xbmc/cores/VideoPlayer/VideoRenderers/DVBridgeGLES.cpp").read_text()
+        start = renderer.index("      if (m_effectiveMode == DVBRIDGE_MODE_HDR10_EXPERT && snapshot.creative.analysis_valid")
+        receipt = renderer[start:renderer.index("\n    }", start)]
+        program = r'''
+#include "cores/VideoProcessingInfo.h"
+#include <cassert>
+constexpr int DVBRIDGE_MODE_HDR10_EXPERT = 3;
+struct Receipt {
+  struct { uint16_t analysis[3]; bool analysis_valid; unsigned applied_levels; } creative;
+};
+static void publish(VideoProcessingInfo& info, const Receipt& snapshot, int m_effectiveMode)
+{
+  auto& output = info.output;
+  output = {};
+  RECEIPT
+}
+int main()
+{
+  VideoProcessingInfo info;
+  info.pq = {0, 4094, 2048};
+  assert(info.AppliedScenePQ()[1] == 2048);
+  Receipt accepted{{{0, 4094, 50}, true, 1u << 3}};
+  publish(info, accepted, DVBRIDGE_MODE_HDR10_EXPERT);
+  assert(info.AppliedScenePQ()[0] == 4094 && info.AppliedScenePQ()[1] == 50 && info.pq[2] == 2048);
+  publish(info, accepted, 2);
+  assert(!info.output.hdr10ScenePQ);
+  accepted.creative.analysis_valid = false;
+  publish(info, accepted, DVBRIDGE_MODE_HDR10_EXPERT);
+  assert(!info.output.hdr10ScenePQ);
+  accepted = {{{0, 0, 0}, true, 1u << 3}};
+  publish(info, accepted, DVBRIDGE_MODE_HDR10_EXPERT);
+  assert(info.output.hdr10ScenePQ && info.AppliedScenePQ()[0] == 0);
+  accepted.creative.applied_levels = 0;
+  publish(info, accepted, DVBRIDGE_MODE_HDR10_EXPERT);
+  info.pq = {0, 3559, 2191};
+  assert(info.AppliedScenePQ()[0] == 3559 && info.AppliedScenePQ()[1] == 2191);
+  info.pq = {0, 2081, 1229};
+  assert(info.AppliedScenePQ()[0] == 2081 && info.AppliedScenePQ()[1] == 1229);
+  info.output.lldv.emplace().scenePQ = {3100, 1450};
+  assert(info.AppliedScenePQ()[0] == 3100 && info.pq[1] == 2081);
+}
+'''
+        with tempfile.TemporaryDirectory() as temp:
+            binary = Path(temp) / "scene"
+            subprocess.run(["g++", "-std=c++20", "-O3", "-flto", "-I", ROOT / "xbmc",
+                            "-x", "c++", "-", "-o", binary],
+                           input=program.replace("RECEIPT", receipt), text=True, check=True)
+            subprocess.run([binary], check=True)
+
     def test_native_retry_needs_a_draw_and_owns_failure(self):
         gbm = ROOT / "xbmc/windowing/gbm"
         flip = (gbm / "WinSystemGbm.cpp").read_text()

@@ -115,6 +115,7 @@ struct VideoProcessingInfo
     int nativeCurveCircuit{-1}, nativeCurveReason{};
     int renderingCircuit{};
     std::optional<PlayerLed> lldv{};
+    std::optional<std::array<unsigned, 2>> hdr10ScenePQ{};
     VideoSdrSource sdrSource{VideoSdrSource::Unknown};
   } output;
   std::optional<VideoOutputType> outputType;
@@ -136,6 +137,12 @@ struct VideoProcessingInfo
   double sourceMax{}, sourceMin{};
   unsigned sourceCLL{}, sourceFALL{};
   std::bitset<256> blocks, appliedBlocks, transmittedBlocks;
+  std::array<unsigned, 2> AppliedScenePQ() const
+  {
+    if (output.lldv)
+      return output.lldv->scenePQ;
+    return output.hdr10ScenePQ.value_or(std::array<unsigned, 2>{pq[1], pq[2]});
+  }
   const std::bitset<256>& AppliedBlocks() const { return appliedBlocks; }
   const std::bitset<256>& TransmittedBlocks() const { return transmittedBlocks; }
 };
