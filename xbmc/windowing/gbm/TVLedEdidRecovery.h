@@ -52,7 +52,8 @@ public:
   bool IsStale(Owner owner) const { return m_owner.stream && !Matches(owner); }
 
   // Re-admission after an EDID withdrawal can reuse the active HDMI mode.
-  bool NeedsFirstFrame() const { return m_owner.stream && !m_lastPresentedGeneration && !m_deadline; }
+  // The last presentation on this link may belong to a previous owner.
+  bool NeedsFirstFrame() const { return m_recentUntil && !m_committedUntil && !m_deadline; }
 
   void FirstPresented(Owner owner, uint64_t now)
   {

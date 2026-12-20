@@ -21,6 +21,35 @@ int main()
   link.Track(film, 534, 30, edid, 1000);
   link.FirstPresented(film, 1100);
 
+  // A new picture generation can reuse the same stream and HDMI mode.
+  for (const Recovery::Owner current : {Recovery::Owner{3, 5, 8}, {4, 5, 7}, {3, 6, 7}})
+  {
+    Recovery paused;
+    paused.Track(film, 534, 30, edid, 1000);
+    paused.FirstPresented(film, 1100);
+    paused.Track(current, 534, 30, edid, 2000);
+    assert(!paused.UpdatePause(current, true, 2010));
+    paused.FirstPresented(film, 2020);
+    assert(paused.NeedsFirstFrame());
+    paused.FirstPresented(current, 2030);
+    assert(!paused.NeedsFirstFrame());
+
+    // Power-off and wake both withdraw the EDID without an intervening frame.
+    for (uint64_t loss : {100000, 133650})
+    {
+      assert(paused.PublishedLoss(534, edid, loss));
+      assert(!paused.BeginHandoff(current, loss + 33));
+      assert(paused.UpdatePause(current, true, loss + 45));
+      assert(paused.Inspect(534, 0, {}, false, loss + 46) == Result::Waiting);
+      assert(paused.Inspect(534, 31, edid, true, loss + (loss == 100000 ? 492 : 3004)) ==
+             Result::Ready);
+      paused.Finish();
+    }
+    paused.Stop(true);
+    assert(!paused.NeedsFirstFrame());
+    assert(!paused.UpdatePause(current, true, 140000));
+  }
+
   // The first loss cleared without a seek. It must not consume the next one.
   assert(link.PublishedLoss(534, edid, 2000));
   assert(!link.BeginHandoff(first, 3800));
