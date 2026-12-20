@@ -3289,6 +3289,8 @@ StudioJson SettingsRead(const CSettings& settings,const std::string& context,
           for (auto& option : row["options"])
           {
             const bool available = HDR10NativeAvailable(option["value"].get<unsigned>());
+            if (option["value"]==4)
+              option["experimental"]=true;
             option["enabled"]=available;
             if (!available)
               option["reason"]=StudioStrings().Get(43913);
@@ -3322,12 +3324,14 @@ StudioJson SettingsRead(const CSettings& settings,const std::string& context,
             supported=window->SupportsHDR10Reference42212();
 #endif
           for (auto& option : row["options"])
-            if (option["value"]==1)
+            if (option["value"]==1 || option["value"]==2)
             {
+              const bool y444=option["value"]==2;
+              const bool available=y444 ? HDR10NativeAvailable(4) : supported;
               option["experimental"]=true;
-              option["enabled"]=supported;
-              if (!supported)
-                option["reason"]=StudioStrings().Get(43861);
+              option["enabled"]=available;
+              if (!available)
+                option["reason"]=StudioStrings().Get(y444 ? 43913 : 43861);
             }
         }
       }
@@ -3532,7 +3536,8 @@ nlohmann::json CDVPlaybackModes::StudioSettingsRequest(const nlohmann::json& req
     if (player && player->IsPlayingVideo())
       return StudioSettingError("stop-playback-to-change-display");
   }
-  if (id=="dvbridge.hdr10nativeformat" && !HDR10NativeAvailable(value.get<unsigned>()))
+  if ((id=="dvbridge.hdr10nativeformat" && !HDR10NativeAvailable(value.get<unsigned>())) ||
+      (id=="dvbridge.hdr10reference42212" && value==2 && !HDR10NativeAvailable(4)))
     return StudioSettingError("hdr10-format-unavailable");
   if (IsSDRHDMISetting(id) && SDRHDMISettingUnavailableReason(*settings,id,value.get<unsigned>()))
     return StudioSettingError("sdr-format-unavailable");

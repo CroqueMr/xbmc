@@ -872,10 +872,10 @@ bool CDRMAtomic::StageFrameHDRMetadata(uint32_t blob)
   return true;
 }
 
-bool CDRMAtomic::TestFramebuffer(struct gbm_bo* bo)
+bool CDRMAtomic::TestFramebuffer(struct gbm_bo* bo, bool xv36)
 {
   CDRMPlane* plane = m_gui_plane ? m_gui_plane : m_video_plane;
-  struct drm_fb* fb = bo ? DrmFbGetFromBo(bo) : nullptr;
+  struct drm_fb* fb = bo ? DrmFbGetFromBo(bo, xv36) : nullptr;
   if (!fb || !plane || !m_crtc || !m_mode) return false;
 
   // Probe a new surface independently without consuming the queued signal.

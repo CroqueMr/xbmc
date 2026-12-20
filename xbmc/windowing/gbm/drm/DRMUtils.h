@@ -108,7 +108,7 @@ public:
 
 protected:
   bool OpenDrm(bool needConnector);
-  drm_fb* DrmFbGetFromBo(struct gbm_bo* bo);
+  drm_fb* DrmFbGetFromBo(struct gbm_bo* bo, bool xv36 = false);
   uint32_t DrmOpaqueFbGetFromBo(struct gbm_bo* bo);
 
   int m_fd{-1};

@@ -632,6 +632,7 @@
           <constraints><options>
             <option label="16316">0</option>
             <option label="41207">1</option>
+            <option label="41208">4</option>
             <option label="41203">3</option>
             <option label="41204">2</option>
           </options></constraints>
@@ -644,6 +645,7 @@
           <constraints><options>
             <option label="16316">0</option>
             <option label="43851">1</option>
+            <option label="41208">2</option>
           </options></constraints>
           <control type="list" format="string" />
         </setting>

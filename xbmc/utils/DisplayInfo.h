@@ -74,6 +74,7 @@ public:
   bool SupportsStandardDolbyVision() const { return m_dvCaps.status == DV_EDID_STANDARD; }
   bool SupportsRGBQuantizationSelection() const { return m_rgbQuantizationSelectable; }
   bool SupportsYCbCr444() const { return m_ycbcr444; }
+  bool SupportsHDMI44412Bit() const { return m_ycbcr44412Bit; }
   bool SupportsHDMI10Bit(bool ycbcr) const { return ycbcr ? m_ycbcr44410Bit : m_rgb10Bit; }
   bool SupportsYCbCr422() const { return m_ycbcr422; }
   bool HDMIWithoutRGBDeepColor() const { return m_hdmiVendorBlock && !m_rgbDeepColor; }
@@ -110,6 +111,7 @@ private:
   bool m_rgbDeepColor = false;
   bool m_rgb10Bit = false;
   bool m_ycbcr44410Bit = false;
+  bool m_ycbcr44412Bit = false;
   dvbridge_sink_caps m_dvCaps{};
 };
 

@@ -29112,7 +29112,7 @@ msgid "- HDR10 HDMI output"
 msgstr ""
 
 msgctxt "#43850"
-msgid "Choose the HDMI format for HDR10 LLDV Reference. Uses Auto when the display, driver or current mode cannot use 12-bit 4:2:2."
+msgid "Choose the HDMI format for HDR10 LLDV Reference. 12-bit 4:4:4 repeats each chroma pair without changing the 12-bit samples. Check display and bandwidth support."
 msgstr ""
 
 msgctxt "#43851"

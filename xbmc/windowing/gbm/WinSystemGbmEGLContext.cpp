@@ -202,6 +202,15 @@ unsigned CWinSystemGbmEGLContext::HDR10Y422ScanoutDepth() const
   return 0;
 }
 
+HDR10Packing CWinSystemGbmEGLContext::HDR10Y444Packing(bool expand) const
+{
+  const auto* connector = m_DRM ? m_DRM->GetConnector() : nullptr;
+  if (connector && connector->GetPropertyEnumValue("DVBRIDGE_HDR10_DEEP_COLOR",
+                                                    "YCbCr 4:4:4 12 bits AB48") == 5)
+    return expand ? HDR10Packing::Expand422AB48 : HDR10Packing::Y444AB48;
+  return expand ? HDR10Packing::Expand422 : HDR10Packing::Y444;
+}
+
 bool CWinSystemGbmEGLContext::SupportsNativeHDR10Format(unsigned selection) const
 {
   if (!selection)
@@ -222,6 +231,16 @@ bool CWinSystemGbmEGLContext::SupportsNativeHDR10Format(unsigned selection) cons
     return limits->first <= 10 && limits->second >= 10 && display->SupportsYCbCr444() &&
            display->SupportsHDMI10Bit(true) &&
            connector->GetPropertyEnumValue("DVBRIDGE_HDR10_DEEP_COLOR", "YCbCr 4:4:4 10 bits") == 3;
+  if (selection == 4)
+  {
+    const auto* plane = m_DRM->GetGuiPlane() ? m_DRM->GetGuiPlane() : m_DRM->GetVideoPlane();
+    return GetEffectiveMaxBpc(12) >= 12 && limits->first <= 12 && limits->second >= 12 &&
+           display->SupportsYCbCr444() && display->SupportsHDMI44412Bit() && plane &&
+           (HDR10Y444Packing(false) == HDR10Packing::Y444AB48
+                ? plane->SupportsFormat(DRM_FORMAT_ABGR16161616)
+                : plane->SupportsFormat(DRM_FORMAT_XVYU12_16161616) &&
+                  connector->GetPropertyEnumValue("DVBRIDGE_HDR10_DEEP_COLOR", "YCbCr 4:4:4 12 bits XV36") == 5);
+  }
   if (selection == 3 && display->SupportsYCbCr422() &&
       connector->GetPropertyEnumValue("DVBRIDGE_HDR10_DEEP_COLOR", "YCbCr 4:2:2 10 bits") == 4)
     return limits->first <= 10 && limits->second >= 10;
@@ -233,6 +252,24 @@ bool CWinSystemGbmEGLContext::SupportsNativeHDR10Format(unsigned selection) cons
 }
 
 #ifdef HAVE_DVBRIDGE
+bool CWinSystemGbmEGLContext::PrepareReference444()
+{
+  if (!SupportsNativeHDR10Format(4))
+    return false;
+  const auto packing = HDR10Y444Packing(true);
+  if (m_reference444 && m_reference444->Matches(m_nWidth, m_nHeight, 12, packing))
+    return true;
+  const auto drm = std::dynamic_pointer_cast<CDRMAtomic>(m_DRM);
+  if (!drm)
+    return false;
+  auto prepared = CPascalHDR10Scanout::CreatePacked422(
+      m_GBM->GetDevice().Get(), *drm, m_nWidth, m_nHeight, 12, packing);
+  if (!prepared)
+    return false;
+  m_reference444 = std::move(prepared);
+  return true;
+}
+
 CWinSystemGbmEGLContext::NativeLink CWinSystemGbmEGLContext::NativeHDR10Link(
     const VideoPicture* picture) const
 {
@@ -250,6 +287,8 @@ CWinSystemGbmEGLContext::NativeLink CWinSystemGbmEGLContext::NativeHDR10Link(
     return connector->SupportsProperty("DVBRIDGE_HDR10_DEEP_COLOR") ? NativeLink::Auto : NativeLink::Off;
   if (!SupportsNativeHDR10Format(selection))
     return NativeLink::Unavailable;
+  if (selection == 4)
+    return NativeLink::Y444_12;
   if (selection == 1)
     return NativeLink::Y444;
   if (selection == 3)
@@ -282,14 +321,15 @@ bool CWinSystemGbmEGLContext::StageNativeHDR10(bool force)
   if (!connector || GetEotf() != KODI::UTILS::Eotf::PQ || !RequeueOutputProperties())
     return false;
   drm->SetColorRangeTransition();
-  const bool y444 = m_nativeLink == NativeLink::Y444;
+  const bool y44412 = m_nativeLink == NativeLink::Y444_12;
+  const bool y444 = y44412 || m_nativeLink == NativeLink::Y444;
   const bool y422Ten = m_nativeLink == NativeLink::Y422_10;
   if (NativeHDR10Yuv())
   {
     const auto type = y444 ? "YUV 4:4:4" : NativePacked422() ? "RGB" : "YUV 4:2:2";
     const auto format = connector->GetPropertyEnumValue("color format", type);
     const auto ycc = connector->GetPropertyEnumValue("Colorspace", "BT2020_YCC");
-    const auto bpc = y444 || y422Ten ? 10 : NativePacked422() ? 8 : 12;
+    const auto bpc = y44412 ? 12 : y444 || y422Ten ? 10 : NativePacked422() ? 8 : 12;
     if (!ycc || !m_nativeHDMIState.CaptureColorPreferences(*drm, DefaultMaxBpc()) ||
         (m_nativeHDMIState.Before("color format") && !format) ||
         !m_nativeHDMIState.Stage(*drm, false, {}, format) ||
@@ -298,7 +338,7 @@ bool CWinSystemGbmEGLContext::StageNativeHDR10(bool force)
       return false;
   }
   return drm->AddProperty(connector, "DVBRIDGE_HDR10_DEEP_COLOR",
-                          y422Ten ? 4 : y444 ? 3 : NativeHDR10Yuv() ? 2 : 1);
+                          y44412 ? 5 : y422Ten ? 4 : y444 ? 3 : NativeHDR10Yuv() ? 2 : 1);
 }
 
 void CWinSystemGbmEGLContext::CompleteNativeHDR10(bool accepted, bool retryable)
@@ -328,6 +368,7 @@ void CWinSystemGbmEGLContext::CompleteNativeHDR10(bool accepted, bool retryable)
   m_waitForNativeHDR10Frame = false;
   m_packedHDR10TenBit = m_nativeLink == NativeLink::Packed422_10;
   CLog::Log(LOGINFO, "HDR10 Native: accepted {}",
+            m_nativeLink == NativeLink::Y444_12 ? "YCbCr 4:4:4 12-bit" :
             m_nativeLink == NativeLink::Y444 ? "YCbCr 4:4:4 10-bit" :
             m_nativeLink == NativeLink::Y422_10 ? "YCbCr 4:2:2 10-bit" :
             m_nativeLink == NativeLink::Packed422_10 ? "YCbCr 4:2:2 10-bit packed" :
@@ -336,9 +377,19 @@ void CWinSystemGbmEGLContext::CompleteNativeHDR10(bool accepted, bool retryable)
 }
 #endif
 
-bool CWinSystemGbmEGLContext::RejectHDR10Reference42212(bool requested)
+bool CWinSystemGbmEGLContext::RejectHDR10Reference42212(bool requested, bool y44412)
 {
   if (!requested) return false;
+#ifdef HAVE_DVBRIDGE
+  if (y44412)
+  {
+    // Capture mode must not silently retry with a different wire format.
+    const auto& strings = CServiceBroker::GetResourcesComponent().GetLocalizeStrings();
+    CGUIDialogKaiToast::QueueNotification(CGUIDialogKaiToast::Warning, strings.Get(40823), strings.Get(43913));
+    CServiceBroker::GetAppMessenger()->PostMsg(TMSG_MEDIA_STOP);
+    return false;
+  }
+#endif
   m_hdr10Reference42212Rejected = SDRBT2020OutputKey();
   CLog::Log(LOGWARNING, "CB1 HDR10 Reference: experimental 4:2:2 12-bit output refused; retrying Auto");
   return true;
@@ -1153,10 +1204,11 @@ bool CWinSystemGbmEGLContext::SetVideoOutputDepth(const VideoPicture* videoPictu
         return reject();
       CLog::Log(LOGINFO, "HDR10 Native: packed output {}x{}", m_nWidth, m_nHeight);
       const unsigned bits = m_nativeLink == NativeLink::Packed422_10 ? 10 : 12;
-      if (!m_packedHDR || !m_packedHDR->Matches(m_nWidth, m_nHeight, bits))
+      const auto packing = m_nativeLink == NativeLink::Y444_12 ? HDR10Y444Packing(false) : HDR10Packing::Y422;
+      if (!m_packedHDR || !m_packedHDR->Matches(m_nWidth, m_nHeight, bits, packing))
       {
         auto prepared = CPascalHDR10Scanout::CreatePacked422(
-            m_GBM->GetDevice().Get(), *drm, m_nWidth, m_nHeight, bits);
+            m_GBM->GetDevice().Get(), *drm, m_nWidth, m_nHeight, bits, packing);
         if (!prepared)
           return reject();
         m_packedHDR = std::move(prepared);

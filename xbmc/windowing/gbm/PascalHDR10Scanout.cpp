@@ -39,7 +39,7 @@ struct FramebufferBindings
 
 // HDMI 4:2:2 transmits two 12-bit samples per pixel clock. Convert the final
 // full-range PQ composition once, before the byte-addressable carrier.
-GLuint CreatePack422Program(unsigned bits)
+GLuint CreatePack422Program(unsigned bits, HDR10Packing packing = HDR10Packing::Y422)
 {
 #ifdef HAS_GLES
   constexpr auto version = "#version 300 es\nprecision highp float;\nprecision highp int;\n";
@@ -57,9 +57,38 @@ GLuint CreatePack422Program(unsigned bits)
   constexpr auto fragment = R"glsl(
     uniform highp sampler2D pq;
     out vec4 carrier;
+#if defined(EXPAND_422) || defined(NATIVE_444)
+    vec4 store444(uvec3 code) {
+#ifdef AB48
+      // An opaque UNORM16 plane drives the HDMI lanes Cr, Y, Cb directly.
+      // Replicate the top nibble so both normalized and high-bit reads agree.
+      return vec4(vec3((code.bgr << 4u) | (code.bgr >> 8u)) / 65535.0, 1.0);
+#else
+      return vec4(vec3(code << 4u), 0.0) / 65535.0;
+#endif
+    }
+#endif
     void main() {
       ivec2 p = ivec2(gl_FragCoord.xy);
+      // A GBM scanout reads row zero first. Match the EGL window surface.
       p.y = textureSize(pq, 0).y - 1 - p.y;
+#ifdef EXPAND_422
+      // Repeat the chroma pair while preserving both 12-bit luma codes.
+      ivec2 even = ivec2(p.x & ~1, p.y);
+      uvec3 a = uvec3(texelFetch(pq, even, 0).rgb * 255.0 + .5);
+      uvec3 b = uvec3(texelFetch(pq, even + ivec2(1, 0), 0).rgb * 255.0 + .5);
+      uvec3 pixel = (p.x & 1) == 0 ? a : b;
+      uvec3 code = (uvec3(a.r, pixel.g, b.r) << 4u) |
+                   uvec3(a.b >> 4u, pixel.b & 15u, b.b >> 4u);
+      carrier = store444(code);
+#elif defined(NATIVE_444)
+      vec3 rgb = texelFetch(pq, p, 0).rgb;
+      float y = dot(rgb, vec3(.2627, .6780, .0593));
+      vec2 c = clamp((rgb.br - y) / vec2(1.8814, 1.4746), -.5, .5);
+      vec3 code = vec3(2048.0, 256.0, 2048.0) +
+                  vec3(3584.0, 3504.0, 3584.0) * vec3(c.x, clamp(y, 0.0, 1.0), c.y);
+      carrier = store444(uvec3(floor(code + .5)));
+#else
       bool odd = (p.x & 1) != 0;
       p.x &= ~1;
       vec3 l = texelFetch(pq, ivec2(max(0, p.x - 1), p.y), 0).rgb;
@@ -73,12 +102,17 @@ GLuint CreatePack422Program(unsigned bits)
       uint Y = uint(0.5 + (256.0 + 3504.0 * clamp(y, 0.0, 1.0)) / quantum) * uint(quantum);
       uint C = uint(0.5 + (2048.0 + 3584.0 * clamp(c, -.5, .5)) / quantum) * uint(quantum);
       carrier = vec4(vec3(C >> 4u, Y >> 4u, ((C & 15u) << 4u) | (Y & 15u)), 255.0) / 255.0;
+#endif
     }
   )glsl";
   const auto program = glCreateProgram();
   const auto attach = [&](GLenum type, const char* text) {
     const auto shader = glCreateShader(type);
-    const GLchar* src[]{version, bits == 10 ? "const float quantum = 4.0;\n"
+    const GLchar* src[]{version,
+        packing == HDR10Packing::Expand422AB48 ? "#define AB48\n#define EXPAND_422\n" :
+        packing == HDR10Packing::Y444AB48 ? "#define AB48\n#define NATIVE_444\n" :
+        packing == HDR10Packing::Expand422 ? "#define EXPAND_422\n" :
+        packing == HDR10Packing::Y444 ? "#define NATIVE_444\n" : bits == 10 ? "const float quantum = 4.0;\n"
                                           : "const float quantum = 1.0;\n", text};
     glShaderSource(shader, 3, src, nullptr);
     glCompileShader(shader);
@@ -94,7 +128,7 @@ GLuint CreatePack422Program(unsigned bits)
     return program;
   GLchar error[512]{};
   glGetProgramInfoLog(program, sizeof(error), nullptr, error);
-  CLog::Log(LOGERROR, "HDR10 Native: 4:2:2 shader failed: {}", error);
+  CLog::Log(LOGERROR, "HDR10: HDMI packing shader failed: {}", error);
   glDeleteProgram(program);
   return 0;
 }
@@ -147,10 +181,15 @@ std::unique_ptr<CPascalHDR10Scanout> CPascalHDR10Scanout::Create(
 }
 
 std::unique_ptr<CPascalHDR10Scanout> CPascalHDR10Scanout::CreatePacked422(
-    gbm_device* device, CDRMAtomic& drm, int width, int height, unsigned bits)
+    gbm_device* device, CDRMAtomic& drm, int width, int height, unsigned bits,
+    HDR10Packing packing)
 {
   auto* plane = drm.GetGuiPlane() ? drm.GetGuiPlane() : drm.GetVideoPlane();
-  if (!device || !plane || !plane->SupportsFormat(DRM_FORMAT_XRGB8888) ||
+  const bool wide = packing != HDR10Packing::Y422;
+  const bool ab48 = packing == HDR10Packing::Y444AB48 || packing == HDR10Packing::Expand422AB48;
+  const uint32_t scanout = ab48 ? DRM_FORMAT_ABGR16161616 :
+                           wide ? DRM_FORMAT_XVYU12_16161616 : DRM_FORMAT_XRGB8888;
+  if (!device || !plane || (wide && bits != 12) || !plane->SupportsFormat(scanout) ||
       width < 2 || width % 2 || height < 2 || (bits != 10 && bits != 12))
     return {};
 
@@ -158,9 +197,12 @@ std::unique_ptr<CPascalHDR10Scanout> CPascalHDR10Scanout::CreatePacked422(
   output->m_width = width;
   output->m_height = height;
   output->m_packedBits = bits;
-  output->m_packProgram = CreatePack422Program(bits);
+  output->m_packing = packing;
+  output->m_packProgram = CreatePack422Program(bits, packing);
   glGenVertexArrays(1, &output->m_packVao);
-  if (!output->m_packProgram || !output->m_packVao || !output->Init(device, drm, *plane, DRM_FORMAT_XRGB8888, true))
+  if (!output->m_packProgram || !output->m_packVao ||
+      !output->Init(device, drm, *plane,
+                    wide ? DRM_FORMAT_ABGR16161616 : DRM_FORMAT_XRGB8888, true))
   {
     CLog::Log(LOGERROR, "HDR10 Native: 12-bit carrier probe failed, GL error {:#x}", glGetError());
     return {};
@@ -230,12 +272,27 @@ bool CPascalHDR10Scanout::Probe422() const
   constexpr float grey = 1003.f / 3504;
   const int expected = m_packedBits == 10 ? 1260 : 1259;
   const GLfloat pixel[]{grey, grey, grey, 1};
-  glClearBufferfv(GL_COLOR, 0, pixel);
+  const GLfloat packed[]{128.f / 255, 78.f / 255, 11.f / 255, 1};
+  const bool expand = m_packing == HDR10Packing::Expand422 || m_packing == HDR10Packing::Expand422AB48;
+  const bool ab48 = m_packing == HDR10Packing::Y444AB48 || m_packing == HDR10Packing::Expand422AB48;
+  glClearBufferfv(GL_COLOR, 0, expand ? packed : pixel);
   bool ok = true;
   for (const auto& buffer : m_buffers)
   {
     ok &= Pack422(buffer.framebuffer);
     glBindFramebuffer(GL_READ_FRAMEBUFFER, buffer.framebuffer);
+    if (m_packing != HDR10Packing::Y422)
+    {
+      GLushort words[8]{};
+      glReadPixels(0, 0, 2, 1, GL_RGBA, GL_UNSIGNED_SHORT, words);
+      for (int i : {0, 4})
+      {
+        const auto word = [ab48](int code) { return (code << 4) | (ab48 ? code >> 8 : 0); };
+        ok &= words[i] == word(2048) && words[i+1] == word(expected) && words[i+2] == word(2048) &&
+              (!ab48 || words[i+3] == 65535);
+      }
+      continue;
+    }
     GLubyte bytes[8]{};
     glReadPixels(0, 0, 2, 1, GL_RGBA, GL_UNSIGNED_BYTE, bytes);
     if (bytes[0] != 128 || bytes[1] != (expected >> 4) || bytes[2] != (expected & 15))
@@ -284,7 +341,11 @@ bool CPascalHDR10Scanout::Init(gbm_device* device,
     glGenTextures(1, &m_texture);
     glBindTexture(GL_TEXTURE_2D, m_texture);
     constexpr GLenum rgba16 = 0x805B; // GL_RGBA16 / GL_EXT_texture_norm16
-    glTexStorage2D(GL_TEXTURE_2D, 1, m_packProgram ? rgba16 : GL_RGB10_A2, m_width, m_height);
+    const bool xv36 = m_packing == HDR10Packing::Y444 || m_packing == HDR10Packing::Expand422;
+    const bool expand = m_packing == HDR10Packing::Expand422 || m_packing == HDR10Packing::Expand422AB48;
+    const auto source = expand ? GL_RGBA8 :
+                        m_packProgram ? rgba16 : GL_RGB10_A2;
+    glTexStorage2D(GL_TEXTURE_2D, 1, source, m_width, m_height);
     if (!Attach(m_source, m_texture))
     {
       CLog::Log(LOGERROR, "HDR10: cannot attach high precision source");
@@ -293,18 +354,27 @@ bool CPascalHDR10Scanout::Init(gbm_device* device,
 
     for (auto& buffer : m_buffers)
     {
-      auto& modifiers = plane.GetModifiersForFormat(format);
+      // Only XV36 reinterprets the UNORM16 storage as a different DRM format.
+      const auto scanout = xv36 ? DRM_FORMAT_XVYU12_16161616 : format;
+      auto& modifiers = plane.GetModifiersForFormat(scanout);
       constexpr uint32_t usage = GBM_BO_USE_SCANOUT | GBM_BO_USE_RENDERING;
       // A compressed modifier can introduce a second plane which the EGL import cannot use.
-      auto* bo = modifiers.empty() || m_packProgram ? nullptr : gbm_bo_create_with_modifiers2(
+      const bool linear = xv36 || (m_packProgram && m_packing == HDR10Packing::Y422);
+      auto* bo = modifiers.empty() || linear ? nullptr : gbm_bo_create_with_modifiers2(
           device, m_width, m_height, format, modifiers.data(), modifiers.size(), usage);
       if (!bo)
-        bo = gbm_bo_create(device, m_width, m_height, format, usage | (m_packProgram ? GBM_BO_USE_LINEAR : 0));
+        bo = gbm_bo_create(device, m_width, m_height, format, usage | (linear ? GBM_BO_USE_LINEAR : 0));
+      if (bo && !xv36 && format == DRM_FORMAT_ABGR16161616 && gbm_bo_get_plane_count(bo) != 1)
+      {
+        gbm_bo_destroy(bo);
+        bo = gbm_bo_create(device, m_width, m_height, format, usage | GBM_BO_USE_LINEAR);
+      }
       if (!bo)
         return false;
       buffer.bo = {bo, gbm_bo_destroy};
       const auto modifier = gbm_bo_get_modifier(bo);
-      if (!plane.SupportsFormatAndModifier(format, modifier) || gbm_bo_get_plane_count(bo) != 1)
+      if ((xv36 && modifier != DRM_FORMAT_MOD_LINEAR) ||
+          !plane.SupportsFormatAndModifier(scanout, modifier) || gbm_bo_get_plane_count(bo) != 1)
         return false;
       const int fd = gbm_bo_get_fd(bo);
       if (fd < 0)
@@ -325,7 +395,7 @@ bool CPascalHDR10Scanout::Init(gbm_device* device,
       image.UploadImage(GL_TEXTURE_2D);
       const bool uploaded = !checkUpload || glGetError() == GL_NO_ERROR;
       image.DestroyImage();
-      if (!uploaded || !Attach(buffer.framebuffer, buffer.texture) || !drm.TestFramebuffer(bo))
+      if (!uploaded || !Attach(buffer.framebuffer, buffer.texture) || !drm.TestFramebuffer(bo, xv36))
       {
         CLog::Log(LOGERROR, "HDR10: framebuffer validation failed, uploaded={} modifier={:#x}", uploaded, modifier);
         return false;
