@@ -343,7 +343,7 @@ protected:
   NativeCurveKey m_scaledCurveKey{};
   uint64_t m_scaledCurveRevision{}, m_scaledRedrawRevision{};
   unsigned m_nativeCurveProgram{};
-  bool m_nativeCurveFullRange{};
+  int m_nativeCurveLimitedBits{};
   float m_nativeCurveAlpha{1.0f};
   std::tuple<uint64_t,uint64_t,uint64_t> m_nativeCurveRefusal{};
 #endif

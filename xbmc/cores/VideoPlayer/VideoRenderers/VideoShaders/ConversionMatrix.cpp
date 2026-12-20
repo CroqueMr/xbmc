@@ -8,6 +8,8 @@
 
 #include "ConversionMatrix.h"
 
+#include "utils/SDROutputGamut.h"
+
 #include <stdexcept>
 #include <string>
 
@@ -409,9 +411,10 @@ CConvertMatrix& CConvertMatrix::SetDestinationBlack(float black)
   return *this;
 }
 
-CConvertMatrix& CConvertMatrix::SetDestinationLimitedRange(bool limited)
+CConvertMatrix& CConvertMatrix::SetDestinationLimitedRange(bool limited, int bits)
 {
   m_limitedDst = limited;
+  m_dstBits = bits;
   return *this;
 }
 
@@ -564,8 +567,7 @@ Matrix4 CConvertMatrix::GetYuvMat()
   ret *= black;
   if (m_limitedDst)
   {
-    float valScale = (940.0f - 64.0f) / 1023.0f;
-    float valTrans = 64.0f / 1023.0f;
+    const auto [valScale, valTrans] = KODI::UTILS::SDROutputRange(true, m_dstBits);
     CScale scale(valScale, valScale, valScale);
     CTranslate trans(valTrans, valTrans, valTrans);
     ret *= trans;

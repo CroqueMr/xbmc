@@ -218,6 +218,35 @@ TEST(TestConvertMatrix, CenteredLimitedYuv)
   }
 }
 
+TEST(TestConvertMatrix, LimitedOutputPreservesSignalCodes)
+{
+  CConvertMatrix conv;
+  conv.SetSourceColorSpace(AVCOL_SPC_BT709).SetSourceLimitedRange(true);
+  for (const int source : {8, 10, 12})
+  {
+    SCOPED_TRACE(source);
+    conv.SetSourceBitDepth(source).SetSourceTextureBitDepth(source == 8 ? 8 : 16);
+    for (const int bits : {8, 10, 12, 8})
+    {
+      if (bits < source)
+        continue;
+      SCOPED_TRACE(bits);
+      conv.SetDestinationLimitedRange(true, bits);
+      float center{};
+      const auto mat = conv.GetCenteredYuvMat(center);
+      for (int code = 0; code < (1 << source); ++code)
+      {
+        const float y = source == 8 ? code / 255.0f : (code << (16 - source)) / 65535.0f;
+        for (int c = 0; c < 3; ++c)
+        {
+          const float out = mat[0][c] * y + mat[3][c];
+          EXPECT_EQ(std::lround(out * ((1 << bits) - 1)), code << (bits - source));
+        }
+      }
+    }
+  }
+}
+
 TEST(TestConvertMatrix, ColorSpaceConversion)
 {
   CConvertMatrix convMat;

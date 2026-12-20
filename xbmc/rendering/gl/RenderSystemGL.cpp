@@ -269,16 +269,11 @@ bool CRenderSystemGL::BeginRender()
 
 void CRenderSystemGL::UpdateGUIShaderColorState()
 {
-  bool useLimited = CServiceBroker::GetWinSystem()->UseLimitedColor() &&
-                    !CServiceBroker::GetWinSystem()->IsHdrComposite();
-
-  if (m_limitedColorRange != useLimited)
+  if (m_guiLimitedDepth != GuiLimitedDepth())
   {
     ReleaseShaders();
     InitialiseShaders();
   }
-
-  m_limitedColorRange = useLimited;
 }
 
 bool CRenderSystemGL::EndRender()
@@ -716,13 +711,7 @@ bool CRenderSystemGL::SupportsStereo(RenderStereoMode mode) const
 // -----------------------------------------------------------------------------
 void CRenderSystemGL::InitialiseShaders()
 {
-  std::string defines;
-  m_limitedColorRange = CServiceBroker::GetWinSystem()->UseLimitedColor() &&
-                        !CServiceBroker::GetWinSystem()->IsHdrComposite();
-  if (m_limitedColorRange)
-  {
-    defines += "#define KODI_LIMITED_RANGE 1\n";
-  }
+  std::string defines = GuiRangeDefines();
 
   m_pShader[ShaderMethodGL::SM_DEFAULT] = std::make_unique<CGLShader>(
       "gl_shader_vert_default.glsl", "gl_shader_frag_default.glsl", defines);

@@ -35,8 +35,9 @@ void main ()
   rgb = m_unicol * texture2D(m_samp0, m_cord0.xy) * texture2D(m_samp1, m_cord1.xy);
 
 #if defined(KODI_LIMITED_RANGE)
-  rgb.rgb *= (235.0 - 16.0) / 255.0;
-  rgb.rgb += 16.0 / 255.0;
+  const KODI_RANGE_PRECISION vec2 levels = KODI_LIMITED_RANGE;
+  rgb.rgb *= levels.x;
+  rgb.rgb += levels.y;
 #endif
 
 #if defined(KODI_TRANSFER_PQ)

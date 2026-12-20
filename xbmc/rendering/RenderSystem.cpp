@@ -15,9 +15,34 @@
 #include "guilib/GUILabelControl.h"
 #include "settings/AdvancedSettings.h"
 #include "settings/SettingsComponent.h"
+#include "utils/SDROutputGamut.h"
+#include "utils/StringUtils.h"
 #include "windowing/WinSystem.h"
 
 #include <memory>
+
+int CRenderSystemBase::GuiLimitedDepth() const
+{
+  auto* window = CServiceBroker::GetWinSystem();
+  return window->UseLimitedColor() && !window->IsHdrComposite() ? window->GetOutputBitDepth() : 0;
+}
+
+std::string CRenderSystemBase::GuiRangeDefines()
+{
+  m_guiLimitedDepth = GuiLimitedDepth();
+  if (!m_guiLimitedDepth)
+    return {};
+
+  const auto [span, black] = KODI::UTILS::SDROutputRange(true, m_guiLimitedDepth);
+  // Keep the range conversion precise even in mediump GUI shaders.
+  return StringUtils::Format("#define KODI_LIMITED_RANGE vec2({:.9f}, {:.9f})\n"
+                             "#if defined(GL_ES) && defined(GL_FRAGMENT_PRECISION_HIGH)\n"
+                             "#define KODI_RANGE_PRECISION highp\n"
+                             "#else\n"
+                             "#define KODI_RANGE_PRECISION\n"
+                             "#endif\n",
+                             span, black);
+}
 
 unsigned int CRenderSystemBase::m_GUIElementCount = 0;
 

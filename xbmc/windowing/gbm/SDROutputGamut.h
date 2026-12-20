@@ -18,6 +18,7 @@
 namespace KODI::WINDOWING::GBM
 {
 using KODI::UTILS::SDROutputGamut;
+using KODI::UTILS::SDROutputRange;
 using KODI::UTILS::WantsSDRBT2020;
 
 inline constexpr const char* SDR_BT2020_DEEP_COLOR = "CB1_SDR_BT2020_DEEP_COLOR";
@@ -31,8 +32,19 @@ constexpr unsigned SDRHDMIFormatForSettings(unsigned format, unsigned depth)
   return depth ? depth : format == 1 ? 4 : 0;
 }
 
+// Internal presentation modes. Keep these out of the saved format/depth settings.
+inline constexpr unsigned SDR_LIMITED_RGB8 = 0x108;
+inline constexpr unsigned SDR_LIMITED_RGB10 = 0x10a;
+
+constexpr bool SDRHDMIPreencoded(unsigned mode)
+{
+  return mode == SDR_LIMITED_RGB8 || mode == SDR_LIMITED_RGB10;
+}
+
 constexpr unsigned SDRHDMIExactDepth(unsigned mode)
 {
+  if (SDRHDMIPreencoded(mode))
+    return mode == SDR_LIMITED_RGB8 ? 8 : 10;
   return mode == 8 || mode == 2 ? 8 : mode == 10 || mode == 3 ? 10 : 0;
 }
 
@@ -48,6 +60,8 @@ constexpr const char* SDRHDMIColorFormatName(unsigned mode)
 
 constexpr uint64_t SDRHDMINativeGuard(unsigned mode)
 {
+  if (SDRHDMIPreencoded(mode))
+    return mode == SDR_LIMITED_RGB8 ? 7 : 8;
   return mode == 8 ? 5 : mode == 10 ? 6 : mode;
 }
 
@@ -84,14 +98,5 @@ constexpr std::optional<uint64_t> SelectSDRBT2020MaxBpc(
   if (ceiling < 10 || (!automatic && ceiling < limits->first))
     return {};
   return std::clamp(ceiling, limits->first, limits->second);
-}
-
-constexpr std::pair<float, float> SDROutputRange(bool limited, int bits)
-{
-  if (!limited)
-    return {1.0f, 0.0f};
-  const int depth = std::clamp(bits, 8, 16);
-  const float unit = static_cast<float>(1u << (depth - 8)) / ((1u << depth) - 1);
-  return {219.0f * unit, 16.0f * unit};
 }
 } // namespace KODI::WINDOWING::GBM

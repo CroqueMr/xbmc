@@ -219,6 +219,7 @@ protected:
   uint64_t GetEffectiveMaxBpc(std::optional<uint64_t> restored = {}) const;
   bool SDRBT2020DeepColorSupported() const;
   unsigned SDRHDMIOutputFormat(bool wide = false) const;
+  unsigned NativeSDRPresentationFormat() const;
   unsigned SDRHDMIOutputDepth() const;
   uint64_t NativeSDRHDMIFormatGuard(unsigned format) const;
   int SDRScanoutDepth(bool wide) const;
@@ -315,6 +316,8 @@ private:
 
   std::atomic<int> m_colorRange{static_cast<int>(ColorRange::AUTO)};
   std::atomic<int> m_shaderColorRange{static_cast<int>(ColorRange::AUTO)};
+
+  bool m_nvidiaLimitedRGB{false};
 
   //! True while "Broadcast RGB" is committed as "Limited 16:235"
   std::atomic<bool> m_driverLimitedRange{false};

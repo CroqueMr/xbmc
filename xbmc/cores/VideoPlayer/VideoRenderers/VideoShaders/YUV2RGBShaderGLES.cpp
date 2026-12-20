@@ -186,13 +186,14 @@ bool BaseYUV2RGBGLSLShader::OnEnabled()
   glUniform1i(m_hVTex, 2);
   glUniform2f(m_hStep, 1.0 / m_width, 1.0 / m_height);
 
+  const int outputBits = m_convertFullRange ? 0 : CServiceBroker::GetWinSystem()->GetOutputBitDepth();
   m_convMatrix.SetDestinationContrast(m_contrast)
       .SetDestinationBlack(m_black)
-      .SetDestinationLimitedRange(!m_convertFullRange && !m_sdrOutputConversion);
+      .SetDestinationLimitedRange(!m_convertFullRange && !m_sdrOutputConversion, outputBits);
   if (m_sdrOutputConversion)
   {
     const auto [scale, black] = KODI::WINDOWING::GBM::SDROutputRange(
-        !m_convertFullRange, CServiceBroker::GetWinSystem()->GetOutputBitDepth());
+        !m_convertFullRange, outputBits);
     glUniform2f(m_hSDRRange, scale, black);
   }
 
