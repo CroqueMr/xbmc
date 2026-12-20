@@ -758,6 +758,8 @@ bool CDVDVideoCodecFFmpeg::AddData(const DemuxPacket &packet)
   {
     if (layer.epoch < m_dvLayerEpoch)
     {
+      if (m_dvFel && !m_dvFailed && !m_hints.preferHybridHDR10Plus)
+        CLog::Log(LOGERROR, "DV FEL: stale epoch={} current={}", layer.epoch, m_dvLayerEpoch);
       m_dvFailed = true;
       return true;
     }
@@ -821,6 +823,8 @@ bool CDVDVideoCodecFFmpeg::AddData(const DemuxPacket &packet)
     avpkt->opaque_ref = av_buffer_alloc(sizeof(FELBaseIdentity));
     if (!avpkt->opaque_ref)
     {
+      if (!m_dvFailed && !m_hints.preferHybridHDR10Plus)
+        CLog::Log(LOGERROR, "DV FEL: base identity allocation failed pts={}", avpkt->pts);
       av_packet_free(&avpkt);
       m_dvFailed = true;
       return true;
@@ -857,7 +861,12 @@ bool CDVDVideoCodecFFmpeg::AddData(const DemuxPacket &packet)
         dvbridge_fel_submit_layers(m_dvFel.get(), timing.enhancement.get(), &source) :
         dvbridge_fel_submit(m_dvFel.get(), avpkt);
     if (!submitted)
+    {
+      if (!m_dvFailed && !m_hints.preferHybridHDR10Plus)
+        CLog::Log(LOGERROR, "DV FEL: {} input rejected pts={} epoch={}",
+                  timing.valid ? "dual" : "packed", avpkt->pts, m_dvLayerEpoch);
       m_dvFailed = true;
+    }
     else
       ReportDVStartup(2, "fel-input-accepted");
   }
@@ -906,6 +915,8 @@ bool CDVDVideoCodecFFmpeg::AddData(const DemuxPacket &packet)
 #ifdef HAVE_DVBRIDGE
     if (m_dvFel && layer.valid)
     {
+      if (!m_dvFailed && !m_hints.preferHybridHDR10Plus)
+        CLog::Log(LOGERROR, "DV FEL: base input rejected pts={} error={}", layer.basePts, ret);
       m_dvFailed = true;
       return true;
     }
@@ -937,6 +948,13 @@ CDVDVideoCodec::VCReturn CDVDVideoCodecFFmpeg::GetPicture(VideoPicture* pVideoPi
 #ifdef HAVE_DVBRIDGE
   if (m_dvFel)
   {
+    // A hybrid probe can still resolve to an authored HDR10+ base.
+    const auto reportFailure = [&](const char* reason)
+    {
+      if (!m_hints.preferHybridHDR10Plus)
+        CLog::Log(LOGERROR, "DV FEL: {} pending={} epoch={} flags={}", reason, m_dvPending.size(),
+                  m_dvLayerEpoch, m_codecControlFlags);
+    };
     for (;;)
     {
       auto emit = [&]() -> VCReturn
@@ -946,7 +964,10 @@ CDVDVideoCodec::VCReturn CDVDVideoCodecFFmpeg::GetPicture(VideoPicture* pVideoPi
           auto& base = m_dvPending.front();
           const int64_t pairPts = m_dvLayerEpoch ? base->doviPairPts : base->doviSourcePts;
           if (pairPts == AV_NOPTS_VALUE || base->doviSourcePts == AV_NOPTS_VALUE)
+          {
+            reportFailure("missing picture timestamp");
             return VC_FATAL;
+          }
           AVFrame* enhancement = nullptr;
           const auto& metadata = base->doviMetadata;
           const bool ownRpu = metadata.Binding() == base->doviSourceBinding &&
@@ -973,6 +994,7 @@ CDVDVideoCodec::VCReturn CDVDVideoCodecFFmpeg::GetPicture(VideoPicture* pVideoPi
               !(base->doviMetadata.Binding() == base->doviSourceBinding)))
           {
             av_frame_free(&enhancement);
+            reportFailure(metadata.Data() ? "metadata binding mismatch" : "missing metadata");
             return VC_FATAL;
           }
           if (result == 1)
@@ -1021,11 +1043,18 @@ CDVDVideoCodec::VCReturn CDVDVideoCodecFFmpeg::GetPicture(VideoPicture* pVideoPi
       if (paired != VC_NONE)
         return paired;
       if (m_dvFailed || dvbridge_fel_failed(m_dvFel.get()))
+      {
+        if (!m_dvFailed)
+          reportFailure("enhancement decoder failed");
         break;
+      }
       if (m_codecControlFlags & DVD_CODEC_CTRL_POLL)
         return VC_BUFFER;
       if (m_dvPending.size() >= DVEnhancementPendingPictures)
+      {
+        reportFailure("base queue full");
         break;
+      }
       auto base = std::make_shared<VideoPicture>();
       base->Reset();
       VCReturn result = GetBasePicture(base.get());
@@ -1049,7 +1078,10 @@ CDVDVideoCodec::VCReturn CDVDVideoCodecFFmpeg::GetPicture(VideoPicture* pVideoPi
           // The device becomes known only after decoding starts. A first-bind
           // refusal can keep the live base decoder; pairing errors stay fatal.
           if (!m_rejectDVDevice || result == VC_FATAL || !m_rejectDVDevice())
+          {
+            reportFailure("decoder device rejected");
             break;
+          }
           m_rejectDVDevice = {};
           m_dvFel.reset();
           m_dvPending.clear();
@@ -1079,7 +1111,11 @@ CDVDVideoCodec::VCReturn CDVDVideoCodecFFmpeg::GetPicture(VideoPicture* pVideoPi
         if (result == VC_NONE)
           return VC_NONE; // A BL was consumed. Retry before acknowledging end of output.
         if (result == VC_ERROR || result == VC_REOPEN || result == VC_FLUSHED)
+        {
+          if (!m_hints.preferHybridHDR10Plus)
+            CLog::Log(LOGERROR, "DV FEL: base failure during drain result={}", static_cast<int>(result));
           return VC_FATAL; // Terminal FEL cannot resume with a partial decoder epoch.
+        }
       }
       if (result == VC_EOF || ((m_codecControlFlags & DVD_CODEC_CTRL_DRAIN) &&
           ((m_hints.codecOptions & CODEC_BLURAY_NAVIGATION) || m_dvLayerEpoch ||
@@ -1104,7 +1140,11 @@ CDVDVideoCodec::VCReturn CDVDVideoCodecFFmpeg::GetPicture(VideoPicture* pVideoPi
         if (recovering && !m_hints.preferHybridHDR10Plus)
           CLog::Log(LOGERROR, "DV FEL: no shared random-access picture before end of stream");
         if (recovering || !m_dvPending.empty())
+        {
+          if (!recovering)
+            reportFailure("unmatched base at end of stream");
           break;
+        }
       }
       if (result == VC_PICTURE && (m_codecControlFlags & DVD_CODEC_CTRL_DRAIN))
         continue; // Retire internal preroll until a real picture or native EOF.
