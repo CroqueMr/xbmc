@@ -74,6 +74,7 @@ struct StreamSnapshot
     bool cmv40Appended{};
     int felUpscaling{-1};
     std::optional<VideoProcessingInfo::PlayerLed> lldv{};
+    std::optional<std::array<unsigned, 2>> hdr10ScenePQ{};
     int renderingCircuit{};
 #ifdef HAVE_DVBRIDGE
     cb1_circuit playerLedCircuit{CB1_DV_DV_LLDV};
@@ -290,7 +291,8 @@ public:
     m_nativeSource = source;
     const auto now=std::chrono::steady_clock::now();
     // A player-led plan and its source facts describe the same accepted picture.
-    if (metadata.Data() && (output.lldv || !m_snapshot.metadata || output.stream!=m_snapshot.output.stream ||
+    if (metadata.Data() && (output.lldv || output.hdr10ScenePQ != m_snapshot.output.hdr10ScenePQ ||
+        !m_snapshot.metadata || output.stream!=m_snapshot.output.stream ||
         output.revision!=m_snapshot.output.revision || now>=m_next))
     {
       StoreMetadata(m_snapshot,reinterpret_cast<const AVDOVIMetadata*>(metadata.Data()),

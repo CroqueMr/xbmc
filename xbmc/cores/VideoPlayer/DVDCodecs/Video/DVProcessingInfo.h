@@ -34,6 +34,7 @@ inline VideoProcessingInfo NativeProcessingInfo(const StreamSnapshot& source)
   accepted.iptTransport=output.iptTransport;
   accepted.felUpscaling=output.felUpscaling;
   accepted.lldv=output.lldv;
+  accepted.hdr10ScenePQ=output.hdr10ScenePQ;
   accepted.renderingCircuit=output.renderingCircuit;
   accepted.toneCurve=output.toneCurve;
   accepted.toneCurveId=output.toneCurveId;

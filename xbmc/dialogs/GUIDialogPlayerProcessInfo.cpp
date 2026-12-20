@@ -656,8 +656,7 @@ void CGUIDialogPlayerProcessInfo::RefreshInfo()
     const bool partialL1 = metadata && data.l1 && applied[1] &&
         (data.output.lldv || data.output.effective == 8 ||
          (hdr10 && (data.output.effective == 2 || data.output.effective == 3)));
-    const auto sceneMax = data.output.lldv ? data.output.lldv->scenePQ[0] : data.pq[1];
-    const auto sceneAvg = data.output.lldv ? data.output.lldv->scenePQ[1] : data.pq[2];
+    const auto [sceneMax, sceneAvg] = data.AppliedScenePQ();
     SetProperty("DV.UsedL1PQ", partialL1 ? StringUtils::Format("{} | {}", sceneMax, sceneAvg) : "");
     std::string usedL1Nits = metadata && data.l1 && applied[1] ?
         (partialL1 ? StringUtils::Format("{:.1f} | {:.1f} nits", PQNits(sceneMax), PQNits(sceneAvg)) :

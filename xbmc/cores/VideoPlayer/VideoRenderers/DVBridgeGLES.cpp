@@ -5553,6 +5553,10 @@ bool CDVBridgeGLES::Presented(bool success, const Submission& submission, bool p
       output.creativeKnown=true; output.creativeApplied=snapshot.creative.applied_levels;
       output.creativeStatus=snapshot.creative.status; output.creativeReason=snapshot.creative.reason;
       output.creativeL2BypassedByProfile=snapshot.l2_bypassed_by_profile;
+      // Report the committed post-L3 scene, leaving the RPU's L1 intact.
+      if (m_effectiveMode == DVBRIDGE_MODE_HDR10_EXPERT && snapshot.creative.analysis_valid &&
+          (snapshot.creative.applied_levels & (1u << 3)))
+        output.hdr10ScenePQ = {{snapshot.creative.analysis[1], snapshot.creative.analysis[2]}};
     }
   }
   DVBRIDGE::StreamTelemetry::NativePresented(m_pendingSourceInfo,m_pendingMetadata,output);
