@@ -112,6 +112,10 @@ public:
   virtual bool GetShowSplashImage();
 
 protected:
+  int GuiLimitedDepth() const;
+  std::string GuiRangeDefines();
+  int m_guiLimitedDepth{0};
+
   bool m_bRenderCreated{false};
   bool m_bVSync{true};
   unsigned int m_maxTextureSize{2048};

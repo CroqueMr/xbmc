@@ -19,7 +19,8 @@ void main()
   fragColor = m_colour;
   fragColor.a *= texture(m_samp0, m_cord0).r;
 #if defined(KODI_LIMITED_RANGE)
-  fragColor.rgb *= (235.0-16.0) / 255.0;
-  fragColor.rgb += 16.0 / 255.0;
+  const KODI_RANGE_PRECISION vec2 levels = KODI_LIMITED_RANGE;
+  fragColor.rgb *= levels.x;
+  fragColor.rgb += levels.y;
 #endif
 }

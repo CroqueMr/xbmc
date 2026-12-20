@@ -183,17 +183,12 @@ bool CRenderSystemGLES::BeginRender()
 
 void CRenderSystemGLES::UpdateGUIShaderColorState()
 {
-  const bool useLimited = CServiceBroker::GetWinSystem()->UseLimitedColor() &&
-                          !CServiceBroker::GetWinSystem()->IsHdrComposite();
   const bool usePQ = CServiceBroker::GetWinSystem()->GetGfxContext().IsTransferPQ();
 
-  if (m_limitedColorRange != useLimited || m_transferPQ != usePQ)
+  if (m_guiLimitedDepth != GuiLimitedDepth() || m_transferPQ != usePQ)
   {
     ReleaseShaders();
-
-    m_limitedColorRange = useLimited;
     m_transferPQ = usePQ;
-
     InitialiseShaders();
   }
 }
@@ -450,13 +445,7 @@ void CRenderSystemGLES::SetDepthCulling(DepthCulling culling)
 
 void CRenderSystemGLES::InitialiseShaders()
 {
-  std::string defines;
-  m_limitedColorRange = CServiceBroker::GetWinSystem()->UseLimitedColor() &&
-                        !CServiceBroker::GetWinSystem()->IsHdrComposite();
-  if (m_limitedColorRange)
-  {
-    defines += "#define KODI_LIMITED_RANGE 1\n";
-  }
+  std::string defines = GuiRangeDefines();
 
   if (m_transferPQ)
   {
