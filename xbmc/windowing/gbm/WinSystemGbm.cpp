@@ -351,6 +351,8 @@ bool CWinSystemGbm::InitWindowSystem()
   {
     m_colorRange = settings->GetInt(SETTING_VIDEOSCREEN_COLORRANGE);
     m_shaderColorRange = static_cast<int>(GetColorRange());
+    m_nvidiaLimitedRGB = m_colorRange == static_cast<int>(ColorRange::LIMITED) &&
+                          m_shaderColorRange == static_cast<int>(ColorRange::AUTO);
     rangeSetting->SetVisible(true);
     if (auto legacySetting = settings->GetSetting(CSettings::SETTING_VIDEOSCREEN_LIMITEDRANGE))
       legacySetting->SetVisible(false);
@@ -667,6 +669,44 @@ unsigned CWinSystemGbm::SDRHDMIOutputFormat(bool wide) const
   return 0;
 }
 
+unsigned CWinSystemGbm::NativeSDRPresentationFormat() const
+{
+  if (!m_nativeSDRVideo || !ConnectorPreferencesAllowed())
+    return 0;
+
+  const unsigned format = SDRHDMIOutputFormat(m_nativeSDRSource);
+#ifdef HAVE_DVBRIDGE
+  // NVKMS normally owns both the RGB compression and AVI Q. Request an
+  // identity scanout only when this connector can signal pre-encoded RGB.
+  if (!m_nvidiaLimitedRGB || SDRHDMIYcbcr(format) || !m_info ||
+      !m_info->SupportsRGBQuantizationSelection() || !m_DRM ||
+      !m_DRM->HasQuirk(QUIRK_NVIDIA_EGL_GBM) || IsYuvRequested())
+    return format;
+
+  auto* connector = m_DRM->GetConnector();
+  if (!connector || connector->SupportsProperty(BROADCAST_RGB))
+    return format;
+
+  const unsigned depth = GetOutputBitDepth();
+  const unsigned limited = depth == 8 ? SDR_LIMITED_RGB8 : SDR_LIMITED_RGB10;
+  if ((depth != 8 && depth != 10) ||
+      (SDRHDMIExactDepth(format) && SDRHDMIExactDepth(format) != depth) ||
+      !NativeSDRHDMIFormatGuard(limited) || GetSDRHDMIFormatUnavailableReason(1, depth))
+    return format;
+
+  // A refused limited request retries the original selection. A subsequent
+  // rejection of that selection must stay on Auto, even for RGB/Auto depth.
+  const auto [generation, mode] = SDRBT2020OutputKey();
+  if (m_sdrHDMIRejected && std::get<0>(*m_sdrHDMIRejected) == generation &&
+      std::get<1>(*m_sdrHDMIRejected) == mode &&
+      (!format || std::get<2>(*m_sdrHDMIRejected) == limited))
+    return format;
+  return limited;
+#else
+  return format;
+#endif
+}
+
 unsigned CWinSystemGbm::SDRHDMIOutputDepth() const
 {
   return SDRHDMIExactDepth(SDRHDMIOutputFormat());
@@ -961,12 +1001,13 @@ void CWinSystemGbm::ApplyConnectorProperties(bool retry)
   }
   m_connectorPreferencesDeferred = false;
   m_shaderColorRange = static_cast<int>(GetColorRange());
+  m_nvidiaLimitedRGB = m_colorRange == static_cast<int>(ColorRange::LIMITED) &&
+                        m_shaderColorRange == static_cast<int>(ColorRange::AUTO);
   if (!retry)
   {
     m_connectorRetries = 0;
-    if (m_colorRange == static_cast<int>(ColorRange::LIMITED) &&
-        m_shaderColorRange == static_cast<int>(ColorRange::AUTO))
-      CLog::LogF(LOGWARNING, "Broadcast RGB unavailable on NVIDIA, keeping driver quantization");
+    if (m_nvidiaLimitedRGB)
+      CLog::LogF(LOGDEBUG, "NVIDIA limited RGB requires native SDR HDMI range support");
   }
 
   ApplyBroadcastRange();
@@ -1636,9 +1677,12 @@ bool CWinSystemGbm::FlipPage(bool rendered, bool videoLayer, bool async,
     {
       // Retain the previous framebuffer and render the next frame into BT.709.
       m_queuedColorspace.reset();
-      m_nativeSDRRetryAuto = RejectSDRHDMIFormat(m_nativeSDRFormat);
-      if (!m_nativeSDRRetryAuto)
-        m_nativeSDRRejected = true;
+      if (!atomic->LastPageBusy())
+      {
+        m_nativeSDRRetryAuto = RejectSDRHDMIFormat(m_nativeSDRFormat);
+        if (!m_nativeSDRRetryAuto)
+          m_nativeSDRRejected = true;
+      }
       if (auto gui = CServiceBroker::GetGUI()) gui->GetWindowManager().MarkDirty();
     }
   }
@@ -1680,9 +1724,6 @@ bool CWinSystemGbm::UseLimitedColor()
   if (NativeHDR10Yuv())
     return false;
 #endif
-  // The HDMI converter applies limited range for an explicit native YCbCr mode.
-  if (m_nativeSDRVideo && ConnectorPreferencesAllowed() && SDRHDMIYcbcr(SDRHDMIOutputFormat(m_nativeSDRSource)))
-    return false;
   // CB1 consumes the user's range in its own renderer and owns the wire conversion.
   if (!ConnectorPreferencesAllowed())
   {
@@ -1700,6 +1741,12 @@ bool CWinSystemGbm::UseLimitedColor()
     ApplyConnectorProperties();
     ApplyColorspace();
   }
+  // The HDMI converter applies limited range for an explicit native YCbCr mode.
+  const unsigned sdrFormat = NativeSDRPresentationFormat();
+  if (SDRHDMIYcbcr(sdrFormat))
+    return false;
+  if (SDRHDMIPreencoded(sdrFormat))
+    return true;
   UpdateDriverLimitedRange();
   bool driverLimited = m_driverLimitedRange;
   if (const auto connector = m_DRM ? m_DRM->GetConnector() : nullptr;
@@ -1942,8 +1989,7 @@ bool CWinSystemGbm::StageNativeSDRSignal(bool rendered, bool& wideTransition)
   wideTransition = false;
   m_nativeSDRFormat = m_nativeSDRFormatSubmitted;
   if (rendered)
-    m_nativeSDRFormat = m_nativeSDRVideo && ConnectorPreferencesAllowed() ?
-        SDRHDMIOutputFormat(m_nativeSDRSource) : 0;
+    m_nativeSDRFormat = NativeSDRPresentationFormat();
   if (!m_nativeSDRRetryAuto && !m_nativeSDRFormat && !m_nativeSDRFormatSubmitted && !m_nativeSDRSubmitted &&
       (!rendered || (!m_nativeSDRActive && !m_nativeSDRRejected)))
     return true;
@@ -1960,6 +2006,8 @@ bool CWinSystemGbm::StageNativeSDRSignal(bool rendered, bool& wideTransition)
   const unsigned formatPreference = m_nativeSDRFormat;
   const bool ycbcr = SDRHDMIYcbcr(formatPreference);
   const uint64_t nativeGuard = NativeSDRHDMIFormatGuard(formatPreference);
+  if (SDRHDMIPreencoded(formatPreference) && !nativeGuard)
+    return false;
   const uint64_t currentNativeGuard = connector->GetPropertyValue(SDR_HDMI_FORMAT).value_or(0);
   std::optional<bool> formatYuv = formatPreference ? std::optional{ycbcr} : std::nullopt;
   bool formatChanged = nativeGuard != currentNativeGuard;
