@@ -1209,7 +1209,7 @@ void CWinSystemGbmGLESContext::PresentFrame(bool rendered, bool videoLayer)
     const auto nativeGuard = NativeSDRHDMIFormatGuard(sdrFormat);
     if (!StageCB1ConnectorPreferences(false))
     {
-      if (RejectSDRHDMIFormat(sdrFormat) || RejectHDR10Reference42212(m_dvSelection.hdr10Reference42212))
+      if (RejectSDRHDMIFormat(sdrFormat) || RejectHDR10Reference42212(m_dvSelection.hdr10Reference42212, m_dvSelection.hdr10Reference44412))
       {
         if (auto drm = std::dynamic_pointer_cast<CDRMAtomic>(m_DRM))
           drm->DiscardPendingColorRequest();
@@ -1264,15 +1264,17 @@ void CWinSystemGbmGLESContext::PresentFrame(bool rendered, bool videoLayer)
       m_managedStudio.Begin(*this, *m_dvBridge, submitted.sequence);
       submitted.sourceSideData = m_videoSourceSideData;
       submitted.capture = {m_preparedCapture.source, std::move(m_preparedCapture.picture)};
-      const bool pascal = m_pascalHDRMode == PascalHDRMode::Conversion;
+      auto* scanout = m_dvSelection.hdr10Reference44412 ? m_reference444.get() :
+          m_pascalHDRMode == PascalHDRMode::Conversion ? m_pascalHDRScanout.get() : nullptr;
+      const bool separate = m_dvSelection.hdr10Reference44412 || m_pascalHDRMode == PascalHDRMode::Conversion;
       const bool guardedCurve = m_dvSelection.curve && !m_sdrConversion;
       const bool authoredHDR10 = !m_sdrConversion && m_dvBridge->HasPreparedToneCurve();
-      const bool asynchronous = !guardedCurve && !submitted.requireHDR10Plus && !signalChange && !pascal &&
+      const bool asynchronous = !guardedCurve && !submitted.requireHDR10Plus && !signalChange && !separate &&
           !DVBRIDGE::AwaitingCurveSwitch(submitted.selectionRevision) &&
                                 CreateCB1GPUFence(submitted);
-      if (!pascal && !asynchronous && (signalChange || !m_dvBridge->Advanced())) glFinish();
-      auto carrier = pascal ? m_pascalHDRScanout->Blit() : nullptr;
-      if (pascal ? static_cast<bool>(carrier) : m_eglContext.TrySwapBuffers())
+      if (!separate && !asynchronous && (signalChange || !m_dvBridge->Advanced())) glFinish();
+      auto carrier = scanout ? scanout->Blit() : nullptr;
+      if (separate ? static_cast<bool>(carrier) : m_eglContext.TrySwapBuffers())
       {
         auto drm = std::dynamic_pointer_cast<CDRMAtomic>(m_DRM);
         auto& surface = m_GBM->GetDevice().GetSurface();
@@ -1313,7 +1315,7 @@ void CWinSystemGbmGLESContext::PresentFrame(bool rendered, bool videoLayer)
           auto* connector = drm->GetConnector();
           const bool hasGuard = connector && connector->SupportsProperty("DVBRIDGE_HDR10_DEEP_COLOR");
           const bool guarded = hasGuard && drm->AddProperty(connector, "DVBRIDGE_HDR10_DEEP_COLOR",
-              m_dvSelection.hdr10Reference42212 ? 2 : 1);
+              m_dvSelection.hdr10Reference44412 ? 5 : m_dvSelection.hdr10Reference42212 ? 2 : 1);
           exactHDR10Guard = guarded && m_dvSelection.hdr10Reference42212;
           // The packed RGB8 drawable carries 12-bit YCbCr only with the exact KMS guard.
           valid = guardedCurve || authoredHDR10 ?
@@ -1345,9 +1347,9 @@ void CWinSystemGbmGLESContext::PresentFrame(bool rendered, bool videoLayer)
         submitted.hdr10plusAccepted = presented && drm && drm->HDR10PlusActive() &&
             (!submitted.requireHDR10Plus || !drm->LastCommitFellBack());
         if (!drm || !drm->HasPendingCB1Page()) surface.CompleteTransactionalBuffer(presented);
-        if (carrier && presented) m_pascalHDRScanout->Presented();
+        if (carrier && presented) scanout->Presented();
       }
-      else if (asynchronous || pascal)
+      else if (asynchronous || separate)
         std::dynamic_pointer_cast<CDRMAtomic>(m_DRM)->FlipPageTransactional(nullptr);
     }
     const bool confirmed = m_dvBridge && m_dvBridge->Presented(presented,submitted,m_cb1PageSource.Valid());
@@ -1383,8 +1385,8 @@ void CWinSystemGbmGLESContext::PresentFrame(bool rendered, bool videoLayer)
     if (presented)
     {
       if (m_dvSelection.hdr10Reference42212 && HasPendingDVOutputSurface())
-        CLog::Log(LOGINFO, "CB1 HDR10 Reference: HDMI 4:2:2 12-bit accepted ({}-bit RGB buffer)",
-                  m_dvSelection.hdr10Reference42212);
+        CLog::Log(LOGINFO, "CB1 HDR10 Reference: HDMI {} 12-bit accepted",
+                  m_dvSelection.hdr10Reference44412 ? "4:4:4 XV36" : "4:2:2");
       CompleteDVOutputSurface(true);
       m_dvActivating = false;
       if (auto drm = std::dynamic_pointer_cast<CDRMAtomic>(m_DRM)) drm->SetDVActivationPending(false);
@@ -1394,7 +1396,7 @@ void CWinSystemGbmGLESContext::PresentFrame(bool rendered, bool videoLayer)
     {
       if (m_dvSelection.hdr10Reference42212 &&
           (HasPendingDVOutputSurface() || m_dvActivating) &&
-          RejectHDR10Reference42212(true))
+          RejectHDR10Reference42212(true, m_dvSelection.hdr10Reference44412))
         m_dvActivating = m_dvSuperseded = true;
       if (signalRejected)
       {
@@ -3542,6 +3544,10 @@ DVBRIDGE::OutputCapabilities CWinSystemGbmGLESContext::GetDVOutputCapabilities(
   std::lock_guard lock(m_dvCapabilityMutex);
   auto caps = m_dvCapabilities;
   caps.hdr10MaxBpc = m_hdr10MaxBpc.load();
+  // The desktop may be at 8 bpc. XV36 requests its own verified connector depth.
+  if (preferences.hdr10Reference44412 && preferences.output == DVBRIDGE::OutputMode::HDR10 &&
+      preferences.method == 1 && (!picture || picture->doviSourceInfo.profile) && m_hdr10XV36Capable)
+    caps.hdr10MaxBpc = 12;
   const auto lldvTransport = DVBRIDGE::SelectLldvTransport(m_dvLldvStatus,
       preferences.lldvFormat, allowModeSwitch);
   caps.playerLed = lldvTransport.connectorId != 0;
@@ -3819,9 +3825,18 @@ DVBRIDGE::OutputSelection CWinSystemGbmGLESContext::SelectedDVOutput(const Video
   }
 #endif
   if (reason != DVBRIDGE::OutputReason::None) result.reason = reason;
-  if (preferences.hdr10Reference42212 && caps.isDV &&
-      result.route == DVBRIDGE::OutputRoute::HDR10 && result.policy.mode == DVBRIDGE_MODE_HDR10_EXPERT)
-    result.hdr10Reference42212 = HDR10Reference42212Depth();
+  if (caps.isDV && result.route == DVBRIDGE::OutputRoute::HDR10 &&
+      result.policy.mode == DVBRIDGE_MODE_HDR10_EXPERT)
+  {
+    if (preferences.hdr10Reference44412)
+    {
+      // The exact 12-bit reference pairs are stored losslessly in two RGB8 texels.
+      result.hdr10Reference42212 = 8;
+      result.hdr10Reference44412 = true;
+    }
+    else if (preferences.hdr10Reference42212)
+      result.hdr10Reference42212 = HDR10Reference42212Depth();
+  }
   return result;
 }
 
@@ -4418,6 +4433,7 @@ void CWinSystemGbmGLESContext::RefreshNativeDVCapability()
 
 void CWinSystemGbmGLESContext::RefreshHDR10LinkDepth()
 {
+  m_hdr10XV36Capable = SupportsNativeHDR10Format(4);
   auto* connector = m_DRM ? m_DRM->GetConnector() : nullptr;
   if (!connector || !connector->SupportsProperty("max bpc") ||
       (connector->GetType().rfind("HDMI", 0) != 0 &&
@@ -4618,6 +4634,8 @@ bool CWinSystemGbmGLESContext::StageNativePascalHDR10()
 
 unsigned int CWinSystemGbmGLESContext::HDR10Framebuffer() const
 {
+  if (m_dvSelection.hdr10Reference44412 && m_reference444)
+    return m_reference444->Framebuffer();
   return m_pascalHDRMode == PascalHDRMode::Conversion ? m_pascalHDRScanout->Framebuffer() : 0;
 }
 
@@ -4630,6 +4648,8 @@ bool CWinSystemGbmGLESContext::ConfigureHDR10Conversion(const VideoPicture& pict
       picture.doviMetadata.Binding().stream;
   if (!stream) return false;
   if (m_failedHDR10SetupRestore && !EndDVBridge())
+    return false;
+  if (m_dvSelection.hdr10Reference44412 && !PrepareReference444())
     return false;
   dvbridge_hdr10_session session{};
   if (m_dvSelection.curve)
@@ -4696,7 +4716,7 @@ bool CWinSystemGbmGLESContext::ConfigureHDR10Conversion(const VideoPicture& pict
       return false;
   }
   const auto previous = connector->GetPropertyValue("DVBRIDGE_HDR10_DEEP_COLOR");
-  const uint64_t guard = m_dvSelection.hdr10Reference42212 ? 2 : 1;
+  const uint64_t guard = m_dvSelection.hdr10Reference44412 ? 5 : m_dvSelection.hdr10Reference42212 ? 2 : 1;
   if (previous ? !drm->AddProperty(connector, "DVBRIDGE_HDR10_DEEP_COLOR", guard) : !FloatOutputUsable())
     return false;
   // A replacement source still belongs to the original converted transport.
@@ -4733,7 +4753,8 @@ bool CWinSystemGbmGLESContext::ConfigureHDR10Conversion(const VideoPicture& pict
         session.target.hdr.max_luma, sdrExpansion ? "CB1-SDR-target" : session.output.level6 ? "RPU-L6" : "RPU-source-PQ",
         GetOutputBitDepth(), UseLimitedColor() ? "limited" : "full");
     if (m_dvSelection.hdr10Reference42212)
-      DVBRIDGE::DiagnosticLog(LOGINFO, "CB1 HDR10 Reference: requested HDMI 4:2:2 at exactly 12 bits");
+      DVBRIDGE::DiagnosticLog(LOGINFO, "CB1 HDR10 Reference: requested HDMI {} at exactly 12 bits",
+          m_dvSelection.hdr10Reference44412 ? "4:4:4" : "4:2:2");
     else if (m_hdrDeepColorPrevious)
       DVBRIDGE::DiagnosticLog(LOGINFO, "DVBridge HDR10: link minimum=10 bits; native HDMI bandwidth and format validation retained");
     else
@@ -4906,7 +4927,7 @@ bool CWinSystemGbmGLESContext::StageCB1ConnectorPreferences(bool restore)
       colorFormat, sdrMaxBpc, sdrFormat ? SDRHDMIAMDGuard(sdrFormat) : 1, nativeGuard) &&
       (!exact || (m_cb1ConnectorState.Before("max bpc") &&
           drm->AddProperty(drm->GetConnector(), "max bpc",
-              m_dvSelection.hdr10Reference42212 == 8 ? 8 : 12)));
+              m_dvSelection.hdr10Reference44412 ? 12 : m_dvSelection.hdr10Reference42212 == 8 ? 8 : 12)));
   m_convertedSDRYuv422 = staged && !sdrFormat && sdrMaxBpc && colorFormat;
   return staged;
 }
@@ -5147,7 +5168,7 @@ bool CWinSystemGbmGLESContext::SetVideoOutput(const VideoPicture* picture)
     UseDVOutputSurfaceTransaction(false);
     if (!staged)
     {
-      if (RejectHDR10Reference42212(m_dvSelection.hdr10Reference42212))
+      if (RejectHDR10Reference42212(m_dvSelection.hdr10Reference42212, m_dvSelection.hdr10Reference44412))
         m_dvActivating = m_dvSuperseded = true;
       if (m_dvRecoveryPending && m_dvSelection.route == DVBRIDGE::OutputRoute::SDR &&
           RejectSDRHDMIFormat(SDRHDMIOutputFormat()))
@@ -5166,6 +5187,12 @@ bool CWinSystemGbmGLESContext::SetVideoOutput(const VideoPicture* picture)
     const bool requested = DVBridgeRequested(picture);
     const bool hdr10 = m_dvSelection.route == DVBRIDGE::OutputRoute::HDR10 ||
         m_dvSelection.route == DVBRIDGE::OutputRoute::SDR;
+    if (requested && m_dvSelection.hdr10Reference44412 && !PrepareReference444())
+    {
+      RejectHDR10Reference42212(true, true);
+      RejectDVOutputSurface();
+      return false;
+    }
     if (requested && m_dvBridge && playerLed == wasPlayerLed &&
         !m_dvBridge->RebindOutputSurface(hdr10, m_dvSelection.route == DVBRIDGE::OutputRoute::SDR,
                                          HDR10Framebuffer(), m_dvSelection.hdr10Reference42212 == 8))
@@ -5376,6 +5403,7 @@ bool CWinSystemGbmGLESContext::PrepareDVOutputFrame(const VideoPicture& picture)
       (m_dvPendingStream != binding.stream || m_dvPendingPolicy != preferences.revision ||
        m_dvSelection.route != selection.route || m_dvSelection.policy.mode != selection.policy.mode ||
        m_dvSelection.hdr10Reference42212 != selection.hdr10Reference42212 ||
+       m_dvSelection.hdr10Reference44412 != selection.hdr10Reference44412 ||
        (m_dvSelection.curve ? m_dvSelection.curve->revision : 0) !=
            (selection.curve ? selection.curve->revision : 0) ||
        m_dvSelection.lldvEdidGeneration != selection.lldvEdidGeneration ||
@@ -5508,7 +5536,7 @@ bool CWinSystemGbmGLESContext::PrepareDVOutputFrame(const VideoPicture& picture)
         ConfigureHDR10Conversion(picture) : BeginDVBridge();
     if (!ready)
     {
-      if (RejectHDR10Reference42212(m_dvSelection.hdr10Reference42212))
+      if (RejectHDR10Reference42212(m_dvSelection.hdr10Reference42212, m_dvSelection.hdr10Reference44412))
         m_dvActivating = m_dvSuperseded = true;
       if (m_dvSelection.route == DVBRIDGE::OutputRoute::SDR &&
           RejectSDRHDMIFormat(SDRHDMIOutputFormat()))
@@ -6333,7 +6361,7 @@ bool CWinSystemGbmGLESContext::RenderDVBridge(const CDVBridgeGLES::Layer& layer,
     RejectDVOutputSurface();
   }
   if (status == CDVBridgeGLES::FrameStatus::Failed &&
-      RejectHDR10Reference42212(m_dvSelection.hdr10Reference42212 == 8))
+      RejectHDR10Reference42212(m_dvSelection.hdr10Reference42212 == 8, m_dvSelection.hdr10Reference44412))
   {
     m_dvActivating = m_dvSuperseded = true;
     RejectDVOutputSurface();
@@ -6783,7 +6811,10 @@ bool CWinSystemGbmGLESContext::EndDVBridge()
     }
   }
   if (m_hdrConversion)
+  {
     m_dvBridge.reset();
+    m_reference444.reset();
+  }
   else if (m_dvBridge)
     m_dvBridge->Reset();
   m_hdr10Session.reset();
@@ -6824,6 +6855,7 @@ bool CWinSystemGbmGLESContext::DestroyWindowSystem()
   SelectPascalHDRMode(PascalHDRMode::None);
   m_pascalHDRScanout.reset();
   m_packedHDR.reset();
+  m_reference444.reset();
   {
     std::lock_guard lock(m_dvCapabilityMutex);
     m_dvOutputTimings.clear();
@@ -6883,6 +6915,7 @@ bool CWinSystemGbmGLESContext::DestroyWindow()
   SelectPascalHDRMode(PascalHDRMode::None);
   m_pascalHDRScanout.reset();
   m_packedHDR.reset();
+  m_reference444.reset();
   if (!CWinSystemGbmEGLContext::DestroyWindow()) return false;
   m_preparedCapture = {};
   m_nativeTestImage.reset();

@@ -65,7 +65,7 @@ public:
            !m_cb1Pending && !HasHDR10PlusTransport();
   }
   bool HDR10PlusActive() const { return m_hdr10plusActive; }
-  bool TestFramebuffer(struct gbm_bo* bo);
+  bool TestFramebuffer(struct gbm_bo* bo, bool xv36 = false);
   bool IsSelectedModeCommitted() const;
   float GetCommittedRefreshRate() const
   {

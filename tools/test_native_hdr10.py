@@ -15,7 +15,12 @@ class NativeHDR10(unittest.TestCase):
         item = tree.find(".//setting[@id='dvbridge.hdr10nativeformat']")
         self.assertEqual(item.findtext("default"), "0")
         self.assertEqual([(o.text, o.get("label")) for o in item.findall("constraints/options/option")],
-                         [("0", "16316"), ("1", "41207"), ("3", "41203"), ("2", "41204")])
+                         [("0", "16316"), ("1", "41207"), ("4", "41208"), ("3", "41203"), ("2", "41204")])
+
+        reference = tree.find(".//setting[@id='dvbridge.hdr10reference42212']")
+        self.assertEqual(reference.findtext("default"), "0")
+        self.assertEqual([(o.text, o.get("label")) for o in reference.findall("constraints/options/option")],
+                         [("0", "16316"), ("1", "43851"), ("2", "41208")])
 
     def test_used_l1_tracks_the_accepted_scene_without_changing_the_file(self):
         renderer = (ROOT / "xbmc/cores/VideoPlayer/VideoRenderers/DVBridgeGLES.cpp").read_text()
@@ -161,6 +166,8 @@ int main()
                              re.S | re.M).group() for name in
                    ("CreatePack422Program", "CPascalHDR10Scanout::Pack422",
                     "CPascalHDR10Scanout::Probe422")]
+        header = (ROOT / "xbmc/windowing/gbm/PascalHDR10Scanout.h").read_text()
+        layout = re.search(r"enum class HDR10Packing[^;]*;", header).group()
         program = r'''
 #define HAS_GLES
 #include <EGL/egl.h>
@@ -171,6 +178,7 @@ constexpr int LOGERROR = 1;
 struct CLog { template<class... Args> static void Log(Args...) {} };
 #include <cassert>
 
+LAYOUT
 struct CPascalHDR10Scanout
 {
   struct Buffer
@@ -181,6 +189,7 @@ struct CPascalHDR10Scanout
   GLuint m_source;
   int m_width{2}, m_height{2};
   unsigned m_packedBits{12};
+  HDR10Packing m_packing{HDR10Packing::Y422};
   GLuint m_packProgram{}, m_packVao{}, m_texture{};
   bool Pack422(GLuint target) const;
   bool Probe422() const;
@@ -265,9 +274,85 @@ int main()
     glDeleteProgram(packed.m_packProgram);
     glDeleteVertexArrays(1, &packed.m_packVao);
   }
+  glDisable(GL_DITHER);
+  glDisable(GL_SCISSOR_TEST);
+  packed.m_width = 4096;
+  packed.m_packedBits = 12;
+  glGenVertexArrays(1, &packed.m_packVao);
+  GLuint wide[3];
+  glGenTextures(3, wide);
+  for (int i = 1; i < 3; ++i)
+  {
+    glBindTexture(GL_TEXTURE_2D, wide[i]);
+    glTexStorage2D(GL_TEXTURE_2D, 1, 0x805B, 4096, 2);
+    glBindFramebuffer(GL_FRAMEBUFFER, fb[i]);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, wide[i], 0);
+    assert(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
+  }
+  for (auto layout : {HDR10Packing::Expand422, HDR10Packing::Y444})
+  {
+    glGenTextures(1, &packed.m_texture);
+    glBindTexture(GL_TEXTURE_2D, packed.m_texture);
+    const bool expand = layout == HDR10Packing::Expand422;
+    glTexStorage2D(GL_TEXTURE_2D, 1, expand ? GL_RGBA8 : 0x805B, 4096, 2);
+    glBindFramebuffer(GL_FRAMEBUFFER, fb[0]);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, packed.m_texture, 0);
+    packed.m_packing = layout;
+    packed.m_packProgram = CreatePack422Program(12, layout);
+    assert(packed.m_packProgram && packed.Probe422());
+    if (expand)
+    {
+      GLubyte input[2][4096][4]{};
+      for (int row = 0; row < 2; ++row)
+        for (int x = 0; x < 4096; ++x)
+        {
+          const int y = x ^ (row * 4095);
+          const int c = ((x & 1) ? 4095 : 0) ^ ((x & ~1) + row);
+          auto* p = input[row][x];
+          p[0] = c >> 4;
+          p[1] = y >> 4;
+          p[2] = ((c & 15) << 4) | (y & 15);
+          p[3] = 255;
+        }
+      glBindTexture(GL_TEXTURE_2D, packed.m_texture);
+      glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 4096, 2, GL_RGBA, GL_UNSIGNED_BYTE, input);
+      assert(packed.Pack422(fb[1]));
+      glBindFramebuffer(GL_READ_FRAMEBUFFER, fb[1]);
+      GLushort output[2][4096][4]{};
+      glReadPixels(0, 0, 4096, 2, GL_RGBA, GL_UNSIGNED_SHORT, output);
+      for (int row = 0; row < 2; ++row)
+        for (int x = 0; x < 4096; ++x)
+        {
+          auto* p = output[row][x];
+          const int sourceRow = 1 - row;
+          assert(p[0] == (((x & ~1) + sourceRow) << 4));
+          assert(p[1] == ((x ^ (sourceRow * 4095)) << 4));
+          assert(p[2] == ((4095 ^ ((x & ~1) + sourceRow)) << 4));
+        }
+    }
+    else
+    {
+      // Adjacent red and blue pixels must keep independent chroma and flip once.
+      GLushort rgb[2][2][4]{{{65535,0,0,65535},{0,0,65535,65535}},
+                           {{0,0,0,65535},{65535,65535,65535,65535}}};
+      glBindTexture(GL_TEXTURE_2D, packed.m_texture);
+      glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 2, 2, GL_RGBA, GL_UNSIGNED_SHORT, rgb);
+      assert(packed.Pack422(fb[2]));
+      glBindFramebuffer(GL_READ_FRAMEBUFFER, fb[2]);
+      GLushort out[16]{};
+      glReadPixels(0, 0, 2, 2, GL_RGBA, GL_UNSIGNED_SHORT, out);
+      const int expect[][3]{{2048,256,2048},{2048,3760,2048},{1548,1177,3840},{3840,464,1904}};
+      for (int i = 0; i < 4; ++i)
+        for (int j = 0; j < 3; ++j)
+          assert(out[i*4+j] == (expect[i][j] << 4));
+    }
+    assert(glGetError() == GL_NO_ERROR);
+    glDeleteProgram(packed.m_packProgram);
+    glDeleteTextures(1, &packed.m_texture);
+  }
   eglTerminate(display);
 }
-'''.replace("METHOD", "\n".join((bindings.group(), *packing)))
+'''.replace("METHOD", "\n".join((bindings.group(), *packing))).replace("LAYOUT", layout)
         with tempfile.TemporaryDirectory() as tmp:
             code = Path(tmp) / "pack.cpp"
             binary = Path(tmp) / "pack"

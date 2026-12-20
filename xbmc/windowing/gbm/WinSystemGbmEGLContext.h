@@ -89,7 +89,7 @@ protected:
   bool GuiHDRFloatUsable() const;
   unsigned HDR10Reference42212Depth() const;
   unsigned HDR10Y422ScanoutDepth() const;
-  bool RejectHDR10Reference42212(bool requested);
+  bool RejectHDR10Reference42212(bool requested, bool xv36 = false);
   std::optional<std::pair<uint64_t, std::string>> m_hdr10Reference42212Rejected;
   bool HasLldvRgb16Scanout() const override;
   bool HasLldvRgb10Scanout() const override;
@@ -113,18 +113,21 @@ protected:
   bool DestroyNvidiaWindowSystem();
   bool SetVideoOutputDepth(const VideoPicture* picture, std::optional<int> depth = std::nullopt);
 #ifdef HAVE_DVBRIDGE
-  enum class NativeLink { Off, Unavailable, Auto, Y444, Y422, Y422_10, Packed422, Packed422_10 };
+  enum class NativeLink { Off, Unavailable, Auto, Y444, Y422, Y422_10, Packed422, Packed422_10, Y444_12 };
   bool CheckStoppedTVLedLink();
   bool StageNativeHDR10(bool force = false) override;
   void CompleteNativeHDR10(bool accepted, bool retryable = false) override;
   bool NativeHDR10Yuv() const override { return m_nativeLink >= NativeLink::Y444; }
   bool UsesPacked422() const
   {
-    return m_nativeLink == NativeLink::Packed422 || m_nativeLink == NativeLink::Packed422_10;
+    return m_nativeLink == NativeLink::Packed422 || m_nativeLink == NativeLink::Packed422_10 ||
+           m_nativeLink == NativeLink::Y444_12;
   }
   bool NativePacked422() const { return UsesPacked422() && m_packedHDR; }
   virtual bool NativeVideoRoute() const { return false; }
   std::unique_ptr<CPascalHDR10Scanout> m_packedHDR;
+  bool PrepareReference444();
+  std::unique_ptr<CPascalHDR10Scanout> m_reference444;
   virtual bool VideoOwnsOutput() const { return false; }
   void PrepareGuiOutput(bool gles);
   bool PresentGuiOutput(bool rendered, bool videoLayer);

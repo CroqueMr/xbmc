@@ -394,6 +394,11 @@ Json StudioVideoInfo(const Json& player, const Json& observation)
     signal["height"] = resolution.iScreenHeight;
     signal["hz"] = resolution.fRefreshRate;
   }
+  if (*info.outputType==VideoOutputType::HDR10 && output.minimumLinkBits==12)
+  {
+    signal["linkFormat"] = "YCbCr 4:2:2";
+    signal["linkBits"] = output.minimumLinkBits;
+  }
 #ifdef HAVE_GBM
   if (const auto* window = dynamic_cast<KODI::WINDOWING::GBM::CWinSystemGbm*>(CServiceBroker::GetWinSystem()))
   {
@@ -408,10 +413,10 @@ Json StudioVideoInfo(const Json& player, const Json& observation)
       if (*info.outputType == VideoOutputType::HDR10 && connector)
       {
         const auto mode = connector->ReadPropertyValue("DVBRIDGE_HDR10_DEEP_COLOR").value_or(0);
-        if (mode == 2 || mode == 3 || mode == 4)
+        if (mode == 2 || mode == 3 || mode == 4 || mode == 5)
         {
-          signal["linkFormat"] = mode == 3 ? "YCbCr 4:4:4" : "YCbCr 4:2:2";
-          signal["linkBits"] = mode == 2 && !window->PackedHDR10TenBit() ? 12 : 10;
+          signal["linkFormat"] = mode == 3 || mode == 5 ? "YCbCr 4:4:4" : "YCbCr 4:2:2";
+          signal["linkBits"] = mode == 5 || (mode == 2 && !window->PackedHDR10TenBit()) ? 12 : 10;
         }
       }
       if (*info.outputType==VideoOutputType::SDR && connector)
@@ -428,11 +433,6 @@ Json StudioVideoInfo(const Json& player, const Json& observation)
     }
   }
 #endif
-  if (*info.outputType==VideoOutputType::HDR10 && output.minimumLinkBits==12)
-  {
-    signal["linkFormat"] = "YCbCr 4:2:2";
-    signal["linkBits"] = output.minimumLinkBits;
-  }
   if (output.lldv)
   {
     const auto& lldv = *output.lldv;

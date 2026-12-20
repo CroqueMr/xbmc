@@ -148,17 +148,21 @@ bool CDRMUtils::SetMode(const RESOLUTION_INFO& res)
   return true;
 }
 
-drm_fb* CDRMUtils::DrmFbGetFromBo(struct gbm_bo* bo)
+drm_fb* CDRMUtils::DrmFbGetFromBo(struct gbm_bo* bo, bool xv36)
 {
   {
     struct drm_fb* fb = static_cast<drm_fb*>(gbm_bo_get_user_data(bo));
     if (fb)
-      return fb;
+      return xv36 && fb->format != DRM_FORMAT_XVYU12_16161616 ? nullptr : fb;
   }
 
+  if (xv36 && (gbm_bo_get_format(bo) != DRM_FORMAT_ABGR16161616 ||
+               gbm_bo_get_modifier(bo) != DRM_FORMAT_MOD_LINEAR ||
+               gbm_bo_get_plane_count(bo) != 1))
+    return nullptr;
   struct drm_fb* fb = new drm_fb;
   fb->bo = bo;
-  fb->format = gbm_bo_get_format(bo);
+  fb->format = xv36 ? DRM_FORMAT_XVYU12_16161616 : gbm_bo_get_format(bo);
 
   uint32_t width, height, handles[4] = {0}, strides[4] = {0}, offsets[4] = {0};
 
@@ -218,7 +222,7 @@ uint32_t CDRMUtils::DrmOpaqueFbGetFromBo(struct gbm_bo* bo)
   // The CB1 RGBA16 resolves write alpha=1; NVIDIA exposes no opaque alias.
   if (fb->format == DRM_FORMAT_XRGB8888 || fb->format == DRM_FORMAT_XRGB2101010 ||
       fb->format == DRM_FORMAT_XBGR2101010 || fb->format == DRM_FORMAT_ABGR16161616 ||
-      fb->format == DRM_FORMAT_ABGR16161616F)
+      fb->format == DRM_FORMAT_ABGR16161616F || fb->format == DRM_FORMAT_XVYU12_16161616)
     return fb->fb_id;
   if (fb->format != DRM_FORMAT_ARGB8888 && fb->format != DRM_FORMAT_ARGB2101010 &&
       fb->format != DRM_FORMAT_ABGR2101010)

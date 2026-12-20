@@ -580,7 +580,7 @@ Object.assign(studioNativeEnglish, {
   43847: "Dolby Vision LLDV Rendering",
   43848: "Dolby Vision LLDV Rendering",
   43849: "L2 skipped by profile",
-  43850: "Choose the HDMI format for HDR10 LLDV Reference. Uses Auto when the display, driver or current mode cannot use 12-bit 4:2:2.",
+  43850: "Choose the HDMI format for HDR10 LLDV Reference. 12-bit 4:4:4 repeats each chroma pair without changing the 12-bit samples. Check display and bandwidth support.",
   43851: "YCbCr 4:2:2 · 12-bit",
   43852: "Video output formats",
   43853: "Choose HDMI output preferences and review the current display signal.",

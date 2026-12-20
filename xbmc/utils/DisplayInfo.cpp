@@ -125,6 +125,7 @@ void CDisplayInfo::Parse()
               {
                 m_hdmiVendorBlock = true;
                 m_rgb10Bit |= hdmi->supports_dc_30bit;
+                m_ycbcr44412Bit |= hdmi->supports_dc_y444 && hdmi->supports_dc_36bit;
                 m_ycbcr44410Bit |= hdmi->supports_dc_y444 && hdmi->supports_dc_30bit;
                 m_rgbDeepColor |= hdmi->supports_dc_30bit || hdmi->supports_dc_36bit ||
                                  hdmi->supports_dc_48bit;

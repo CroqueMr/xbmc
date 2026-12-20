@@ -16,6 +16,8 @@ namespace KODI::WINDOWING::GBM
 class CDRMAtomic;
 class CDRMPlane;
 
+enum class HDR10Packing { Y422, Y444, Expand422 };
+
 // Keep the render target stable while alternating two scanout buffers.
 class CPascalHDR10Scanout
 {
@@ -23,13 +25,15 @@ public:
   static std::unique_ptr<CPascalHDR10Scanout> Create(
       gbm_device* device, CDRMAtomic& drm, int width, int height, bool selectedPascal);
   static std::unique_ptr<CPascalHDR10Scanout> CreatePacked422(
-      gbm_device* device, CDRMAtomic& drm, int width, int height, unsigned bits);
+      gbm_device* device, CDRMAtomic& drm, int width, int height, unsigned bits,
+      HDR10Packing packing = HDR10Packing::Y422);
   ~CPascalHDR10Scanout();
 
   bool Matches(int width, int height) const { return m_width == width && m_height == height; }
-  bool Matches(int width, int height, unsigned bits) const
+  bool Matches(int width, int height, unsigned bits,
+               HDR10Packing packing = HDR10Packing::Y422) const
   {
-    return Matches(width, height) && m_packedBits == bits;
+    return Matches(width, height) && m_packedBits == bits && m_packing == packing;
   }
   unsigned int Framebuffer() const { return m_source; }
   std::shared_ptr<gbm_bo> Blit();
@@ -50,6 +54,7 @@ private:
   bool Pack422(unsigned int target) const;
   bool Probe422() const;
   unsigned m_packedBits{};
+  HDR10Packing m_packing{HDR10Packing::Y422};
   unsigned int m_packProgram{};
   unsigned int m_packVao{};
   unsigned int m_source{};
