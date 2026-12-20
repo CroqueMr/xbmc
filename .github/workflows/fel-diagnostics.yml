@@ -1,0 +1,17 @@
+name: FEL diagnostics
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/fel-diagnostics.yml'
+      - 'tools/test_fel_diagnostics.py'
+      - 'xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecFFmpeg.cpp'
+
+permissions:
+  contents: read
+
+jobs:
+  admission:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tools/test_fel_diagnostics.py
