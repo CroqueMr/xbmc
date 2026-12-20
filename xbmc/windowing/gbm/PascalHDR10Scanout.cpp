@@ -364,6 +364,11 @@ bool CPascalHDR10Scanout::Init(gbm_device* device,
           device, m_width, m_height, format, modifiers.data(), modifiers.size(), usage);
       if (!bo)
         bo = gbm_bo_create(device, m_width, m_height, format, usage | (linear ? GBM_BO_USE_LINEAR : 0));
+      if (bo && !xv36 && format == DRM_FORMAT_ABGR16161616 && gbm_bo_get_plane_count(bo) != 1)
+      {
+        gbm_bo_destroy(bo);
+        bo = gbm_bo_create(device, m_width, m_height, format, usage | GBM_BO_USE_LINEAR);
+      }
       if (!bo)
         return false;
       buffer.bo = {bo, gbm_bo_destroy};
