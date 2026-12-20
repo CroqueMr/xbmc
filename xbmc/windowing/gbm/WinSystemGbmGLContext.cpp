@@ -849,8 +849,8 @@ void CWinSystemGbmGLContext::PresentFrame(bool rendered, bool videoLayer)
           if (presented && (m_dvActivating || m_tvLedEdidRecovery.NeedsFirstFrame()) &&
               m_dvSelection.route == DVBRIDGE::OutputRoute::NativeDV)
             m_tvLedEdidRecovery.FirstPresented(
-                {m_dvActivationStream, m_dvActivationPolicy,
-                 CServiceBroker::GetDataCacheCore().GetVideoProcessingGeneration()},
+                {submitted.identity.stream, submitted.selectionRevision,
+                 submitted.informationGeneration},
                 DVBRIDGE::DiagnosticNowMs());
           if (presented) TrackCB1VideoPage(drm->HasPendingCB1Page());
           CompleteCB1Mode(presented,true);
@@ -2147,6 +2147,7 @@ bool CWinSystemGbmGLContext::WaitForCommittedTVLedEdid(const VideoPicture& pictu
       !(wake ? TVLedEdidUnavailable() : TVLedEdidAbsent()))
   {
     // A changed sink must go through a fresh admission with its own transport.
+    m_tvLedEdidRecovery = {};
     m_dvEndPending = true;
     m_dvConfiguredOutput.reset();
     return true;
