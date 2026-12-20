@@ -16,7 +16,7 @@ namespace KODI::WINDOWING::GBM
 class CDRMAtomic;
 class CDRMPlane;
 
-enum class HDR10Packing { Y422, Y444, Expand422 };
+enum class HDR10Packing { Y422, Y444, Expand422, Y444AB48, Expand422AB48 };
 
 // Keep the render target stable while alternating two scanout buffers.
 class CPascalHDR10Scanout

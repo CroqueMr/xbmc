@@ -791,7 +791,7 @@ void CWinSystemGbmGLContext::PresentFrame(bool rendered, bool videoLayer)
     {
       if (m_dvSelection.hdr10Reference42212 && HasPendingDVOutputSurface())
         CLog::Log(LOGINFO, "CB1 HDR10 Reference: HDMI {} 12-bit accepted",
-                  m_dvSelection.hdr10Reference44412 ? "4:4:4 XV36" : "4:2:2");
+                  m_dvSelection.hdr10Reference44412 ? "4:4:4 12-bit" : "4:2:2");
       CompleteDVOutputSurface(true);
       m_dvActivating = false;
       if (auto drm = std::dynamic_pointer_cast<CDRMAtomic>(m_DRM)) drm->SetDVActivationPending(false);
@@ -2502,9 +2502,9 @@ DVBRIDGE::OutputCapabilities CWinSystemGbmGLContext::GetDVOutputCapabilities(
   std::lock_guard lock(m_dvCapabilityMutex);
   auto caps = m_dvCapabilities;
   caps.hdr10MaxBpc = m_hdr10MaxBpc.load();
-  // The desktop may be at 8 bpc. XV36 requests its own verified connector depth.
+  // The desktop may be at 8 bpc. The 12-bit carrier requests its own verified connector depth.
   if (preferences.hdr10Reference44412 && preferences.output == DVBRIDGE::OutputMode::HDR10 &&
-      preferences.method == 1 && (!picture || picture->doviSourceInfo.profile) && m_hdr10XV36Capable)
+      preferences.method == 1 && (!picture || picture->doviSourceInfo.profile) && m_hdr10Y44412Capable)
     caps.hdr10MaxBpc = 12;
   const auto lldvTransport = DVBRIDGE::SelectLldvTransport(m_dvLldvStatus,
       preferences.lldvFormat, allowModeSwitch);
@@ -3065,7 +3065,7 @@ void CWinSystemGbmGLContext::RefreshNativeDVCapability()
 
 void CWinSystemGbmGLContext::RefreshHDR10LinkDepth()
 {
-  m_hdr10XV36Capable = SupportsNativeHDR10Format(4);
+  m_hdr10Y44412Capable = SupportsNativeHDR10Format(4);
   auto* connector = m_DRM ? m_DRM->GetConnector() : nullptr;
   if (!connector || !connector->SupportsProperty("max bpc") ||
       (connector->GetType().rfind("HDMI", 0) != 0 &&
@@ -3509,10 +3509,11 @@ bool CWinSystemGbmGLContext::StageCB1ConnectorPreferences(bool restore)
       return false;
   }
   const bool exact = !restore && m_hdrConversion && m_dvSelection.hdr10Reference42212;
-  if (exact && m_dvSelection.hdr10Reference42212 == 16 &&
+  if (exact && (m_dvSelection.hdr10Reference44412 || m_dvSelection.hdr10Reference42212 == 16) &&
       m_cb1ConnectorState.Before("color format"))
   {
-    colorFormat = drm ? drm->GetConnector()->GetPropertyEnumValue("color format", "YUV 4:2:2") :
+    const auto* format = m_dvSelection.hdr10Reference44412 ? "YUV 4:4:4" : "YUV 4:2:2";
+    colorFormat = drm ? drm->GetConnector()->GetPropertyEnumValue("color format", format) :
                         std::nullopt;
     if (!colorFormat || !m_cb1ConnectorState.Before("color format") ||
         !m_cb1ConnectorState.Before("max bpc"))

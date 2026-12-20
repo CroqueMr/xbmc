@@ -57,6 +57,17 @@ GLuint CreatePack422Program(unsigned bits, HDR10Packing packing = HDR10Packing::
   constexpr auto fragment = R"glsl(
     uniform highp sampler2D pq;
     out vec4 carrier;
+#if defined(EXPAND_422) || defined(NATIVE_444)
+    vec4 store444(uvec3 code) {
+#ifdef AB48
+      // An opaque UNORM16 plane drives the HDMI lanes Cr, Y, Cb directly.
+      // Replicate the top nibble so both normalized and high-bit reads agree.
+      return vec4(vec3((code.bgr << 4u) | (code.bgr >> 8u)) / 65535.0, 1.0);
+#else
+      return vec4(vec3(code << 4u), 0.0) / 65535.0;
+#endif
+    }
+#endif
     void main() {
       ivec2 p = ivec2(gl_FragCoord.xy);
       // A GBM scanout reads row zero first. Match the EGL window surface.
@@ -69,14 +80,14 @@ GLuint CreatePack422Program(unsigned bits, HDR10Packing packing = HDR10Packing::
       uvec3 pixel = (p.x & 1) == 0 ? a : b;
       uvec3 code = (uvec3(a.r, pixel.g, b.r) << 4u) |
                    uvec3(a.b >> 4u, pixel.b & 15u, b.b >> 4u);
-      carrier = vec4(vec3(code << 4u), 0.0) / 65535.0;
+      carrier = store444(code);
 #elif defined(NATIVE_444)
       vec3 rgb = texelFetch(pq, p, 0).rgb;
       float y = dot(rgb, vec3(.2627, .6780, .0593));
       vec2 c = clamp((rgb.br - y) / vec2(1.8814, 1.4746), -.5, .5);
       vec3 code = vec3(2048.0, 256.0, 2048.0) +
                   vec3(3584.0, 3504.0, 3584.0) * vec3(c.x, clamp(y, 0.0, 1.0), c.y);
-      carrier = vec4(floor(code + .5) * 16.0, 0.0) / 65535.0;
+      carrier = store444(uvec3(floor(code + .5)));
 #else
       bool odd = (p.x & 1) != 0;
       p.x &= ~1;
@@ -98,6 +109,8 @@ GLuint CreatePack422Program(unsigned bits, HDR10Packing packing = HDR10Packing::
   const auto attach = [&](GLenum type, const char* text) {
     const auto shader = glCreateShader(type);
     const GLchar* src[]{version,
+        packing == HDR10Packing::Expand422AB48 ? "#define AB48\n#define EXPAND_422\n" :
+        packing == HDR10Packing::Y444AB48 ? "#define AB48\n#define NATIVE_444\n" :
         packing == HDR10Packing::Expand422 ? "#define EXPAND_422\n" :
         packing == HDR10Packing::Y444 ? "#define NATIVE_444\n" : bits == 10 ? "const float quantum = 4.0;\n"
                                           : "const float quantum = 1.0;\n", text};
@@ -172,9 +185,11 @@ std::unique_ptr<CPascalHDR10Scanout> CPascalHDR10Scanout::CreatePacked422(
     HDR10Packing packing)
 {
   auto* plane = drm.GetGuiPlane() ? drm.GetGuiPlane() : drm.GetVideoPlane();
-  const bool xv36 = packing != HDR10Packing::Y422;
-  if (!device || !plane || (xv36 && bits != 12) ||
-      !plane->SupportsFormat(xv36 ? DRM_FORMAT_XVYU12_16161616 : DRM_FORMAT_XRGB8888) ||
+  const bool wide = packing != HDR10Packing::Y422;
+  const bool ab48 = packing == HDR10Packing::Y444AB48 || packing == HDR10Packing::Expand422AB48;
+  const uint32_t scanout = ab48 ? DRM_FORMAT_ABGR16161616 :
+                           wide ? DRM_FORMAT_XVYU12_16161616 : DRM_FORMAT_XRGB8888;
+  if (!device || !plane || (wide && bits != 12) || !plane->SupportsFormat(scanout) ||
       width < 2 || width % 2 || height < 2 || (bits != 10 && bits != 12))
     return {};
 
@@ -187,7 +202,7 @@ std::unique_ptr<CPascalHDR10Scanout> CPascalHDR10Scanout::CreatePacked422(
   glGenVertexArrays(1, &output->m_packVao);
   if (!output->m_packProgram || !output->m_packVao ||
       !output->Init(device, drm, *plane,
-                    xv36 ? DRM_FORMAT_ABGR16161616 : DRM_FORMAT_XRGB8888, true))
+                    wide ? DRM_FORMAT_ABGR16161616 : DRM_FORMAT_XRGB8888, true))
   {
     CLog::Log(LOGERROR, "HDR10 Native: 12-bit carrier probe failed, GL error {:#x}", glGetError());
     return {};
@@ -258,7 +273,9 @@ bool CPascalHDR10Scanout::Probe422() const
   const int expected = m_packedBits == 10 ? 1260 : 1259;
   const GLfloat pixel[]{grey, grey, grey, 1};
   const GLfloat packed[]{128.f / 255, 78.f / 255, 11.f / 255, 1};
-  glClearBufferfv(GL_COLOR, 0, m_packing == HDR10Packing::Expand422 ? packed : pixel);
+  const bool expand = m_packing == HDR10Packing::Expand422 || m_packing == HDR10Packing::Expand422AB48;
+  const bool ab48 = m_packing == HDR10Packing::Y444AB48 || m_packing == HDR10Packing::Expand422AB48;
+  glClearBufferfv(GL_COLOR, 0, expand ? packed : pixel);
   bool ok = true;
   for (const auto& buffer : m_buffers)
   {
@@ -269,7 +286,11 @@ bool CPascalHDR10Scanout::Probe422() const
       GLushort words[8]{};
       glReadPixels(0, 0, 2, 1, GL_RGBA, GL_UNSIGNED_SHORT, words);
       for (int i : {0, 4})
-        ok &= words[i] == 32768 && words[i+1] == (expected << 4) && words[i+2] == 32768;
+      {
+        const auto word = [ab48](int code) { return (code << 4) | (ab48 ? code >> 8 : 0); };
+        ok &= words[i] == word(2048) && words[i+1] == word(expected) && words[i+2] == word(2048) &&
+              (!ab48 || words[i+3] == 65535);
+      }
       continue;
     }
     GLubyte bytes[8]{};
@@ -320,8 +341,9 @@ bool CPascalHDR10Scanout::Init(gbm_device* device,
     glGenTextures(1, &m_texture);
     glBindTexture(GL_TEXTURE_2D, m_texture);
     constexpr GLenum rgba16 = 0x805B; // GL_RGBA16 / GL_EXT_texture_norm16
-    const bool xv36 = m_packing != HDR10Packing::Y422;
-    const auto source = m_packing == HDR10Packing::Expand422 ? GL_RGBA8 :
+    const bool xv36 = m_packing == HDR10Packing::Y444 || m_packing == HDR10Packing::Expand422;
+    const bool expand = m_packing == HDR10Packing::Expand422 || m_packing == HDR10Packing::Expand422AB48;
+    const auto source = expand ? GL_RGBA8 :
                         m_packProgram ? rgba16 : GL_RGB10_A2;
     glTexStorage2D(GL_TEXTURE_2D, 1, source, m_width, m_height);
     if (!Attach(m_source, m_texture))
@@ -332,15 +354,16 @@ bool CPascalHDR10Scanout::Init(gbm_device* device,
 
     for (auto& buffer : m_buffers)
     {
-      // Render the three left-aligned words as UNORM16, scan them as Cb/Y/Cr.
+      // Only XV36 reinterprets the UNORM16 storage as a different DRM format.
       const auto scanout = xv36 ? DRM_FORMAT_XVYU12_16161616 : format;
       auto& modifiers = plane.GetModifiersForFormat(scanout);
       constexpr uint32_t usage = GBM_BO_USE_SCANOUT | GBM_BO_USE_RENDERING;
       // A compressed modifier can introduce a second plane which the EGL import cannot use.
-      auto* bo = modifiers.empty() || m_packProgram ? nullptr : gbm_bo_create_with_modifiers2(
+      const bool linear = xv36 || (m_packProgram && m_packing == HDR10Packing::Y422);
+      auto* bo = modifiers.empty() || linear ? nullptr : gbm_bo_create_with_modifiers2(
           device, m_width, m_height, format, modifiers.data(), modifiers.size(), usage);
       if (!bo)
-        bo = gbm_bo_create(device, m_width, m_height, format, usage | (m_packProgram ? GBM_BO_USE_LINEAR : 0));
+        bo = gbm_bo_create(device, m_width, m_height, format, usage | (linear ? GBM_BO_USE_LINEAR : 0));
       if (!bo)
         return false;
       buffer.bo = {bo, gbm_bo_destroy};

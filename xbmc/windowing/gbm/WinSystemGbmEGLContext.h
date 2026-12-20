@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "PascalHDR10Scanout.h"
 #include "WinSystemGbm.h"
 #include "utils/EGLFence.h"
 #include "utils/EGLUtils.h"
@@ -19,7 +20,6 @@
 #include "drm/DVBridgeState.h"
 #include "GuiOutputPicture.h"
 #include "GuiOutputState.h"
-#include "PascalHDR10Scanout.h"
 #include "utils/DVBridgeLldv.h"
 #include "threads/Event.h"
 #endif
@@ -87,9 +87,10 @@ protected:
   bool ChooseEGLConfig(EGLint renderableType, int bitDepth = 8);
   bool FloatOutputUsable() const;
   bool GuiHDRFloatUsable() const;
+  HDR10Packing HDR10Y444Packing(bool expand) const;
   unsigned HDR10Reference42212Depth() const;
   unsigned HDR10Y422ScanoutDepth() const;
-  bool RejectHDR10Reference42212(bool requested, bool xv36 = false);
+  bool RejectHDR10Reference42212(bool requested, bool y44412 = false);
   std::optional<std::pair<uint64_t, std::string>> m_hdr10Reference42212Rejected;
   bool HasLldvRgb16Scanout() const override;
   bool HasLldvRgb10Scanout() const override;

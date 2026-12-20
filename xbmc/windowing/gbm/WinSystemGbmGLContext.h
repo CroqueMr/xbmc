@@ -367,7 +367,7 @@ private:
   bool m_dvAvailableNativeDV{}, m_dvAvailableHDR10{};
   std::vector<DVOutputTiming> m_dvOutputTimings;
   std::atomic<uint64_t> m_hdr10MaxBpc{0};
-  std::atomic<bool> m_hdr10XV36Capable{false};
+  std::atomic<bool> m_hdr10Y44412Capable{false};
   DVBRIDGE::LldvConnectorStatus m_dvLldvStatus{};
   XbmcThreads::EndTime<> m_lldvEdidRefresh;
   uint32_t m_lastMasterConnector{};

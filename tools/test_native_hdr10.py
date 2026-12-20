@@ -289,11 +289,19 @@ int main()
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, wide[i], 0);
     assert(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
   }
-  for (auto layout : {HDR10Packing::Expand422, HDR10Packing::Y444})
+  for (auto layout : {HDR10Packing::Expand422, HDR10Packing::Y444,
+                      HDR10Packing::Expand422AB48, HDR10Packing::Y444AB48})
   {
     glGenTextures(1, &packed.m_texture);
     glBindTexture(GL_TEXTURE_2D, packed.m_texture);
-    const bool expand = layout == HDR10Packing::Expand422;
+    const bool ab48 = layout == HDR10Packing::Expand422AB48 || layout == HDR10Packing::Y444AB48;
+    const bool expand = layout == HDR10Packing::Expand422 || layout == HDR10Packing::Expand422AB48;
+    const auto word = [ab48](int code) {
+      const auto stored = (code << 4) | (ab48 ? code >> 8 : 0);
+      if (ab48)
+        assert((stored * 4095 + 32767) / 65535 == code);
+      return stored;
+    };
     glTexStorage2D(GL_TEXTURE_2D, 1, expand ? GL_RGBA8 : 0x805B, 4096, 2);
     glBindFramebuffer(GL_FRAMEBUFFER, fb[0]);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, packed.m_texture, 0);
@@ -325,9 +333,10 @@ int main()
         {
           auto* p = output[row][x];
           const int sourceRow = 1 - row;
-          assert(p[0] == (((x & ~1) + sourceRow) << 4));
-          assert(p[1] == ((x ^ (sourceRow * 4095)) << 4));
-          assert(p[2] == ((4095 ^ ((x & ~1) + sourceRow)) << 4));
+          assert(p[ab48 ? 2 : 0] == word((x & ~1) + sourceRow));
+          assert(p[1] == word(x ^ (sourceRow * 4095)));
+          assert(p[ab48 ? 0 : 2] == word(4095 ^ ((x & ~1) + sourceRow)));
+          assert(p[3] == (ab48 ? 65535 : 0));
         }
     }
     else
@@ -344,7 +353,7 @@ int main()
       const int expect[][3]{{2048,256,2048},{2048,3760,2048},{1548,1177,3840},{3840,464,1904}};
       for (int i = 0; i < 4; ++i)
         for (int j = 0; j < 3; ++j)
-          assert(out[i*4+j] == (expect[i][j] << 4));
+          assert(out[i*4+j] == word(expect[i][ab48 ? 2-j : j]));
     }
     assert(glGetError() == GL_NO_ERROR);
     glDeleteProgram(packed.m_packProgram);
