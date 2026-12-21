@@ -1,9 +1,11 @@
-name: TrueHD passthrough
+name: Dolby passthrough
 on:
   pull_request:
     paths:
       - '.github/workflows/truehd.yml'
       - 'tools/test_truehd_*.py'
+      - 'tools/test_eac3_dialnorm.cpp'
+      - 'xbmc/cores/AudioEngine/Utils/AEStreamInfo.*'
       - 'xbmc/cores/AudioEngine/Utils/PackerMAT.*'
       - 'xbmc/cores/AudioEngine/Engines/ActiveAE/ActiveAE*.cpp'
       - 'xbmc/cores/AudioEngine/Engines/ActiveAE/ActiveAEStream.h'
@@ -19,3 +21,12 @@ jobs:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y libavutil-dev
       - run: python3 -m unittest discover -v -s tools -p 'test_truehd_*.py'
+      - name: Test E-AC-3 passthrough
+        run: |
+          mkdir -p "$RUNNER_TEMP/utils"
+          printf '%s\n' '#include <string>' 'enum { LOGINFO, LOGERROR };' \
+            'struct CLog { template<class... Args> static void Log(Args&&...) {} };' > "$RUNNER_TEMP/utils/log.h"
+          audio=xbmc/cores/AudioEngine/Utils
+          g++ -std=c++20 -I"$RUNNER_TEMP" -I"$audio" "$audio/AEStreamInfo.cpp" \
+            tools/test_eac3_dialnorm.cpp -lavutil -o "$RUNNER_TEMP/eac3"
+          "$RUNNER_TEMP/eac3"
