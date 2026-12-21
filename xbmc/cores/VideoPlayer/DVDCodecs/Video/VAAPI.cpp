@@ -1106,10 +1106,21 @@ CDVDVideoCodec::VCReturn CDecoder::Decode(AVCodecContext* avctx, AVFrame* pFrame
   if (drain && decoded <= 0 && processed <= 0 && render <= 0)
     return CDVDVideoCodec::VC_EOF;
 
+  const auto needsInput = [&]
+  {
+#ifdef CB1_HAS_HDR10_AI
+    // A lookahead pool can hold a second of ready pictures. Deliver those
+    // before asking for more input, even when decoding is caught up.
+    if (m_hdr10AIBuffers > DVBRIDGE::HDR10AIBuffers::Native && render != 0)
+      return false;
+#endif
+    return !drain && decoded < 2 && processed < 3;
+  };
+
   while (true)
   {
     // first fill the buffers to keep vaapi busy
-    if (!drain && decoded < 2 && processed < 3 && m_videoSurfaces.HasFree())
+    if (needsInput() && m_videoSurfaces.HasFree())
     {
       return CDVDVideoCodec::VC_BUFFER;
     }
@@ -1137,7 +1148,7 @@ CDVDVideoCodec::VCReturn CDecoder::Decode(AVCodecContext* avctx, AVFrame* pFrame
       {
         msg->Release();
         m_bufferStats.Get(decoded, processed, render, vpp);
-        if (!drain && decoded < 2 && processed < 3)
+        if (needsInput())
         {
           return CDVDVideoCodec::VC_BUFFER;
         }
