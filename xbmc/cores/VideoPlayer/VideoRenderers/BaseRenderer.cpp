@@ -8,6 +8,7 @@
 
 #ifdef HAVE_DVBRIDGE
 #include "cores/VideoPlayer/DVDCodecs/Video/DVOutputSettings.h"
+#include "cores/VideoPlayer/VideoRenderers/UpscalerSettings.h"
 #endif
 
 #include "BaseRenderer.h"
@@ -31,6 +32,28 @@
 #include <algorithm>
 #include <cstdlib> // std::abs(int) prototype
 
+
+#ifdef HAVE_DVBRIDGE
+bool KODI::VIDEO::UPSCALER::UseKodiZoom(float width, float height, float targetWidth, float targetHeight)
+{
+  return ZoomOnly(width, height, targetWidth, targetHeight,
+                  CDisplaySettings::GetInstance().GetZoomAmount()) && !HasPlaybackOverride();
+}
+
+bool KODI::VIDEO::UPSCALER::UseKodiZoom(const CRect& source, const CRect& destination)
+{
+  // Kodi can draw a 1080p GUI over a 2160p output.
+  auto* window = CServiceBroker::GetWinSystem();
+  if (!window)
+    return false;
+  const auto& context = window->GetGfxContext();
+  if (context.GetWidth() <= 0 || context.GetHeight() <= 0)
+    return false;
+  return UseKodiZoom(source.Width(), source.Height(),
+                     destination.Width() * window->GetWidth() / context.GetWidth(),
+                     destination.Height() * window->GetHeight() / context.GetHeight());
+}
+#endif
 
 CBaseRenderer::CBaseRenderer()
 {

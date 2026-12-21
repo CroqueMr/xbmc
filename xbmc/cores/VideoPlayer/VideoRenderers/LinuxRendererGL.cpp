@@ -1202,7 +1202,8 @@ void CLinuxRendererGL::UpdateVideoFilter()
   auto requested = EffectiveScalingMethod();
 #ifdef HAVE_DVBRIDGE
   if (!m_dvRequested && KODI::VIDEO::UPSCALER::Enlarges(
-          srcRect.Width(), srcRect.Height(), dstRect.Width(), dstRect.Height()))
+          srcRect.Width(), srcRect.Height(), dstRect.Width(), dstRect.Height()) &&
+      !KODI::VIDEO::UPSCALER::UseKodiZoom(srcRect, dstRect))
   {
     using namespace KODI::VIDEO::UPSCALER;
     const auto rule = RuleMethod(m_sourceWidth, m_sourceHeight);
@@ -1225,7 +1226,7 @@ void CLinuxRendererGL::UpdateVideoFilter()
   // configuration changes. Also reload when non-linear stretch is currently
   // active, because its shader bakes in viewport-dependent stretch parameters
   // and we may be here due to a viewport change.
-  if (m_scalingMethod != requested || nonLinStretchChanged || cmsChanged || m_nonLinStretch)
+  if (m_scalingMethodGui != requested || nonLinStretchChanged || cmsChanged || m_nonLinStretch)
     m_reloadShaders = true;
 
   if (cmsChanged)
@@ -1682,8 +1683,12 @@ bool CLinuxRendererGL::Render(unsigned int flags, int renderBuffer)
 #endif
 #ifdef HAVE_DVBRIDGE
   int upscaler = -1;
-  const int preset = KODI::VIDEO::UPSCALER::Get(KODI::VIDEO::UPSCALER::KODI_DEFAULT);
-  const int applied = KODI::VIDEO::UPSCALER::DrawPreferredShader(preset, KODI::VIDEO::UPSCALER::RuleMethod(m_sourceWidth, m_sourceHeight),
+  const bool kodiZoom = KODI::VIDEO::UPSCALER::UseKodiZoom(m_sourceRect, m_destRect);
+  const int preset = kodiZoom ? EffectiveScalingMethod()
+                              : KODI::VIDEO::UPSCALER::Get(KODI::VIDEO::UPSCALER::KODI_DEFAULT);
+  const auto ruleMethod = kodiZoom ? std::nullopt
+                                   : KODI::VIDEO::UPSCALER::RuleMethod(m_sourceWidth, m_sourceHeight);
+  const int applied = KODI::VIDEO::UPSCALER::DrawPreferredShader(preset, ruleMethod,
       EffectiveScalingMethod(),
       [&](int method) { return Supports(static_cast<ESCALINGMETHOD>(method)); },
       [&](int method, bool rule) { return RenderShaderUpscaler(renderBuffer, method, rule); });
@@ -2800,6 +2805,11 @@ dvbridge_geometry CLinuxRendererGL::DVBridgeGeometry()
   dest.Intersect(CRect(0, 0, context.GetWidth(), context.GetHeight()));
   if (dest.Width() <= 0 || dest.Height() <= 0 || original.Width() <= 0 || original.Height() <= 0)
     return {};
+  // HDR10+ statistics still describe the complete decoded frame before viewport clipping.
+  // Use Kodi's resolved rectangles. The global zoom may already describe the next frame.
+  const bool fullSourceZoom = dest != original &&
+                              (original.Width() > context.GetWidth() || original.Height() > context.GetHeight()) &&
+                              source == CRect(0, 0, m_sourceWidth, m_sourceHeight);
   const float sourceX = source.Width() / original.Width();
   const float sourceY = source.Height() / original.Height();
   source.x1 += (dest.x1 - original.x1) * sourceX;
@@ -2814,7 +2824,7 @@ dvbridge_geometry CLinuxRendererGL::DVBridgeGeometry()
   return {static_cast<int>(m_sourceWidth), static_cast<int>(m_sourceHeight),
           x, y, static_cast<int>(std::ceil(right)) - x,
           static_cast<int>(std::ceil(bottom)) - y, width, height,
-          {source.x1, source.y1, source.x2, source.y2}, {left, top, right, bottom}, false};
+          {source.x1, source.y1, source.x2, source.y2}, {left, top, right, bottom}, false, false, fullSourceZoom};
 }
 #endif
 

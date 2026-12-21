@@ -3626,7 +3626,8 @@ DVBRIDGE::OutputCapabilities CWinSystemGbmGLESContext::GetDVOutputCapabilities(
         picture->doviSourcePts != AV_NOPTS_VALUE &&
         !(picture->iFlags & DVP_FLAG_INTERLACED) && picture->stereoMode.empty();
     caps.isHDR10Plus = caps.isHDR10Plus && valid && DVBRIDGE::HDR10PlusDVWholeSource(
-        m_dvImportGeometry.crop, m_dvImportGeometry.source_width, m_dvImportGeometry.source_height);
+        m_dvImportGeometry.crop, m_dvImportGeometry.source_width, m_dvImportGeometry.source_height,
+        m_dvImportGeometry.full_source_zoom);
     for (auto& mode : caps.processing)
       if (!valid) mode = {false,DVBRIDGE::OutputReason::SourceIneligible};
 #endif

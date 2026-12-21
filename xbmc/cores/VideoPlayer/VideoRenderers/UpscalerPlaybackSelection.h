@@ -133,7 +133,7 @@ public:
   }
   std::optional<int> Preferred(bool atLeast1080p) const
   {
-    if (m_method.load(std::memory_order_relaxed) != INHERIT)
+    if (HasOverride())
       return std::nullopt;
     const auto rule = m_rule.load(std::memory_order_acquire);
     bool upper = false;
@@ -158,6 +158,8 @@ public:
     const int method = (upper ? m_upper : m_lower).load(std::memory_order_relaxed);
     return method == INHERIT ? std::nullopt : std::optional{method};
   }
+
+  bool HasOverride() const { return m_method.load(std::memory_order_relaxed) != INHERIT; }
 
   int Fallback() const
   {

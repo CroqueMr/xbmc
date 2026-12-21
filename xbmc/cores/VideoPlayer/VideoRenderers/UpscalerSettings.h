@@ -4,6 +4,7 @@
 #include "ExternalUpscaler.h"
 #include "cores/VideoSettings.h"
 #include "settings/lib/SettingDefinitions.h"
+#include "utils/Geometry.h"
 
 #include <initializer_list>
 #include <optional>
@@ -42,6 +43,9 @@ constexpr bool IsAtLeast1080p(unsigned int width, unsigned int height)
 }
 
 int Get(int kodi);
+bool HasPlaybackOverride();
+bool UseKodiZoom(float width, float height, float targetWidth, float targetHeight);
+bool UseKodiZoom(const CRect& source, const CRect& destination);
 int Requested(unsigned int sourceWidth, unsigned int sourceHeight);
 uint64_t BeginPlayback(const std::string& path);
 std::optional<int> RuleMethod(unsigned int sourceWidth, unsigned int sourceHeight);

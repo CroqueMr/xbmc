@@ -1069,7 +1069,8 @@ void FillPlaybackUpscalers(CGUIDialogSelect& dialog,
   player.GetVideoStreamInfo(CURRENT_STREAM, stream);
   const unsigned int width = std::max(0, stream.width);
   const unsigned int height = std::max(0, stream.height);
-  int selectedMethod = Requested(width, height);
+  int selectedMethod = UseKodiZoom(stream.SrcRect, stream.DestRect) ? KODI_DEFAULT
+                                                                    : Requested(width, height);
   IntegerSettingOptions options;
   FillOptions({}, options, selectedMethod);
   // Quick access to the existing default and modern scalers. Keep every

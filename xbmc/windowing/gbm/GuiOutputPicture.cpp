@@ -101,7 +101,7 @@ bool GuiDolbyPackets(int width, int height, unsigned white, std::array<uint32_t,
   l1->l1.avg_pq = PQCode(white * 0.18);
   av_dovi_get_ext(metadata, 1)->level = 5; // Full raster, including every GUI control.
   auto* ctx = dvbridge_create();
-  const struct dvbridge_geometry geometry{width, height, 0, 0, width, height, width, height, {}, {}, false};
+  const struct dvbridge_geometry geometry{width, height, 0, 0, width, height, width, height, {}, {}, false, false, false};
   auto* candidate = ctx ? dvbridge_prepare_output(ctx, metadata, size, 0, geometry, false, false) : nullptr;
   unsigned packetCount{};
   const auto* packets = candidate ? dvbridge_packets(candidate, &packetCount) : nullptr;
