@@ -253,6 +253,133 @@ int main()
                                text=True, check=True)
                 subprocess.run([binary], check=True)
 
+    def test_auto_on_legacy_intel_tests_the_same_pq_frame_before_relaxing_depth(self):
+        gbm = ROOT / "xbmc/windowing/gbm"
+
+        def method(path, signature):
+            text = (gbm / path).read_text()
+            start = text.index("{", text.index(signature))
+            return text[start:text.index("\n}", start) + 2]
+
+        stage = method("WinSystemGbmEGLContext.cpp", "::StageNativeHDR10(")
+        test = method("drm/DRMAtomic.cpp", "::TestAtomicFrame(")
+        program = r"""
+#include <cassert>
+#include <cerrno>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <string_view>
+#include <utility>
+#include <vector>
+namespace KODI::UTILS { enum class Eotf { PQ, SDR }; }
+constexpr int DRM_MODE_ATOMIC_TEST_ONLY=8, LOGWARNING=1;
+struct CLog { template<class... T> static void Log(T...) {} };
+struct Request
+{
+  bool hdr10plusRequired{}, sdrRestore{}, allowNativeHDR10Fallback{};
+  int guard=-1, error=-EINVAL;
+  bool rejectBoth{};
+  std::vector<int> attempts;
+  Request* Get(){return this;}
+};
+int drmModeAtomicCommit(int, Request* r, int flags, void*)
+{
+  assert(flags==(DRM_MODE_ATOMIC_TEST_ONLY|4));
+  r->attempts.push_back(r->guard);
+  if (!r->guard && !r->rejectBoth) return 0;
+  if (r->error==-1) errno=EINVAL;
+  return r->error;
+}
+struct CDRMAtomic
+{
+  int m_fd=0;
+  Request req, *m_req=&req;
+  bool intel=true, legacy=true, connected=true, inventory=true;
+  std::string_view type="HDMI-A";
+  CDRMAtomic* m_connector=this;
+  auto* GetConnector(){return m_connector;}
+  bool IsI915()const{return intel;}
+  bool HasPropertyInventory()const{return inventory;}
+  bool IsConnected()const{return connected;}
+  auto GetType()const{return type;}
+  std::optional<std::pair<uint64_t,uint64_t>> GetRangePropertyLimits(std::string_view name)const{
+    assert(name=="DVBRIDGE_HDR10_DEEP_COLOR");
+    if (!legacy) return {};
+    return std::pair{0u,1u};
+  }
+  std::optional<int> GetPropertyEnumValue(const char*,const char*){return 1;}
+  void SetColorRangeTransition(){}
+  void AllowNativeHDR10Fallback(){req.allowNativeHDR10Fallback=true;}
+  bool AddProperty(CDRMAtomic*,std::string_view name,int value){
+    if (name=="DVBRIDGE_HDR10_DEEP_COLOR") req.guard=value;
+    return true;
+  }
+  bool RemoveRejectedHDR10Plus(int&){return false;}
+  int TestAtomicFrame(int& flags,bool frameMetadata) @ATOMIC@
+};
+struct Window
+{
+  enum class NativeLink {Off,Auto,Y444,Y444_12,Y422_10};
+  NativeLink m_nativeLink=NativeLink::Auto;
+  bool m_nativeLinkRefused=false, m_nativeLinkPending=true;
+  std::shared_ptr<CDRMAtomic> m_DRM=std::make_shared<CDRMAtomic>();
+  KODI::UTILS::Eotf eotf=KODI::UTILS::Eotf::PQ;
+  auto GetEotf()const{return eotf;}
+  bool RequeueOutputProperties(){return true;}
+  bool NativeHDR10Yuv()const{return m_nativeLink>=NativeLink::Y444;}
+  bool NativePacked422()const{return false;}
+  int DefaultMaxBpc(){return 12;}
+  struct {
+    bool CaptureColorPreferences(CDRMAtomic&,int){return true;}
+    bool Before(const char*){return false;}
+    bool Stage(CDRMAtomic&,bool,std::optional<int>,std::optional<int>){return true;}
+  } m_nativeHDMIState;
+  bool StageNativeHDR10(bool force) STAGE
+};
+int main(){
+  using Link=Window::NativeLink;
+  for(bool handoff : {false,true}){
+    for(int scenario=0;scenario<17;++scenario){
+      Window w;
+      w.m_nativeLinkPending=!handoff;
+      auto& drm=*w.m_DRM;
+      auto& r=drm.req;
+      switch(scenario){
+        case 1: r.error=-1;break;
+        case 2: r.error=0;break;
+        case 3: r.rejectBoth=true;break;
+        case 4: drm.intel=false;break;
+        case 5: drm.legacy=false;break;
+        case 6: drm.type="DP";break;
+        case 7: r.error=-EBUSY;break;
+        case 8: r.error=-EIO;break;
+        case 9: w.m_nativeLink=Link::Y444;break;
+        case 10: w.eotf=KODI::UTILS::Eotf::SDR;break;
+        case 11: drm.connected=false;break;
+        case 12: r.sdrRestore=true;break;
+        case 13: break; // HDR10+ frame metadata
+        case 14: errno=EINVAL;r.error=-ENOMEM;break;
+        case 15: r.hdr10plusRequired=true;break;
+        case 16: drm.inventory=false;break;
+      }
+      if(scenario==10){assert(!w.StageNativeHDR10(handoff));continue;}
+      assert(w.StageNativeHDR10(handoff));
+      int flags=4;
+      int result=drm.TestAtomicFrame(flags,scenario==13);
+      assert((result==0)==(scenario<=2));
+      if(scenario<2 || scenario==3) assert((r.attempts==std::vector<int>{1,0}));
+      else assert((r.attempts==std::vector<int>{scenario==9?3:1}));
+    }
+  }
+}
+""".replace("STAGE", stage).replace("@ATOMIC@", test)
+        with tempfile.TemporaryDirectory() as tmp:
+            binary = Path(tmp) / "native-auto"
+            subprocess.run(["c++", "-std=c++20", "-Wall", "-Wextra", "-Werror", "-x", "c++",
+                            "-", "-o", binary], input=program, text=True, check=True)
+            subprocess.run([binary], check=True)
+
     def test_native_retry_needs_a_draw_and_owns_failure(self):
         gbm = ROOT / "xbmc/windowing/gbm"
         flip = (gbm / "WinSystemGbm.cpp").read_text()

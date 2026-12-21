@@ -337,8 +337,17 @@ bool CWinSystemGbmEGLContext::StageNativeHDR10(bool force)
         !drm->AddProperty(connector, "Colorspace", *ycc))
       return false;
   }
-  return drm->AddProperty(connector, "DVBRIDGE_HDR10_DEEP_COLOR",
-                          y44412 ? 5 : y422Ten ? 4 : y444 ? 3 : NativeHDR10Yuv() ? 2 : 1);
+  constexpr auto guard = "DVBRIDGE_HDR10_DEEP_COLOR";
+  if (!drm->AddProperty(connector, guard,
+                        y44412 ? 5 : y422Ten ? 4 : y444 ? 3 : NativeHDR10Yuv() ? 2 : 1))
+    return false;
+
+  // Older Intel HDMI encoders expose only the boolean guard, without a packed 4:2:2 mode.
+  if (m_nativeLink == NativeLink::Auto && drm->IsI915() && connector->IsConnected() &&
+      connector->GetType() == "HDMI-A" && connector->HasPropertyInventory() &&
+      connector->GetRangePropertyLimits(guard) == std::pair<uint64_t, uint64_t>{0, 1})
+    drm->AllowNativeHDR10Fallback();
+  return true;
 }
 
 void CWinSystemGbmEGLContext::CompleteNativeHDR10(bool accepted, bool retryable)
@@ -373,7 +382,7 @@ void CWinSystemGbmEGLContext::CompleteNativeHDR10(bool accepted, bool retryable)
             m_nativeLink == NativeLink::Y422_10 ? "YCbCr 4:2:2 10-bit" :
             m_nativeLink == NativeLink::Packed422_10 ? "YCbCr 4:2:2 10-bit packed" :
             NativePacked422() ? "YCbCr 4:2:2 12-bit packed" :
-            m_nativeLink == NativeLink::Y422 ? "YCbCr 4:2:2 12-bit" : "Auto, minimum 10-bit");
+            m_nativeLink == NativeLink::Y422 ? "YCbCr 4:2:2 12-bit" : "Auto");
 }
 #endif
 

@@ -234,6 +234,18 @@ bool CDRMAtomic::RemoveRejectedHDR10Plus(int& flags)
 int CDRMAtomic::TestAtomicFrame(int& flags, bool frameMetadata)
 {
   int ret = drmModeAtomicCommit(m_fd, m_req->Get(), flags | DRM_MODE_ATOMIC_TEST_ONLY, nullptr);
+  // Only test the original PQ page with driver-selected depth. Never repeat a real commit.
+  if (m_req->allowNativeHDR10Fallback && !frameMetadata && !m_req->hdr10plusRequired &&
+      !m_req->sdrRestore &&
+      (ret == -EINVAL || (ret == -1 && errno == EINVAL)))
+  {
+    if (!AddProperty(m_connector, "DVBRIDGE_HDR10_DEEP_COLOR", 0))
+      return -EINVAL;
+    ret = drmModeAtomicCommit(m_fd, m_req->Get(), flags | DRM_MODE_ATOMIC_TEST_ONLY, nullptr);
+    if (ret == 0)
+      CLog::Log(LOGWARNING, "HDR10 Native: Auto deep color refused, legacy HDMI test accepted "
+                            "driver-selected depth (may be 8-bit)");
+  }
   if (ret < 0 && frameMetadata && !m_req->hdr10plusRequired && RemoveRejectedHDR10Plus(flags))
     ret = drmModeAtomicCommit(m_fd, m_req->Get(), flags | DRM_MODE_ATOMIC_TEST_ONLY, nullptr);
   return ret;
@@ -1119,6 +1131,8 @@ bool CDRMAtomic::CDRMAtomicRequest::AddProperty(CDRMObject* object,
     return false;
 
   m_atomicRequestItems[object][propertyId] = value;
+  if (std::strcmp(name, "DVBRIDGE_HDR10_DEEP_COLOR") == 0)
+    allowNativeHDR10Fallback = false;
   if (std::strcmp(name,"DVBRIDGE_DV_STANDARD_LAB") == 0) requestedDV = value;
   return true;
 }

@@ -37,6 +37,7 @@ public:
   void RecordGuiHDR(uint32_t blob, uint64_t ordinaryColorspace);
   std::optional<uint64_t> GuiHDRBaseline(const CDRMObject* object, std::string_view property) const;
   void SetColorRangeTransition() { m_colorRangeTransition = true; }
+  void AllowNativeHDR10Fallback() { m_req->allowNativeHDR10Fallback = true; }
   bool LastPageBusy() const { return m_lastPageBusy; }
   bool LastPageAccepted() const { return m_lastPageAccepted; }
   bool IsSDRRestorePending() const { return m_sdrRestorePending; }
@@ -204,6 +205,7 @@ private:
     std::optional<bool> hdr10plus;
     bool hdr10plusRequired{};
     bool sdrRestore{};
+    bool allowNativeHDR10Fallback{};
     void LogAtomicRequest();
     void LogDVProperties();
 

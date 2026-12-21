@@ -88,6 +88,7 @@ public:
   // FindGuiPlane never releases a D2P video plane reservation; a caller that
   // means "video is over" states it here before revalidating the gui plane.
   void ReleaseVideoPlane() { m_video_plane = nullptr; }
+  bool IsI915() const { return m_isI915; }
   bool IsAmdGpu() const { return m_isAmdGpu; }
   bool HasQuirk(int quirk) const { return m_drm_quirks & quirk; }
 
@@ -145,6 +146,7 @@ private:
 
   int m_drm_quirks{0};
   bool m_isAmdGpu{};
+  bool m_isI915{};
   std::vector<std::unique_ptr<CDRMConnector>> m_connectors;
   std::vector<std::unique_ptr<CDRMEncoder>> m_encoders;
   std::vector<std::unique_ptr<CDRMCrtc>> m_crtcs;
