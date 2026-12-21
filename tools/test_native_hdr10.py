@@ -119,6 +119,94 @@ int main()
                            text=True, check=True)
             subprocess.run([binary], check=True)
 
+    def test_native_hdr_uses_the_decoded_transfer(self):
+        codec = (ROOT / "xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecFFmpeg.cpp").read_text()
+        helpers = codec[codec.index("bool CanUseDecodedHDR("):codec.index("char presentableDVPacket;")]
+        start = codec.index("#elif defined(HAVE_DVBRIDGE)", codec.index("  pVideoPicture->hdrType = m_hints.hdrType;"))
+        body = codec[codec.index("\n", start):codec.index("#endif", start)]
+        program = r"""
+#include "cores/VideoPlayer/Interface/StreamInfo.h"
+#include <cassert>
+#include <libavutil/dovi_meta.h>
+#include <libavutil/frame.h>
+
+using Type = StreamHdrType;
+using Trc = AVColorTransferCharacteristic;
+struct CDVDStreamInfo
+{
+  Type hdrType = Type::HDR_TYPE_NONE;
+  Trc colorTransferCharacteristic = AVCOL_TRC_UNSPECIFIED;
+  bool masteringMetadata{}, preferHybridHDR10Plus{};
+  AVDOVIDecoderConfigurationRecord dovi{};
+};
+
+HDR_HELPERS
+int main()
+{
+  constexpr Trc hlg = AVCOL_TRC_ARIB_STD_B67, pq = AVCOL_TRC_SMPTE2084;
+  CDVDStreamInfo hints;
+  auto check = [&](Trc trc, Type expected, Trc context = AVCOL_TRC_UNSPECIFIED)
+  {
+    const auto& m_hints = hints;
+    AVFrame frame{};
+    frame.color_trc = trc;
+    frame.color_primaries = AVCOL_PRI_BT2020;
+    const auto* m_pFrame = &frame;
+    struct
+    {
+      Type hdrType;
+      Trc color_transfer;
+      AVColorPrimaries color_primaries{}, m_originalColorPrimaries{};
+    } picture{hints.hdrType, context};
+    auto* pVideoPicture = &picture;
+    NATIVE_TRANSFER
+    assert(picture.hdrType == expected);
+    if (expected == Type::HDR_TYPE_HLG)
+    {
+      assert(picture.color_transfer == hlg);
+      if (trc == hlg)
+      {
+        assert(picture.color_primaries == AVCOL_PRI_BT2020);
+        assert(picture.m_originalColorPrimaries == AVCOL_PRI_BT2020);
+      }
+    }
+    return picture.color_transfer;
+  };
+  assert(check(pq, Type::HDR_TYPE_HDR10) == pq);
+  check(hlg, Type::HDR_TYPE_HLG, AVCOL_TRC_BT2020_10);
+  check(AVCOL_TRC_UNSPECIFIED, Type::HDR_TYPE_HLG, hlg);
+  check(AVCOL_TRC_BT2020_10, Type::HDR_TYPE_NONE);
+  assert(check(AVCOL_TRC_BT709, Type::HDR_TYPE_NONE, pq) == AVCOL_TRC_BT709);
+  assert(check(AVCOL_TRC_BT709, Type::HDR_TYPE_NONE, AVCOL_TRC_BT2020_10) == AVCOL_TRC_BT2020_10);
+  check(AVCOL_TRC_UNSPECIFIED, Type::HDR_TYPE_NONE);
+  hints.dovi.dv_profile = 8;
+  check(pq, Type::HDR_TYPE_NONE);
+  hints.dovi = {};
+  hints.dovi.rpu_present_flag = true;
+  check(hlg, Type::HDR_TYPE_NONE);
+  hints.dovi = {};
+  hints.preferHybridHDR10Plus = true;
+  check(pq, Type::HDR_TYPE_NONE);
+  hints.preferHybridHDR10Plus = false;
+  hints.hdrType = Type::HDR_TYPE_HDR10;
+  hints.masteringMetadata = true;
+  hints.colorTransferCharacteristic = AVCOL_TRC_BT2020_10;
+  check(hlg, Type::HDR_TYPE_HLG);
+  hints.colorTransferCharacteristic = pq;
+  assert(check(hlg, Type::HDR_TYPE_HDR10, pq) == pq);
+  hints.hdrType = Type::HDR_TYPE_HDR10PLUS;
+  check(pq, Type::HDR_TYPE_HDR10PLUS);
+  hints.hdrType = Type::HDR_TYPE_DOLBYVISION;
+  check(hlg, Type::HDR_TYPE_DOLBYVISION);
+}
+"""
+        with tempfile.TemporaryDirectory() as temp:
+            binary = Path(temp) / "native-transfer"
+            subprocess.run(["g++", "-std=c++20", "-I", ROOT / "xbmc", "-x", "c++", "-", "-o", binary],
+                           input=program.replace("HDR_HELPERS", helpers).replace("NATIVE_TRANSFER", body),
+                           text=True, check=True)
+            subprocess.run([binary], check=True)
+
     def test_native_retry_needs_a_draw_and_owns_failure(self):
         gbm = ROOT / "xbmc/windowing/gbm"
         flip = (gbm / "WinSystemGbm.cpp").read_text()
