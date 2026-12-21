@@ -24,6 +24,63 @@ def run_driver(source):
 
 
 class HttpRecovery(unittest.TestCase):
+    def test_async_sample_wait_is_short_once_then_backs_off(self):
+        process = function('cores/VideoPlayer/VideoPlayer.cpp', 'void CVideoPlayer::Process()')
+        start = process.index('    if (pPacket && !pStream)')
+        stop = process.index('    if (!pPacket)', start)
+        run_driver(r'''
+#include <cassert>
+#include <chrono>
+using namespace std::chrono_literals;
+enum { DVDSTREAM_TYPE_ADDON };
+struct Input
+{
+  bool addon = true, demux = true;
+  bool IsStreamType(int) const { return addon; }
+  bool GetIDemux() const { return demux; }
+} input;
+struct Packet { int iStreamId = -1, iSize = 0; };
+struct CDVDDemuxUtils { static void FreeDemuxPacket(Packet*) {} };
+struct CThread
+{
+  static inline std::chrono::milliseconds delay{};
+  static void Sleep(std::chrono::milliseconds value) { delay = value; }
+};
+int main()
+{
+  unsigned emptyPackets = 0;
+  auto poll = [&](Packet packet = {}, bool valid = false)
+  {
+    auto* m_pInputStream = &input;
+    auto* pPacket = &packet;
+    const bool pStream = valid;
+    CThread::delay = 0ms;
+    do
+    {
+      EMPTY_PACKETS
+    } while (false);
+    return CThread::delay;
+  };
+  for (int sample = 0; sample < 120; ++sample)
+  {
+    for (int i = 0; i < 10; ++i) assert(poll() == 0ms);
+    assert(poll() == 1ms);
+    for (int i = 0; i < 30; ++i) assert(poll() == 10ms);
+    assert(poll({1, 200}, true) == 0ms && emptyPackets == 0);
+  }
+  emptyPackets = 10;
+  assert(poll({-11, 0}) == 10ms);
+  emptyPackets = 10;
+  assert(poll({-1, 50}) == 10ms);
+  emptyPackets = 10;
+  input.demux = false;
+  assert(poll() == 10ms);
+  emptyPackets = 10;
+  input = {false, true};
+  assert(poll() == 10ms);
+}
+'''.replace('EMPTY_PACKETS', process[start:stop]))
+
     def test_wait_preserves_read_and_real_eof(self):
         cache = function('filesystem/FileCache.cpp', 'ssize_t CFileCache::Read(')
         constants = (XBMC / 'filesystem/CacheStrategy.h').read_text().splitlines()
