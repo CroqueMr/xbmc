@@ -19,6 +19,8 @@ class TrueHDSync(unittest.TestCase):
         sync = engine[start:engine.index('void CActiveAE::MixSounds(', start)]
         start = engine.index('if (isTrueHDPassthrough)', engine.index('double error = playingPts'))
         sample = engine[start:engine.index('if (error > maxError)', start)]
+        start = engine.index('    initSink = true;', engine.index('void CActiveAE::Configure('))
+        reopen = engine[engine.index('\n', start):engine.index('    m_stats.Reset(', start)]
         constants = '\n'.join(line for line in engine.splitlines() if line.startswith(
             ('constexpr double MAX_LATE_START_MS', 'constexpr double TRUEHD_SYNC_ERROR_SCALE')))
         driver = r'''
@@ -134,7 +136,38 @@ void check_adjustment_kept() {
   unsigned int time;
   assert(stream.m_syncError.GetLastError(time) == -36.0);
 }
+void check_sink_reopen(Mode mode) {
+  Clock clock;
+  Packet input;
+  CSampleBuffer audio{&input};
+  Format format;
+  Buffers media{format, {&audio}};
+  CActiveAE engine{mode, format, {}, &media};
+  CActiveAEStream stream{&clock, &media, format};
+  stream.m_syncState = CAESyncInfo::SYNC_MUTE;
+  stream.m_syncError.Add(engine.Sample(-310.0));
+  XbmcThreads::EndTime<>::now += 100ms;
+
+  CActiveAEStream synced{&clock, &media, format}, adjusting{&clock, &media, format};
+  synced.m_syncState = CAESyncInfo::SYNC_INSYNC;
+  std::deque<CActiveAEStream*> m_streams{&synced, &stream, &adjusting};
+  @REOPEN@
+  assert(synced.m_syncState == CAESyncInfo::SYNC_INSYNC);
+  assert(adjusting.m_syncState == CAESyncInfo::SYNC_ADJUST);
+
+  // The expired measurement belongs to the old sink. Start a fresh interval.
+  engine.SyncStream(&stream);
+  assert(stream.m_syncState == CAESyncInfo::SYNC_MUTE);
+  stream.m_syncError.Add(0.0);
+  XbmcThreads::EndTime<>::now += 100ms;
+  input.nb_samples = 960;
+  engine.SyncStream(&stream);
+  assert(stream.m_syncState == CAESyncInfo::SYNC_INSYNC);
+  assert(input.nb_samples == 960);
+}
 int main() {
+  check_sink_reopen(MODE_RAW);
+  check_sink_reopen(PCM);
   for (int sign : {-1, 1}) {
     check(sign, MODE_RAW, CAEStreamInfo::DTS, 110);
     check(sign, PCM, CAEStreamInfo::STREAM_TYPE_TRUEHD, 100);
@@ -145,6 +178,7 @@ int main() {
 '''
         driver = driver.replace('@CONSTANTS@', constants).replace('@ACCUMULATOR@', accumulator)
         driver = driver.replace('@SYNC@', sync).replace('@SAMPLE@', sample)
+        driver = driver.replace('@REOPEN@', reopen)
         with tempfile.TemporaryDirectory() as work:
             binary = Path(work) / 'sync'
             subprocess.run(['c++', '-std=c++20', '-x', 'c++', '-', '-o', binary],

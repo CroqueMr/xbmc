@@ -5,6 +5,7 @@ on:
       - '.github/workflows/native-hdr10.yml'
       - 'system/settings/settings.xml'
       - 'tools/test_native_hdr10.py'
+      - 'xbmc/cores/VideoPlayer/VideoPlayerVideo.cpp'
       - 'xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecFFmpeg.cpp'
       - 'xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecFFmpeg.h'
       - 'xbmc/cores/VideoPlayer/DVDCodecs/Video/VAAPI.cpp'
