@@ -1786,6 +1786,7 @@ void CWinSystemGbmGLESContext::PresentFrame(bool rendered, bool videoLayer)
         m_nativeCurveDraw->circuit==CB1::ToneCurves::CurveCircuit::Hdr10PlusNative;
     const bool replacingPlus=m_nativeCurveAccepted && m_nativeCurveAccepted->pixelsChanged &&
         m_nativeCurveAccepted->circuit==CB1::ToneCurves::CurveCircuit::Hdr10PlusNative;
+    const bool ordinaryVideo = rendered && !videoLayer && m_videoFrameRendered;
     bool accepted = CWinSystemGbm::FlipPage(rendered, videoLayer, async, carrier,
                                             plusGrade || replacingPlus || curveTransition || curveHDR.id,curveHDR.id);
     if (plusGrade)
@@ -1803,6 +1804,7 @@ void CWinSystemGbmGLESContext::PresentFrame(bool rendered, bool videoLayer)
     const bool accepted = CWinSystemGbm::FlipPage(rendered, videoLayer, async, carrier);
 #endif
 #ifdef HAVE_DVBRIDGE
+    RecordVideoFlip(ordinaryVideo && accepted, m_cb1RenderPts);
     if (carrier && accepted) (NativePacked422() ? m_packedHDR : m_pascalHDRScanout)->Presented();
     if (auto drm=std::dynamic_pointer_cast<CDRMAtomic>(m_DRM))
       CompleteCB1Mode(accepted,false);

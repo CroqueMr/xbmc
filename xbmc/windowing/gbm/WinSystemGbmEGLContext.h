@@ -17,6 +17,8 @@
 #include <memory>
 #ifdef HAVE_DVBRIDGE
 #include "DVWindowRetirement.h"
+#include "VideoFlipTiming.h"
+#include "platform/posix/utils/FileHandle.h"
 #include "drm/DVBridgeState.h"
 #include "GuiOutputPicture.h"
 #include "GuiOutputState.h"
@@ -61,6 +63,7 @@ public:
   std::vector<uint64_t> OutputModifiers(uint32_t format);
   bool SetVideoOutput(const VideoPicture* videoPicture) override;
 #ifdef HAVE_DVBRIDGE
+  float GetDisplayLatency() override;
   bool SetHDR(const VideoPicture* videoPicture) override;
   void SetColorimetry(const VideoPicture* picture, bool nativeSDRShader = false) override;
   GuiOutputChoice GuiOutputPreference() const;
@@ -126,6 +129,9 @@ protected:
   }
   bool NativePacked422() const { return UsesPacked422() && m_packedHDR; }
   virtual bool NativeVideoRoute() const { return false; }
+  void RecordVideoFlip(bool accepted, double pts);
+  CVideoFlipTiming m_videoTiming;
+  KODI::UTILS::POSIX::CFileHandle m_videoTimingFence;
   std::unique_ptr<CPascalHDR10Scanout> m_packedHDR;
   bool PrepareReference444();
   std::unique_ptr<CPascalHDR10Scanout> m_reference444;

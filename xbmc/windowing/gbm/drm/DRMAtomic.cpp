@@ -514,6 +514,7 @@ bool CDRMAtomic::DrmAtomicCommit(int fb_id, int flags, bool rendered, bool video
       (flags & DRM_MODE_ATOMIC_ALLOW_MODESET) &&
       TryCommitInitialVrr(flags))
   {
+    m_lastFlipNonBlocking = false;
     FinishRequest(true);
     return true;
   }
@@ -597,6 +598,9 @@ bool CDRMAtomic::DrmAtomicCommit(int fb_id, int flags, bool rendered, bool video
     return reject("atomic-commit", error);
   }
   m_dpHDR10Failures = 0;
+  // HDR10+ and modesets can change the flags after FlipPage requested a queued flip.
+  if (!strict && (rendered || videoLayer) && !m_commitFellBack)
+    m_lastFlipNonBlocking = (flags & DRM_MODE_ATOMIC_NONBLOCK) != 0;
   if (strict)
   {
     if (auditCommit)
@@ -903,6 +907,11 @@ bool CDRMAtomic::TestFramebuffer(struct gbm_bo* bo, bool xv36)
 
   return drmModeAtomicCommit(m_fd, request.Get(),
       DRM_MODE_ATOMIC_TEST_ONLY | DRM_MODE_ATOMIC_ALLOW_MODESET, nullptr) == 0;
+}
+
+int CDRMAtomic::DuplicateOutFence() const
+{
+  return m_outFenceFd < 0 ? -1 : fcntl(m_outFenceFd, F_DUPFD_CLOEXEC, 3);
 }
 
 void CDRMAtomic::FlipPage(struct gbm_bo* bo, bool rendered, bool videoLayer, bool async)
