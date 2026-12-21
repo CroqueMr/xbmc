@@ -845,6 +845,11 @@ void KODI::VIDEO::UPSCALER::FillOptions(const std::shared_ptr<const CSetting>&,
     current = KODI_DEFAULT;
 }
 
+bool KODI::VIDEO::UPSCALER::HasPlaybackOverride()
+{
+  return playbackSelection.HasOverride();
+}
+
 int KODI::VIDEO::UPSCALER::Get(int kodi)
 {
   return Select(playbackSelection.Fallback(), kodi);

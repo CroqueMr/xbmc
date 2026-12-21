@@ -66,6 +66,17 @@ constexpr bool IsMinorExternalEnlargement(float width, float height, float targe
   return targetWidth - width < width * 0.01f && targetHeight - height < height * 0.01f;
 }
 
+// Clipping changes the two rectangles proportionally. Remove only Kodi's zoom
+// before deciding whether the source itself needs an automatic scaler.
+inline bool ZoomOnly(float sourceWidth, float sourceHeight, float outputWidth, float outputHeight,
+                     float zoom)
+{
+  return std::isfinite(zoom) && zoom > 1.0f && sourceWidth > 0 && sourceHeight > 0 &&
+         outputWidth > 0 && outputHeight > 0 &&
+         (outputWidth > sourceWidth || outputHeight > sourceHeight) &&
+         IsMinorExternalEnlargement(sourceWidth, sourceHeight, outputWidth / zoom, outputHeight / zoom);
+}
+
 struct ExternalKey
 {
   int method, signal, sourceWidth, sourceHeight, targetWidth, targetHeight;

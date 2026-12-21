@@ -275,6 +275,11 @@ std::pair<ESCALINGMETHOD, ESCALINGMETHOD> OutputScalingMethod(
   const float height = geometry.crop[3] - geometry.crop[1];
   const float targetWidth = geometry.placement[2] - geometry.placement[0];
   const float targetHeight = geometry.placement[3] - geometry.placement[1];
+  // Both hardware and software layers reach this final physical crop.
+  if (UseKodiZoom(width, height, targetWidth, targetHeight))
+    return {layer.scalingMethod,
+            UsesShaderHooks(layer.scalingMethod) ? layer.autoScalingMethod : VS_SCALINGMETHOD_MAX};
+
   if (!Enlarges(width, height, targetWidth, targetHeight))
     return {UsesShaderHooks(layer.scalingMethod) ? layer.autoScalingMethod : layer.scalingMethod,
             VS_SCALINGMETHOD_MAX};
@@ -2005,7 +2010,7 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareHDR10AIFrame(const Layer& base,
     const auto& analysis = m_context->HDR10AI();
     const bool correctedGuidance=curve && !cb1_hdr10_ai_curve_identity(curve);
     const bool wholeSource = DVBRIDGE::HDR10PlusDVWholeSource(
-        geometry.crop, geometry.source_width, geometry.source_height);
+        geometry.crop, geometry.source_width, geometry.source_height, geometry.full_source_zoom);
     if (policy.mode != DVBRIDGE_MODE_STANDARD || !(prediction.source_flags&CB1_SOURCE_HDR10PLUS) ||
         !analysis.Current(base.binding, preferences) || !analysis.Describes(base.binding, prediction) ||
         (correctedGuidance && (!analysis.DescribesAt(base.binding,prediction,base.pts) ||
@@ -2040,6 +2045,7 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareHDR10AIFrame(const Layer& base,
   const bool asyncSetting = m_context->AsyncPreparation(base.binding.stream);
   const auto scalingMethod = OutputScalingMethod(base, geometry);
   const bool sameGeometry = m_geometryKnown &&
+      geometry.full_source_zoom == m_sourceGeometry.full_source_zoom &&
       geometry.source_width == m_sourceGeometry.source_width &&
       geometry.source_height == m_sourceGeometry.source_height &&
       geometry.x == m_sourceGeometry.x && geometry.y == m_sourceGeometry.y &&
@@ -3100,6 +3106,11 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareFrame(const Layer& base, const 
   }
   dvbridge_renderer_set_reference_el_source(m_renderer,&referenceEL);
   const auto scalingMethod = OutputScalingMethod(base, geometry);
+  // An explicit bilinear selection can use the same fused path.
+  geometry.linear_zoom = scalingMethod.first == VS_SCALINGMETHOD_LINEAR && !curve &&
+                         dvbridge_mode_native_reference(policy.mode) &&
+                         geometry.full_source_zoom &&
+                         dvbridge_geometry_native_zoom(geometry);
   if (policy.mode == DVBRIDGE_MODE_HDR10PLUS && !m_hdr10plusSubmits)
     DVBRIDGE::DiagnosticReserveProgress();
   if (dvbridge_mode_native_reference(policy.mode) && !allowPacked && !curve)
@@ -3122,6 +3133,7 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareFrame(const Layer& base, const 
       policy.mode);
   const bool sameGeometry = geometry.source_width == m_sourceGeometry.source_width &&
       geometry.ignore_l5 == m_sourceGeometry.ignore_l5 &&
+      geometry.linear_zoom == m_sourceGeometry.linear_zoom &&
       geometry.source_height == m_sourceGeometry.source_height &&
       geometry.x == m_sourceGeometry.x && geometry.y == m_sourceGeometry.y &&
       geometry.width == m_sourceGeometry.width && geometry.height == m_sourceGeometry.height &&
@@ -3671,6 +3683,9 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareCurveFrame(
   dvbridge_gl_frame imported{};
   if (!ImportDVLayer(&imported,m_gl->gpu,base,nullptr,true))
     return FrameStatus::Failed;
+  m_spatialMethod = OutputScalingMethod(base, geometry);
+  m_context->SetSpatialMethod(m_spatialMethod.first, m_spatialMethod.second,
+                              policy.mode == DVBRIDGE_MODE_HDR10_EXPERT, base.binding.stream);
   m_context->Retain(base.lease, nullptr);
   m_direct = dvbridge_render_circuit_curve(m_renderer, &policy, &config, &m_pendingIdentity,
       &imported.frame, base.pts, geometry, m_scanout, true, m_hdr10Limited, m_outputBits);

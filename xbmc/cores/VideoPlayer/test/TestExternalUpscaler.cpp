@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "cores/VideoPlayer/VideoRenderers/ExternalUpscaler.h"
 #include "cores/VideoPlayer/VideoRenderers/NativeSpatialSource.h"
+#include "cores/VideoPlayer/VideoRenderers/UpscalerPlaybackSelection.h"
 
 #include <gtest/gtest.h>
 
@@ -15,6 +16,51 @@ TEST(TestExternalUpscaler, UsesTextureAndVideoRectNotRaster)
   EXPECT_EQ(request->key.sourceHeight, 1088);
   EXPECT_EQ(request->key.targetWidth, 3840);
   EXPECT_EQ(request->key.targetHeight, 2139); // libplacebo rounds endpoints independently
+}
+
+TEST(TestExternalUpscaler, PlaybackOverrideIsDistinctFromAnAutomaticRule)
+{
+  PlaybackSelection selection;
+  Policy policy;
+  policy.rule = Rule::Resolution;
+  policy.upper = EXTERNAL_LAST;
+  const auto token = selection.BeginPolicy(policy);
+  EXPECT_FALSE(selection.HasOverride());
+  EXPECT_EQ(selection.Preferred(true), EXTERNAL_LAST);
+
+  // The same filter selected by hand must remain available during a native zoom.
+  ASSERT_TRUE(selection.Set(token, EXTERNAL_LAST));
+  EXPECT_TRUE(selection.HasOverride());
+  EXPECT_FALSE(selection.Preferred(true));
+  EXPECT_EQ(selection.Fallback(), EXTERNAL_LAST);
+
+  ASSERT_TRUE(selection.Set(token, -1));
+  EXPECT_TRUE(selection.HasOverride());
+  EXPECT_EQ(selection.Fallback(), -1);
+  selection.End(token);
+  EXPECT_FALSE(selection.HasOverride());
+  EXPECT_FALSE(selection.Set(token, EXTERNAL_LAST));
+  EXPECT_FALSE(selection.HasOverride());
+}
+
+TEST(TestExternalUpscaler, ZoomDoesNotPromoteNativeContentToAnUpscale)
+{
+  for (const float zoom : {1.01f, 1.10f, 1.15f, 1.35f, 2.0f})
+  {
+    // Both uncut destinations and clipped source rectangles occur in Kodi.
+    EXPECT_TRUE(ZoomOnly(3840, 2160, 3840 * zoom, 2160 * zoom, zoom));
+    EXPECT_TRUE(ZoomOnly(3840 / zoom, 2160 / zoom, 3840, 2160, zoom));
+    EXPECT_TRUE(ZoomOnly(1920 / zoom, 1080 / zoom, 1920, 1080, zoom));
+    EXPECT_FALSE(ZoomOnly(1920 / zoom, 1080 / zoom, 3840, 2160, zoom));
+    EXPECT_FALSE(ZoomOnly(1280, 720, 1920 * zoom, 1080 * zoom, zoom));
+  }
+
+  EXPECT_TRUE(ZoomOnly(3840, 1600, 5184, 2160, 1.35f));
+  EXPECT_TRUE(ZoomOnly(3832, 1600, 5184, 2164, 1.35f));
+  EXPECT_FALSE(ZoomOnly(3840, 1600, 3840, 2160, 1.0f));
+  EXPECT_FALSE(ZoomOnly(3840, 2160, 1920, 1080, 1.35f));
+  EXPECT_FALSE(ZoomOnly(0, 2160, 3840, 2160, 1.35f));
+  EXPECT_FALSE(ZoomOnly(3840, 2160, 5184, 2916, INFINITY));
 }
 
 TEST(TestExternalUpscaler, NativeAndDownscaleNeverRequestModel)

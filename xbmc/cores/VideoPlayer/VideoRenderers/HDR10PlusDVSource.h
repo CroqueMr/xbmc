@@ -9,10 +9,17 @@ extern "C"
 
 namespace DVBRIDGE
 {
-inline bool HDR10PlusDVWholeSource(const float (&crop)[4], int width, int height)
+inline bool HDR10PlusDVWholeSource(const float (&crop)[4], int width, int height,
+                                   bool fullSourceZoom = false)
 {
-  return width > 0 && height > 0 && crop[0] == 0 && crop[1] == 0 &&
-      ((!crop[2] && !crop[3]) || (crop[2] == width && crop[3] == height));
+  if (width <= 0 || height <= 0)
+    return false;
+  if (fullSourceZoom)
+    return crop[0] >= 0 && crop[1] >= 0 && crop[2] <= width && crop[3] <= height &&
+           crop[0] < crop[2] && crop[1] < crop[3];
+
+  return crop[0] == 0 && crop[1] == 0 &&
+         ((!crop[2] && !crop[3]) || (crop[2] == width && crop[3] == height));
 }
 
 // Serial and SourceBinding picture belong to different captured-owner counters.
