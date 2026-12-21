@@ -40,6 +40,8 @@ public:
   void AllowNativeHDR10Fallback() { m_req->allowNativeHDR10Fallback = true; }
   bool LastPageBusy() const { return m_lastPageBusy; }
   bool LastPageAccepted() const { return m_lastPageAccepted; }
+  bool LastFlipNonBlocking() const { return m_lastFlipNonBlocking; }
+  int DuplicateOutFence() const;
   bool IsSDRRestorePending() const { return m_sdrRestorePending; }
   void SetSDRRestorePending(bool pending)
   {
@@ -186,6 +188,7 @@ private:
   void ResetCB1Timing(bool discardSample = true);
   void ResetCB1PresentationTime() { m_cb1CompletedNs = m_cb1PreviousCompletedNs = 0; }
   bool m_lastPageAccepted{};
+  bool m_lastFlipNonBlocking{};
   bool m_active = true;
   bool m_propertyFailure = false;
   bool m_dvRestoring = false;

@@ -23,6 +23,8 @@ on:
       - 'xbmc/windowing/gbm/TVLedEdidRecovery.h'
       - 'xbmc/windowing/gbm/drm/DRMConnector.*'
       - 'tools/test_tvled_edid_recovery.cpp'
+      - 'tools/test_video_flip_timing.cpp'
+      - 'xbmc/windowing/gbm/VideoFlipTiming.h'
       - 'xbmc/cores/VideoPlayer/VideoRenderers/RenderManager.cpp'
       - 'xbmc/dialogs/DVPlaybackModes.cpp'
       - 'xbmc/network/httprequesthandler/HTTPStudioHandler.cpp'
@@ -42,6 +44,10 @@ jobs:
           g++ -std=c++20 -Wall -Wextra -Werror -Ixbmc xbmc/cores/VideoPlayer/test/TestExternalUpscaler.cpp \
             -lgtest_main -lgtest -pthread -o "$RUNNER_TEMP/test-upscaler"
           "$RUNNER_TEMP/test-upscaler"
+      - name: Check GBM video presentation timing
+        run: |
+          g++ -std=c++20 -Wall -Wextra -Werror -Ixbmc tools/test_video_flip_timing.cpp -o "$RUNNER_TEMP/flip-timing"
+          "$RUNNER_TEMP/flip-timing"
       - name: Check TV-led EDID recovery across chapter changes
         run: |
           g++ -std=c++20 -Wall -Wextra -Werror -Ixbmc tools/test_tvled_edid_recovery.cpp -o "$RUNNER_TEMP/tvled"
