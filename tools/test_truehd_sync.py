@@ -30,8 +30,10 @@ class TrueHDSync(unittest.TestCase):
 using namespace std::chrono_literals;
 namespace XbmcThreads {
 template <typename = void> struct EndTime {
-  void Set(std::chrono::milliseconds) {}
-  bool IsTimePast() const { return false; }
+  static inline std::chrono::milliseconds now{0};
+  std::chrono::milliseconds end{0};
+  void Set(std::chrono::milliseconds interval) { end = now + interval; }
+  bool IsTimePast() const { return now >= end; }
   auto GetStartTime() const { return std::chrono::steady_clock::time_point{}; }
 };
 }
@@ -114,12 +116,31 @@ void check(int sign, Mode mode, CAEStreamInfo::Type codec, double residual) {
     assert(stream.m_syncState == CAESyncInfo::SYNC_INSYNC);
   }
 }
+// A measurement due during the adjustment still shows the packets dropped so far.
+void check_adjustment_kept() {
+  Clock clock;
+  Packet input;
+  CSampleBuffer audio{&input};
+  Format format;
+  Buffers media{format, {&audio}};
+  CActiveAE engine{MODE_RAW, format, {}, &media};
+  CActiveAEStream stream{&clock, &media, format};
+  stream.m_syncError.Correction(engine.Sample(-120.0));
+  engine.SyncStream(&stream);
+  XbmcThreads::EndTime<>::now += 100ms;
+  stream.m_syncError.Add(engine.Sample(-120.0));
+  input.nb_samples = 960;
+  engine.SyncStream(&stream);
+  unsigned int time;
+  assert(stream.m_syncError.GetLastError(time) == -36.0);
+}
 int main() {
   for (int sign : {-1, 1}) {
     check(sign, MODE_RAW, CAEStreamInfo::DTS, 110);
     check(sign, PCM, CAEStreamInfo::STREAM_TYPE_TRUEHD, 100);
     check(sign, MODE_RAW, CAEStreamInfo::STREAM_TYPE_TRUEHD, 45);
   }
+  check_adjustment_kept();
 }
 '''
         driver = driver.replace('@CONSTANTS@', constants).replace('@ACCUMULATOR@', accumulator)
