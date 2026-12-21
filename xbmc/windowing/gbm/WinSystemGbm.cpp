@@ -20,6 +20,8 @@
 #include "drm/DRMAtomic.h"
 #include "drm/DRMDepthHandoff.h"
 #ifdef HAVE_DVBRIDGE
+#include "cores/VideoPlayer/DVDCodecs/Video/DVPlaybackInfo.h"
+#include "cores/VideoProcessingInfo.h"
 #include "drm/DVBridgeState.h"
 #include "utils/DVBridgeDiagnosticLog.h"
 #endif
@@ -2749,6 +2751,109 @@ CWinSystemGbm::SDRBT2020Support CWinSystemGbm::GetSDRBT2020Support(bool nativeFo
   if (!m_info || !m_info->SupportsColorimetry(target))
     return SDRBT2020Support::Display;
   return SDRBT2020Support::Available;
+}
+
+namespace
+{
+OutputRequest RequestedSignal(const VideoProcessingInfo& data,
+                              const CDRMConnector::OutputProperties& props,
+                              bool packedTen)
+{
+  const auto& output = data.output;
+  if (output.flags && output.lldv)
+  {
+    using Encoding = VideoProcessingInfo::PlayerLed::Encoding;
+    const auto encoding = output.lldv->encoding;
+    return {encoding == Encoding::RGB ? OUTPUT_RGB :
+            encoding == Encoding::YCbCr444 ? OUTPUT_444 : OUTPUT_422, output.bits};
+  }
+  if (output.flags & CDVPlaybackInfo::HDMI)
+    return {OUTPUT_RGB, 8};
+
+  // The committed guards describe Kodi's request. max bpc is only a ceiling.
+  if (data.outputType == VideoOutputType::HDR10 || data.outputType == VideoOutputType::HDR10Plus)
+  {
+    auto request = HdrRequest(props.hdr, packedTen);
+    if (!request.format)
+      request.format = props.requestedColour;
+    return request;
+  }
+  if (data.outputType == VideoOutputType::SDR)
+  {
+    const auto mode = props.sdr;
+    if (mode && mode <= 8)
+    {
+      const auto depth = mode == 2 || mode == 5 || mode == 7 ? 8u :
+                         mode == 3 || mode == 6 || mode == 8 ? 10u : 0u;
+      return {mode <= 3 ? OUTPUT_444 : OUTPUT_RGB, depth};
+    }
+    const auto guard = props.wideSDR;
+    if (guard >= 2 && guard <= 7)
+      return {guard >= 4 && guard <= 6 ? OUTPUT_444 : OUTPUT_RGB,
+              guard == 2 || guard == 5 ? 8u : guard == 3 || guard == 6 ? 10u : 0u};
+  }
+  return {props.requestedColour, 0};
+}
+} // namespace
+
+OutputSample CWinSystemGbm::ReadOutputSample(const VideoProcessingInfo& data) const
+{
+  const auto drm = std::dynamic_pointer_cast<CDRMAtomic>(m_DRM);
+  auto* connector = drm ? drm->GetConnector() : nullptr;
+  if (!connector || !drm->GetCrtc() || !drm->IsActive())
+    return {};
+
+  const auto epoch = GuiConnectorEpoch();
+  const auto& output = data.output;
+  if (!epoch.first || (output.lldv && (output.lldv->connectorId != epoch.first ||
+                                        output.lldv->edidGeneration != epoch.second)))
+    return {};
+
+  const auto crtc = drm->GetCrtc()->GetCrtcId();
+  const auto props = connector->ReadOutputProperties(crtc);
+  if (!props || epoch != GuiConnectorEpoch())
+    return {};
+
+  OutputSample sample;
+  sample.request = RequestedSignal(data, *props, PackedHDR10TenBit());
+  sample.minimum = sample.request.preferred &&
+                   (props->hdr == 1 || data.outputType == VideoOutputType::HDR10Plus ||
+                    (output.flags && output.minimumLinkBits && !output.lldv));
+  sample.link = DecodeOutput(props->signal);
+  sample.connection = sample.link.hdmi ? "HDMI" : GetStudioConnectorType();
+  if (const auto* mode = drm->GetCommittedMode())
+  {
+    sample.width = mode->hdisplay;
+    sample.height = mode->vdisplay;
+    sample.interlaced = mode->flags & DRM_MODE_FLAG_INTERLACE;
+    sample.refresh = drm->GetCommittedRefreshRate();
+  }
+
+  // Diagnostic consumers poll at UI cadence. Never query DRM on a video flip.
+  if (DVBRIDGE::DiagnosticsEnabled())
+  {
+    const auto& request = sample.request;
+    const auto& link = sample.link;
+    const std::array<uint64_t, 9> key{epoch.first, epoch.second, crtc, output.stream,
+                                     output.selectionRevision, request.format, request.bits,
+                                     props->signal, static_cast<uint64_t>(sample.refresh * 1000)};
+    bool changed;
+    {
+      std::lock_guard lock(m_lldvEdidMutex);
+      changed = key != m_lastOutputLog;
+      m_lastOutputLog = key;
+    }
+    if (changed)
+      DVBRIDGE::DiagnosticEssentialLog(LOGINFO,
+          "CB1 output connector={} epoch={} crtc={} stream={} selection={} mode={}x{} hz={:.3f} "
+          "request={} bits={} source={} format={} bpc={} colour={} range={} eotf={} packed={} fallback={}",
+          epoch.first, epoch.second, crtc, output.stream, output.selectionRevision, sample.width,
+          sample.height, sample.refresh, request.format ? OutputFormatName(request.format) : "Auto",
+          request.bits, link.readBack ? "readback" : link.format ? "programmed" : "unavailable",
+          OutputFormatName(link.format), link.bits, sample.ColourSpace(), link.range, link.eotf,
+          link.packed, sample.Fallback());
+  }
+  return sample;
 }
 
 std::string CWinSystemGbm::GetStudioConnectorType() const

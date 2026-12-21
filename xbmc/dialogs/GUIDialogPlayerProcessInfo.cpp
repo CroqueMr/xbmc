@@ -46,6 +46,7 @@
 #ifdef HAVE_GBM
 #include "jobs/JobManager.h"
 #include "utils/DVNvidiaRenderUsage.h"
+#include "windowing/gbm/OutputSignal.h"
 #include "windowing/gbm/WinSystemGbm.h"
 #endif
 #endif
@@ -231,6 +232,83 @@ const std::string& Text(unsigned id)
 {
   return CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(id);
 }
+
+struct OutputReport
+{
+  std::string connection;
+  std::string display;
+  std::string requested;
+  std::string actual;
+  std::string colour;
+  std::string container;
+  bool readBack{};
+  bool minimum{};
+};
+
+#ifdef HAVE_GBM
+using namespace KODI::WINDOWING::GBM;
+
+std::string SignalFormat(unsigned format, unsigned bits, bool fallback = false)
+{
+  std::string value = format ? OutputFormatName(format) : Text(40984);
+  if (bits)
+  {
+    auto depth = StringUtils::Format("{}-bit", bits);
+    if (fallback)
+      depth = "[COLOR FFF2C46D]" + depth + " " + Text(41637) + "[/COLOR]";
+    value += " · " + depth;
+  }
+  return value;
+}
+
+OutputReport ReadOutputReport(const VideoProcessingInfo& data)
+{
+  OutputReport report;
+  auto* window = dynamic_cast<CWinSystemGbm*>(CServiceBroker::GetWinSystem());
+  if (!window)
+    return report;
+  const auto sample = window->ReadOutputSample(data);
+  if (sample.connection.empty())
+    return report;
+
+  if (sample.refresh > 0)
+    report.display = StringUtils::Format("{}x{}{} / {:.3f} Hz", sample.width, sample.height,
+                                        sample.interlaced ? "i" : "p", sample.refresh);
+
+  const auto& output = data.output;
+  const auto& request = sample.request;
+  const auto& link = sample.link;
+  report.minimum = sample.minimum && !request.format;
+  report.requested = request.preferred && !request.format ? Text(41760)
+                                                          : SignalFormat(request.format, request.bits);
+  report.connection = sample.connection;
+  if (!link.format)
+    return report;
+
+  report.readBack = link.readBack;
+  report.actual = SignalFormat(link.format, link.bits, sample.Fallback());
+  report.colour = sample.ColourSpace();
+  const auto append = [&](const std::string& value) {
+    if (!report.colour.empty())
+      report.colour += " · ";
+    report.colour += value;
+  };
+  if (link.eotf == 2 || link.eotf == 3)
+    append(link.eotf == 2 ? "PQ" : "HLG");
+  if (link.range)
+    append(Text(link.range == 1 ? 41755 : 41754));
+
+  if (link.packed)
+    report.container = SignalFormat(OUTPUT_RGB, 8);
+  else if (output.flags && output.format)
+  {
+    const auto plane = CDVPlaybackInfo::Transport(output.format);
+    if (plane != StringUtils::Format("RGB 4:4:4 / {}-bit", link.bits) || link.format != OUTPUT_RGB)
+      report.container = plane;
+  }
+  return report;
+}
+#endif
 
 // RPU primaries indexes of L9 and L10, as dovi_tool and MediaInfo decode them.
 std::string RPUPrimaries(unsigned index)
@@ -434,6 +512,21 @@ void CGUIDialogPlayerProcessInfo::RefreshInfo()
     if (active && data.output.width && data.output.height && data.output.refresh>0)
       SetProperty("DV.Display", StringUtils::Format("{}x{} / {:.3f} Hz",
           data.output.width,data.output.height,data.output.refresh));
+#ifdef HAVE_GBM
+    const auto report = ReadOutputReport(data);
+#else
+    const OutputReport report;
+#endif
+    if (!report.display.empty())
+      SetProperty("DV.Display", report.display);
+    SetProperty("DV.LinkType", report.connection);
+    SetProperty("DV.LinkRequest", report.requested.empty() ? Text(40851) : report.requested);
+    SetProperty("DV.LinkMinimum", report.minimum);
+    SetProperty("DV.LinkLabel", Text(report.readBack || report.actual.empty() ? 41758 : 41759));
+    SetProperty("DV.LinkFormat", report.actual.empty() ? Text(40851) : report.actual);
+    SetProperty("DV.LinkColour", report.colour.empty() ? Text(40851) : report.colour);
+    SetProperty("DV.LinkScanout", report.container);
+    SetProperty("DV.Tunnel", (active & CDVPlaybackInfo::HDMI) && !lldv);
     const auto cpu = CServiceBroker::GetCPUInfo();
     SetProperty("DV.CPU", cpu ? StringUtils::Format("{} %", cpu->GetUsedPercentage()) : "N/A");
     // Sampled here: System.Memory parses /proc/meminfo on every frame it is displayed.
@@ -547,11 +640,12 @@ void CGUIDialogPlayerProcessInfo::RefreshInfo()
     };
     SetProperty("DV.Fallback", active && data.output.fallback ? reasonText(data.output.reason) :
         data.nativeHDR10PlusFallbackLabel ? localizer.Get(data.nativeHDR10PlusFallbackLabel) : "");
-    SetProperty("DV.MinimumLinkBits", active && data.output.minimumLinkBits ?
-        StringUtils::Format("{}-bit",data.output.minimumLinkBits) : "");
+    const auto minimumBits = active && data.output.minimumLinkBits ? data.output.minimumLinkBits :
+                             report.minimum ? 10 : 0;
+    SetProperty("DV.MinimumLinkBits", minimumBits ? StringUtils::Format("{}-bit", minimumBits) : "");
     SetProperty("DV.Transport", active ? CDVPlaybackInfo::Transport(data.output.format) : "");
     using LldvEncoding = VideoProcessingInfo::PlayerLed::Encoding;
-    SetProperty("DV.HdmiFormat", lldv ?
+    SetProperty("DV.HdmiFormat", lldv && !report.requested.empty() ?
         (data.output.lldv->encoding == LldvEncoding::RGB ? "RGB" :
          data.output.lldv->encoding == LldvEncoding::YCbCr444 ? "YCbCr 4:4:4" :
          data.output.lldv->forcedTransport ? localizer.Get(41339) : "YCbCr 4:2:2") : "");

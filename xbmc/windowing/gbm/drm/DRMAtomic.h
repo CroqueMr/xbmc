@@ -68,6 +68,10 @@ public:
   bool HDR10PlusActive() const { return m_hdr10plusActive; }
   bool TestFramebuffer(struct gbm_bo* bo, bool xv36 = false);
   bool IsSelectedModeCommitted() const;
+  const drmModeModeInfo* GetCommittedMode() const
+  {
+    return m_active && m_committedMode.clock ? &m_committedMode : nullptr;
+  }
   float GetCommittedRefreshRate() const
   {
     return m_active && m_committedMode.clock ? ModeRefreshRate(m_committedMode) : 0.0f;

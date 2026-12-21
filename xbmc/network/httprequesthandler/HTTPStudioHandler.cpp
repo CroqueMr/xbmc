@@ -32,8 +32,6 @@
 #include "windowing/GraphicContext.h"
 #ifdef HAVE_GBM
 #include "windowing/gbm/WinSystemGbm.h"
-#include "windowing/gbm/SDROutputGamut.h"
-#include "windowing/gbm/drm/DRMAtomic.h"
 #include "utils/StringUtils.h"
 #endif
 #include "cores/VideoPlayer/CB1ToneCurveRuntime.h"
@@ -394,55 +392,43 @@ Json StudioVideoInfo(const Json& player, const Json& observation)
     signal["height"] = resolution.iScreenHeight;
     signal["hz"] = resolution.fRefreshRate;
   }
-  if (*info.outputType==VideoOutputType::HDR10 && output.minimumLinkBits==12)
-  {
-    signal["linkFormat"] = "YCbCr 4:2:2";
-    signal["linkBits"] = output.minimumLinkBits;
-  }
 #ifdef HAVE_GBM
   if (const auto* window = dynamic_cast<KODI::WINDOWING::GBM::CWinSystemGbm*>(CServiceBroker::GetWinSystem()))
   {
-    signal["connector"] = window->GetStudioConnectorType();
-    const auto drm = std::dynamic_pointer_cast<KODI::WINDOWING::GBM::CDRMAtomic>(window->GetDrm());
-    if (drm)
+    using KODI::WINDOWING::GBM::OutputFormatName;
+    const auto sample = window->ReadOutputSample(info);
+    const auto& link = sample.link;
+    signal["connector"] = sample.connection;
+    if (sample.refresh > 0)
     {
-      const auto refresh = drm->GetCommittedRefreshRate();
-      if (refresh > 0)
-        signal["committedHz"] = refresh;
-      const auto* connector=drm->GetConnector();
-      if (*info.outputType == VideoOutputType::HDR10 && connector)
-      {
-        const auto mode = connector->ReadPropertyValue("DVBRIDGE_HDR10_DEEP_COLOR").value_or(0);
-        if (mode == 2 || mode == 3 || mode == 4 || mode == 5)
-        {
-          signal["linkFormat"] = mode == 3 || mode == 5 ? "YCbCr 4:4:4" : "YCbCr 4:2:2";
-          signal["linkBits"] = mode == 5 || (mode == 2 && !window->PackedHDR10TenBit()) ? 12 : 10;
-        }
-      }
-      if (*info.outputType==VideoOutputType::SDR && connector)
-      {
-        const auto mode=connector->ReadPropertyValue(
-            KODI::WINDOWING::GBM::SDR_BT2020_DEEP_COLOR).value_or(0);
-        const auto depth=KODI::WINDOWING::GBM::SDRHDMIDepthForGuard(mode);
-        if (depth)
-        {
-          signal["linkFormat"] = "RGB 4:4:4";
-          signal["linkBits"] = depth;
-        }
-      }
+      signal["width"] = sample.width;
+      signal["height"] = sample.height;
+      signal["committedHz"] = sample.refresh;
+      signal["hz"] = sample.refresh;
+      signal["interlaced"] = sample.interlaced;
+    }
+    if (!sample.connection.empty())
+    {
+      signal["requestedFormat"] = OutputFormatName(sample.request.format);
+      signal["requestedBits"] = sample.request.bits;
+      signal["preferred"] = sample.request.preferred;
+      signal["minimum"] = sample.minimum;
+    }
+    if (link.format)
+    {
+      signal["linkFormat"] = OutputFormatName(link.format);
+      signal["linkBits"] = link.bits;
+      signal["linkSource"] = link.readBack ? "readback" : "programmed";
+      signal["linkGamut"] = sample.ColourSpace();
+      signal["linkRange"] = link.range == 1 ? "Limited" : link.range == 2 ? "Full" : "";
+      signal["linkEotf"] = link.eotf == 2 ? "PQ" : link.eotf == 3 ? "HLG" : "";
+      signal["packed"] = link.packed;
+      signal["fallback"] = sample.Fallback();
     }
   }
 #endif
-  if (output.lldv)
-  {
-    const auto& lldv = *output.lldv;
-    using Encoding = VideoProcessingInfo::PlayerLed::Encoding;
-    signal["linkFormat"] = lldv.encoding == Encoding::RGB ? "RGB" :
-        lldv.encoding == Encoding::YCbCr444 ? "YCbCr 4:4:4" : "YCbCr 4:2:2";
-    signal["linkBits"] = output.minimumLinkBits;
-    if (output.bits)
-      signal["payloadBits"] = output.bits;
-  }
+  if (output.lldv && output.bits)
+    signal["payloadBits"] = output.bits;
   if (*tunnel) signal["tunnel"] = tunnel;
   signal["scanout"] = CDVPlaybackInfo::Transport(output.format);
   // The snapshot and all player fields must still belong to this playback.

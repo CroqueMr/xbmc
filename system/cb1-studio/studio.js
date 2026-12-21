@@ -340,8 +340,8 @@ function studioSignalLabels(video,locale,text=value=>value){
       join(codecName,bitDepth(input.bits),[input.gamut,input.transfer].filter(Boolean).join(' ')) ],
     [ [output.format?text(output.format):'',output.gamut].filter(Boolean).join(' '),
       join(resolution(output),unit(output.hz,'Hz')),
-      join(output.connector,output.tunnel,output.linkFormat,bitDepth(output.linkBits),
-        output.linkFormat?'':output.scanout?.replace(' / ',' \u00b7 ')) ]
+      join(output.connector,output.tunnel,output.linkSource?output.linkFormat:text('Unavailable'),
+        output.linkSource?bitDepth(output.linkBits):'',output.linkSource==='programmed'?text('Programmed'):'') ]
   ];
 }
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -3497,12 +3497,18 @@ function startStudio() {
     const rows=signal?[
       field('Resolution',signal.width&&signal.height?signal.width+' × '+signal.height:''),
       field('Refresh rate',rate?num(rate)+' Hz':''),
-      field('HDMI format',signal.linkFormat),
-      field('Bit depth',signal.linkBits?signal.linkBits+'-bit':''),
+      field('Requested',signal.requestedFormat===undefined?t('Unavailable'):
+        signal.preferred&&!signal.minimum&&!signal.requestedFormat?t('Auto · 10-bit preferred'):
+        [signal.requestedFormat||t('Auto'),signal.requestedBits?
+          (signal.minimum?'≥ ':'')+signal.requestedBits+'-bit':''].filter(Boolean).join(' · ')),
+      field(signal.linkSource==='programmed'?'Programmed':'Actual',signal.linkSource?
+        [signal.linkFormat,signal.linkBits+'-bit',signal.fallback?t('Fallback'):''].filter(Boolean).join(' · '):
+        t('Unavailable')),
       field('Dolby Vision precision',signal.payloadBits&&signal.payloadBits!==signal.linkBits?
         signal.payloadBits+'-bit':''),
       field('Scanout',signal.scanout),
-      field('Colour gamut',signal.committedGamut),
+      field('Colour',signal.tunnel||[signal.linkGamut,signal.linkEotf,signal.linkRange?
+        t(signal.linkRange):''].filter(Boolean).join(' · ')||t('Unavailable')),
       field('Connection',signal.connector)
     ].join(''):'';
     const html=signal?.format?'<strong class="output-signal-type">'+esc(t(signal.format))+'</strong>'+

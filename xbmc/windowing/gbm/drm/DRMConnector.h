@@ -31,6 +31,13 @@ public:
   std::string GetStatus();
   std::string GetName();
 
+  struct OutputProperties
+  {
+    uint64_t signal{}, hdr{}, sdr{}, wideSDR{};
+    unsigned requestedColour{};
+  };
+  std::optional<OutputProperties> ReadOutputProperties(uint32_t crtcId) const;
+
   uint32_t GetEncoderId() const { return m_connector->encoder_id; }
   uint32_t* GetConnectorId() const { return &m_connector->connector_id; }
   int GetModesCount() const { return m_connector->count_modes; }
