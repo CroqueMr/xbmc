@@ -622,6 +622,7 @@ bool CDRMUtils::OpenDrm(bool needConnector)
     CLog::LogF(LOGDEBUG, "Opened device: {}", device->nodes[DRM_NODE_PRIMARY]);
 
     drmVersionPtr version = drmGetVersion(m_fd);
+    m_isI915 = version && version->name && strcmp(version->name, "i915") == 0;
     if (version)
     {
 #ifdef HAVE_DVBRIDGE

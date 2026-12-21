@@ -50,6 +50,41 @@ std::map<drmModeConnection, std::string> connectorStatusNames = {
 
 } // namespace
 
+std::optional<CDRMConnector::OutputProperties> CDRMConnector::ReadOutputProperties(
+    uint32_t crtcId) const
+{
+  // Read the guards and the encoder on the same connection under one
+  // modeset lock. The cached EDID can outlive a physical disconnection.
+  std::unique_ptr<drmModeObjectProperties, DrmModeObjectPropertiesDeleter> values(
+      drmModeObjectGetProperties(m_fd, GetId(), DRM_MODE_OBJECT_CONNECTOR));
+  if (!values || !crtcId)
+    return {};
+  const auto find = [&](std::string_view name) -> std::optional<uint64_t> {
+    const auto id = GetPropertyId(name);
+    if (id)
+      for (uint32_t i = 0; i < values->count_props; ++i)
+        if (values->props[i] == id)
+          return values->prop_values[i];
+    return {};
+  };
+  if (find("CRTC_ID") != crtcId || find("EDID") != GetPropertyValue("EDID"))
+    return {};
+
+  OutputProperties props;
+  props.signal = find("CB1_OUTPUT_STATE").value_or(0);
+  props.hdr = find("DVBRIDGE_HDR10_DEEP_COLOR").value_or(0);
+  props.sdr = find("CB1_SDR_HDMI_FORMAT").value_or(0);
+  props.wideSDR = find("CB1_SDR_BT2020_DEEP_COLOR").value_or(0);
+  if (const auto preference = find("color format"))
+  {
+    constexpr const char* names[] = {"RGB", "YUV 4:4:4", "YUV 4:2:2", "YUV 4:2:0"};
+    for (unsigned i = 0; i < std::size(names); ++i)
+      if (preference == GetPropertyEnumValue("color format", names[i]))
+        props.requestedColour = i + 1;
+  }
+  return props;
+}
+
 CDRMConnector::CDRMConnector(int fd, uint32_t connector)
   : CDRMObject(fd), m_connector(drmModeGetConnector(m_fd, connector))
 {

@@ -1,0 +1,94 @@
+"""Exercise the actual Player Info decoder without a display server."""
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+
+class OutputSignal(unittest.TestCase):
+    def test_requested_versus_observed(self):
+        source = r'''
+#include "windowing/gbm/OutputSignal.h"
+#include <cassert>
+#include <initializer_list>
+using namespace KODI::WINDOWING::GBM;
+int main()
+{
+  constexpr unsigned actual = 0x01220000, programmed = 0x01120000;
+  constexpr auto hdr = HdrRequest(0, false);
+  static_assert(hdr.preferred && hdr.bits == 10);
+  static_assert(HdrRequest(2, true).bits == 10 && HdrRequest(2, false).bits == 12);
+  static_assert(HdrRequest(4, false).format == 3 && HdrRequest(3, false).format == 2);
+  static_assert(HdrRequest(5, false).bits == 12);
+  for (auto value : {0u, 0xffffffffu, 0x02220081u, 0x01320081u, actual | 0x80u,
+                     actual | 0x85u, actual | 0x91u, actual | 0x80000u, actual | 0x10081u})
+    assert(!DecodeOutput(value).format);
+  for (unsigned fmt = 1; fmt <= 4; ++fmt)
+    for (unsigned bits : {6, 8, 10, 12, 16})
+    {
+      const auto raw = fmt | bits << 4;
+      auto hw = DecodeOutput(actual | raw);
+      assert(hw.hdmi && hw.readBack && hw.format == fmt && hw.bits == bits);
+      assert(hw.Mismatch(hdr) == (bits < 10));
+      assert(!DecodeOutput(programmed | raw).Mismatch(hdr));
+      assert(!hw.Mismatch({fmt, bits}) && !hw.Mismatch({}));
+    }
+  OutputSample sample;
+  sample.link = DecodeOutput(actual | 0x81);
+  sample.request = hdr;
+  assert(sample.Fallback());
+  sample.minimum = true;
+  assert(!sample.Fallback() && sample.link.Mismatch(sample.request));
+  // 4:2:2 words tunnelled over an RGB8 plane. The depth of the packed
+  // payload cannot be measured from the AVI InfoFrame or the plane.
+  const auto packed = DecodeOutput(actual | 0x100c3);
+  assert(packed.packed && packed.format == 3 && !packed.readBack);
+  assert(!packed.Mismatch({3, 10}));
+  const auto y444 = DecodeOutput(actual | 0x96a2);
+  assert(y444.space == 3 && y444.range == 1 && y444.eotf == 2);
+  assert(y444.Mismatch({3, 10}));
+  sample.minimum = false;
+  sample.request = {OUTPUT_422, 10, true};
+  sample.link = y444;
+  assert(sample.link.Mismatch(sample.request) && !sample.Fallback());
+  sample.link = DecodeOutput(programmed | 0x81);
+  assert(!sample.Fallback());
+  assert(!DecodeOutput(0).Mismatch(hdr)); // unplug / modeset
+  assert(!DecodeOutput(actual | 0x81).Mismatch({1, 8})); // TV-led tunnel
+}
+'''
+        with tempfile.TemporaryDirectory() as work:
+            exe = Path(work) / "output"
+            subprocess.run(["c++", "-std=c++20", "-Wall", "-Wextra", "-Werror",
+                            "-I", str(Path(__file__).resolve().parents[1] / "xbmc"),
+                            "-x", "c++", "-", "-o", str(exe)], input=source, text=True, check=True)
+            subprocess.run([exe], check=True)
+
+    def test_studio_switching_and_disconnect(self):
+        js = (Path(__file__).resolve().parents[1] / "system/cb1-studio/studio.js").read_text()
+        summary = js[js.index("function studioSignalLabels("):js.index("const esc=v=>")]
+        render = js[js.index("  function renderActiveSignal(){"):js.index("  const displayReasons=")]
+        test = r'''
+const assert = require('node:assert/strict');
+const t = x => x, num = t, esc = t, root = {}, $ = () => root;
+const output = {format:'HDR10',requestedFormat:'',preferred:true,requestedBits:10,
+                linkSource:'readback',linkFormat:'RGB 4:4:4',linkBits:8,fallback:true};
+const state = {player:{playing:true},videoInfo:{input:{},output}};
+function draw(){
+  renderActiveSignal();
+  return root.innerHTML;
+}
+assert.match(draw(), /Requested.*Auto · 10-bit preferred.*Actual.*RGB 4:4:4 · 8-bit · Fallback/);
+Object.assign(output,{format:'Dolby Vision LLDV',preferred:false,requestedFormat:'YCbCr 4:2:2',
+  linkSource:'programmed',linkBits:12,linkFormat:'YCbCr 4:2:2',payloadBits:10,fallback:false});
+assert.match(draw(),/Requested.*YCbCr 4:2:2 · 10-bit.*Programmed.*12-bit.*precision.*10-bit/);
+assert.doesNotMatch(draw(), /Actual|Fallback|RGB/);
+assert.match(studioSignalLabels(state.videoInfo,'en')[1][2], /12-bit · Programmed/);
+delete output.linkSource;
+assert.match(draw(), /Actual.*Unavailable/);
+assert.doesNotMatch(studioSignalLabels(state.videoInfo,'en')[1][2], /12-bit|YCbCr/);
+state.player.playing=false;
+assert.match(draw(), /No video playing/);
+assert.doesNotMatch(draw(), /Dolby Vision|Actual|Programmed|12-bit/);
+'''
+        subprocess.run(["node", "-"], input=summary + render + test, text=True, check=True)

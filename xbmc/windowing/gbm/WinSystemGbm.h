@@ -9,6 +9,7 @@
 #pragma once
 
 #ifdef HAVE_DVBRIDGE
+#include "OutputSignal.h"
 #include "TVLedEdidRecovery.h"
 #include "utils/DVBridgeLldv.h"
 #endif
@@ -38,6 +39,7 @@
 
 class IDispResource;
 class VideoSourceSideData;
+struct VideoProcessingInfo;
 
 namespace KODI
 {
@@ -136,6 +138,7 @@ public:
   bool SupportsSDRHDMIDepth(unsigned depth) const;
   int GetSDRHDMIFormatUnavailableReason(unsigned format, unsigned depth) const;
   DVBRIDGE::LldvConnectorStatus GetLldvConnectorStatus(bool snapshot = false) const;
+  OutputSample ReadOutputSample(const VideoProcessingInfo& data) const;
   std::string GetStudioConnectorType() const;
   bool PackedHDR10TenBit() const { return m_packedHDR10TenBit.load(); }
   std::string GetStudioDisplayModel(uint32_t connector, uint64_t generation) const;
@@ -379,6 +382,7 @@ private:
   std::vector<uint8_t> m_displayEdid;
 #ifdef HAVE_DVBRIDGE
   mutable std::mutex m_lldvEdidMutex;
+  mutable std::array<uint64_t, 9> m_lastOutputLog{};
   std::vector<uint8_t> m_lldvEdid;
   std::string m_lldvModel;
   DVBRIDGE::LldvDisplay m_lldvDisplay;

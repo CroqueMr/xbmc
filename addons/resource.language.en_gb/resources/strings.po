@@ -28985,6 +28985,22 @@ msgctxt "#41756"
 msgid "Grayscale"
 msgstr ""
 
+msgctxt "#41757"
+msgid "Requested"
+msgstr ""
+
+msgctxt "#41758"
+msgid "Actual"
+msgstr ""
+
+msgctxt "#41759"
+msgid "Programmed"
+msgstr ""
+
+msgctxt "#41760"
+msgid "Auto · 10-bit preferred"
+msgstr ""
+
 msgctxt "#41312"
 msgid "Folder-specific upscaler"
 msgstr ""
