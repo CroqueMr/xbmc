@@ -7,6 +7,7 @@ on:
       - 'tools/test_native_hdr10.py'
       - 'xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecFFmpeg.cpp'
       - 'xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecFFmpeg.h'
+      - 'xbmc/cores/VideoPlayer/DVDCodecs/Video/VAAPI.cpp'
       - 'system/shaders/GLES/**/gles*yuv2rgb*.frag'
       - 'xbmc/cores/VideoPlayer/VideoRenderers/DVBridgeGLES.cpp'
       - 'xbmc/cores/VideoPlayer/VideoRenderers/HwDecRender/Renderer*GLES.cpp'

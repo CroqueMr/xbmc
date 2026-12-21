@@ -207,6 +207,52 @@ int main()
                            text=True, check=True)
             subprocess.run([binary], check=True)
 
+    def test_vaapi_delivers_ready_pictures_from_extended_pools(self):
+        codecs = ROOT / "xbmc/cores/VideoPlayer/DVDCodecs/Video"
+        vaapi = (codecs / "VAAPI.cpp").read_text()
+        start = vaapi.index("  const auto needsInput", vaapi.index("CDecoder::Decode("))
+        end = vaapi.index("  while (true)", start)
+        native = re.search(r"Native = (\d+)", (codecs / "HDR10AIBuffers.h").read_text())[1]
+        program = r"""
+#include <cassert>
+namespace DVBRIDGE { struct HDR10AIBuffers { static constexpr unsigned Native = NATIVE; }; }
+
+int main()
+{
+  bool drain = false;
+  unsigned decoded = 0, processed = 0, render = 1;
+  unsigned m_hdr10AIBuffers = DVBRIDGE::HDR10AIBuffers::Native;
+  NEEDS_INPUT
+  assert(needsInput());
+  m_hdr10AIBuffers = 63;
+#ifdef CB1_HAS_HDR10_AI
+  assert(!needsInput());
+  render = 63;
+  assert(!needsInput());
+#else
+  assert(needsInput());
+#endif
+  render = 0;
+  assert(needsInput());
+  decoded = 2;
+  assert(!needsInput());
+  decoded = 1;
+  processed = 3;
+  assert(!needsInput());
+  processed = 2;
+  assert(needsInput());
+  drain = true;
+  assert(!needsInput());
+}
+"""
+        with tempfile.TemporaryDirectory() as temp:
+            binary = Path(temp) / "vaapi-input"
+            for flags in ([], ["-DCB1_HAS_HDR10_AI"]):
+                subprocess.run(["g++", "-std=c++20", *flags, "-x", "c++", "-", "-o", binary],
+                               input=program.replace("NATIVE", native).replace("NEEDS_INPUT", vaapi[start:end]),
+                               text=True, check=True)
+                subprocess.run([binary], check=True)
+
     def test_native_retry_needs_a_draw_and_owns_failure(self):
         gbm = ROOT / "xbmc/windowing/gbm"
         flip = (gbm / "WinSystemGbm.cpp").read_text()
