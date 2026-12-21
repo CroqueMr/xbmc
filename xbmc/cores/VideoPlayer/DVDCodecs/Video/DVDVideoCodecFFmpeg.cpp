@@ -78,6 +78,25 @@ extern "C" {
 #ifdef HAVE_DVBRIDGE
 namespace
 {
+bool CanUseDecodedHDR(const CDVDStreamInfo& hints)
+{
+  const bool inferredHDR10 = hints.hdrType == StreamHdrType::HDR_TYPE_HDR10 &&
+                             hints.masteringMetadata &&
+                             (hints.colorTransferCharacteristic == AVCOL_TRC_UNSPECIFIED ||
+                              hints.colorTransferCharacteristic == AVCOL_TRC_BT2020_10);
+  return (hints.hdrType == StreamHdrType::HDR_TYPE_NONE || inferredHDR10) &&
+         !hints.dovi.dv_profile && !hints.dovi.rpu_present_flag && !hints.preferHybridHDR10Plus;
+}
+
+StreamHdrType DecodedHDR(AVColorTransferCharacteristic transfer)
+{
+  if (transfer == AVCOL_TRC_SMPTE2084)
+    return StreamHdrType::HDR_TYPE_HDR10;
+  if (transfer == AVCOL_TRC_ARIB_STD_B67)
+    return StreamHdrType::HDR_TYPE_HLG;
+  return StreamHdrType::HDR_TYPE_NONE;
+}
+
 char presentableDVPacket;
 char decodeOnlyDVPacket;
 struct FELBaseIdentity
@@ -1867,6 +1886,27 @@ bool CDVDVideoCodecFFmpeg::GetPictureCommon(VideoPicture* pVideoPicture)
              (noDolbyVision || m_hints.HasHLGDolbyVisionBaseLayer()))
       pVideoPicture->hdrType = StreamHdrType::HDR_TYPE_HLG;
   }
+#elif defined(HAVE_DVBRIDGE)
+  // DASH may omit the transfer, and HEVC can signal HLG in an alternative
+  // transfer SEI. Keep the native circuit and output transfer on the same frame.
+  if (CanUseDecodedHDR(m_hints))
+  {
+    if (m_pFrame->color_trc != AVCOL_TRC_UNSPECIFIED &&
+        (DecodedHDR(m_pFrame->color_trc) != StreamHdrType::HDR_TYPE_NONE ||
+         DecodedHDR(pVideoPicture->color_transfer) != StreamHdrType::HDR_TYPE_NONE))
+    {
+      pVideoPicture->color_transfer = m_pFrame->color_trc;
+      if (m_pFrame->color_primaries != AVCOL_PRI_UNSPECIFIED)
+      {
+        pVideoPicture->color_primaries = m_pFrame->color_primaries;
+        pVideoPicture->m_originalColorPrimaries = m_pFrame->color_primaries;
+      }
+    }
+
+    const auto decoded = DecodedHDR(pVideoPicture->color_transfer);
+    if (decoded != StreamHdrType::HDR_TYPE_NONE)
+      pVideoPicture->hdrType = decoded;
+  }
 #endif
 
   AVFrameSideData* sd;
@@ -2409,6 +2449,11 @@ void CDVDVideoCodecFFmpeg::BindHDR10AISource(VideoPicture& picture)
 #ifdef CB1_HAS_HDR10_AI
 void CDVDVideoCodecFFmpeg::PrepareHDR10AIReopen()
 {
+  // Keep the requested capacity through GOP replay. At get_format the
+  // alternative transfer SEI is not available yet.
+  if (CanUseDecodedHDR(m_hints))
+    m_hdr10AIReopenBuffers = GetHDR10AIBufferCount();
+
   // Pool resizing is not a hardware decode failure.
   m_decoderState = STATE_NONE;
 }
@@ -2417,7 +2462,15 @@ unsigned CDVDVideoCodecFFmpeg::GetHDR10AIBufferCount() const
 {
   const bool hybrid = m_hints.preferHybridHDR10Plus ||
       (m_hints.dovi.dv_profile && m_hints.hdrType == StreamHdrType::HDR_TYPE_HDR10PLUS);
-  const auto source = hybrid ? StreamHdrType::HDR_TYPE_HDR10PLUS : m_hints.hdrType;
+  auto source = hybrid ? StreamHdrType::HDR_TYPE_HDR10PLUS : m_hints.hdrType;
+  if (CanUseDecodedHDR(m_hints))
+  {
+    // AV1 exposes the sequence transfer at get_format. HEVC may only reveal
+    // HLG on the first frame, after VAAPI has created its surface pool.
+    const auto decoded = DecodedHDR(m_pCodecContext->color_trc);
+    if (decoded != StreamHdrType::HDR_TYPE_NONE)
+      source = decoded;
+  }
   const auto mode = source == StreamHdrType::HDR_TYPE_HLG ? DVBRIDGE::hlgPlaybackMode.load() :
       source == StreamHdrType::HDR_TYPE_HDR10PLUS ?
       DVBRIDGE::hdr10PlusPlaybackMode.load() : DVBRIDGE::hdr10PlaybackMode.load();
@@ -2428,9 +2481,10 @@ unsigned CDVDVideoCodecFFmpeg::GetHDR10AIBufferCount() const
   // AV1 HLG can enter the lookahead route while already decoding. Allocate
   // that pool when the VA context opens so a live switch never replays its GOP.
   const auto poolMode = m_hints.codec == AV_CODEC_ID_AV1 &&
-      m_hints.hdrType == StreamHdrType::HDR_TYPE_HLG ?
+      source == StreamHdrType::HDR_TYPE_HLG ?
       DVBRIDGE::HDR10SourceMode::ReferenceDV : mode;
-  return DVBRIDGE::HDR10AIBuffers::Count(hdr10,poolMode,fps,m_interlaced);
+  return std::max(m_hdr10AIReopenBuffers,
+                  DVBRIDGE::HDR10AIBuffers::Count(hdr10, poolMode, fps, m_interlaced));
 }
 #endif
 

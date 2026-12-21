@@ -159,6 +159,9 @@ protected:
   bool m_interlaced = false;
   double m_DAR = 1.0;
   CDVDStreamInfo m_hints;
+#ifdef CB1_HAS_HDR10_AI
+  unsigned m_hdr10AIReopenBuffers{0};
+#endif
   CDVDCodecOptions m_options;
   bool m_exportDoviRpu = false;
   std::map<int64_t, std::vector<uint8_t>> m_av1DoviRpus; // by packet pts
