@@ -2186,11 +2186,19 @@ void CVideoPlayer::Process()
     if (pPacket && !pStream)
     {
       /* probably a empty packet, just free it and move on */
+      const bool emptySample = pPacket->iStreamId == -1 && pPacket->iSize == 0;
       CDVDDemuxUtils::FreeDemuxPacket(pPacket);
 
       /* a source that cannot keep up hands these back as fast as we ask */
       if (++emptyPackets > 10)
-        CThread::Sleep(10ms);
+      {
+        // An inputstream add-on can return an empty packet while fetching each
+        // sample asynchronously. Sleeping 10 ms per sample can starve 60p + audio.
+        const bool firstAsyncWait = emptySample && emptyPackets == 11 &&
+                                    m_pInputStream->IsStreamType(DVDSTREAM_TYPE_ADDON) &&
+                                    m_pInputStream->GetIDemux();
+        CThread::Sleep(firstAsyncWait ? 1ms : 10ms);
+      }
 
       continue;
     }
