@@ -450,33 +450,23 @@ bool Eac3HasJoc(const uint8_t* data, unsigned int size)
   return false;
 }
 
-void NeutralizeDolbyDialnorm(uint8_t* frame, unsigned int size, bool knownJoc)
+bool NeutralizeDolbyFrame(uint8_t* frame, unsigned int size, bool dependent)
 {
-  // Preserve JOC. Updating the frame CRC does not repair protected Atmos metadata.
-  if (knownJoc || size < 12 || frame[0] != 0x0b || frame[1] != 0x77)
-    return;
+  if (size < 12 || frame[0] != 0x0b || frame[1] != 0x77)
+    return false;
 
   const unsigned int bsid = frame[5] >> 3;
   if (bsid > 16)
-    return;
+    return false;
 
-  // The parser can coalesce the primary frame with an E-AC-3 dependent frame.
-  // Derive the primary layout and length from its own header.
   const bool enhanced = bsid > 10;
-  unsigned int primarySize;
-  if (enhanced)
-    primarySize = ((((frame[2] & 7) << 8) | frame[3]) + 1) * 2;
-  else
+  if (!enhanced)
   {
     const unsigned int rateCode = frame[4] >> 6;
     const unsigned int sizeCode = frame[4] & 63;
-    if (rateCode == 3 || sizeCode > 37)
-      return;
-    primarySize = Ac3FrameSize(rateCode, sizeCode);
+    if (dependent || rateCode == 3 || sizeCode > 37 || Ac3FrameSize(rateCode, sizeCode) != size)
+      return false;
   }
-  if (primarySize < 12 || primarySize != size)
-    return; // A dependent substream can carry Atmos metadata.
-
 
   const unsigned int mode = enhanced ? (frame[4] >> 1) & 7 : frame[6] >> 5;
   unsigned int first = 45;
@@ -496,8 +486,8 @@ void NeutralizeDolbyDialnorm(uint8_t* frame, unsigned int size, bool knownJoc)
   const unsigned int secondValue = mode ? 31 : bits.Read(5);
   if (!mode && enhanced)
     bits.SkipOptional(8);
-  if (!bits.Valid() || (firstValue == 31 && secondValue == 31))
-    return;
+  if (!bits.Valid())
+    return false;
 
   if (enhanced)
   {
@@ -505,56 +495,43 @@ void NeutralizeDolbyDialnorm(uint8_t* frame, unsigned int size, bool knownJoc)
     const unsigned int substream = (frame[2] >> 3) & 7;
     const unsigned int rateCode = frame[4] >> 6;
     const unsigned int code = (frame[4] >> 4) & 3;
-    if ((streamType != 0 && streamType != 2) || substream ||
+    if (streamType == 3 || (streamType == 1) != dependent || (!dependent && substream) ||
         (rateCode == 3 && code == 3))
-      return;
+      return false;
     const unsigned int blocks = rateCode == 3 ? 6 : AC3BlkCod[code];
     if (!ReadEac3BsiWithoutExtensions(bits, mode, (frame[4] & 1) != 0, rateCode,
                                      blocks, streamType))
-      return;
+      return false;
 
     // Skip fields and auxiliary data can carry protected EMDF even without JOC.
     // Recalculating CRC2 cannot repair protection that covers the original dialnorm.
     if (!bits.Skip(blocks == 6 ? 10 : 8) || bits.Read(1) || !bits.Valid() ||
         (frame[size - 3] & 0x02)) // skipflde and auxdatae, ETSI TS 102 366 Annex E
-      return;
+      return false;
   }
 
-  const AVCRC* table = av_crc_get_table(AV_CRC_16_ANSI);
-  if (av_crc(table, 0, frame + 2, size - 2) != 0)
-    return;
-  const uint8_t original[] = {frame[5], frame[6], frame[7]};
+  const AVCRC* crcContext = av_crc_get_table(AV_CRC_16_ANSI);
+  if (av_crc(crcContext, 0, frame + 2, size - 2) != 0)
+    return false;
+  if (firstValue == 31 && secondValue == 31)
+    return true;
+
   SetHeaderBits(frame, first, 5, 31);
   if (!mode)
     SetHeaderBits(frame, second, 5, 31);
 
-  if (enhanced)
+  // E-AC-3 protects everything after the sync word. AC-3 splits the frame at 5/8.
+  unsigned int crc2Start = 2;
+  if (!enhanced)
   {
-    // Apply the CRC delta to the encoder's stored CRC, as in T4c.
-    const uint8_t delta[] = {static_cast<uint8_t>(original[0] ^ frame[5]),
-                             static_cast<uint8_t>(original[1] ^ frame[6]),
-                             static_cast<uint8_t>(original[2] ^ frame[7])};
-    uint32_t crc = av_crc(table, 0, delta, sizeof(delta));
-    for (unsigned int i = 8; i < size - 2; ++i)
-      crc = table[static_cast<uint8_t>(crc)] ^ (crc >> 8);
-    crc = ((frame[size - 2] << 8) | frame[size - 1]) ^ SwapCrc(crc);
-    if (crc == 0x0b77)
-    {
-      frame[size - 3] ^= 1;
-      crc ^= 0x8005;
-    }
-    frame[size - 2] = crc >> 8;
-    frame[size - 1] = crc & 0xff;
-    return;
+    crc2Start = ((size >> 2) + (size >> 4)) << 1;
+    const uint16_t crc1 = MultiplyAc3Crc(
+        Ac3CrcInverse(crc2Start * 8 - 16),
+        SwapCrc(av_crc(crcContext, 0, frame + 4, crc2Start - 4)));
+    frame[2] = crc1 >> 8;
+    frame[3] = crc1 & 0xff;
   }
-
-  const unsigned int firstRegion = ((size >> 2) + (size >> 4)) << 1;
-  const uint16_t crc1 = MultiplyAc3Crc(
-      Ac3CrcInverse(firstRegion * 8 - 16),
-      SwapCrc(av_crc(table, 0, frame + 4, firstRegion - 4)));
-  frame[2] = crc1 >> 8;
-  frame[3] = crc1 & 0xff;
-  uint16_t crc2 = SwapCrc(av_crc(table, 0, frame + firstRegion, size - firstRegion - 2));
+  uint16_t crc2 = SwapCrc(av_crc(crcContext, 0, frame + crc2Start, size - crc2Start - 2));
   if (crc2 == 0x0b77)
   {
     frame[size - 3] ^= 1;
@@ -562,6 +539,34 @@ void NeutralizeDolbyDialnorm(uint8_t* frame, unsigned int size, bool knownJoc)
   }
   frame[size - 2] = crc2 >> 8;
   frame[size - 1] = crc2 & 0xff;
+  return true;
+}
+
+void NeutralizeDolbyDialnorm(uint8_t* packet, const uint8_t* original, unsigned int size)
+{
+  if (size < 12)
+    return;
+  if ((packet[5] >> 3) <= 10)
+  {
+    NeutralizeDolbyFrame(packet, size, false);
+    return;
+  }
+
+  // CollectEac3Dependents has checked IDs and timing. Keep the whole programme
+  // intact if any substream is incomplete, protected or corrupt.
+  unsigned int offset = 0;
+  while (size - offset >= 12)
+  {
+    uint8_t* frame = packet + offset;
+    const unsigned int bytes = 2 * ((((frame[2] & 7) << 8) | frame[3]) + 1);
+    const bool finalDependent = (frame[6] & 0x20) != 0; // compre, ETSI TS 102 366 E.2.8.5
+    if (bytes > size - offset || (offset && finalDependent != (bytes == size - offset)) ||
+        !NeutralizeDolbyFrame(frame, bytes, offset != 0))
+      break;
+    offset += bytes;
+  }
+  if (offset && offset != size)
+    memcpy(packet, original, offset);
 }
 
 uint16_t DtsHeaderCrc(const uint8_t* data, unsigned int length)
@@ -754,10 +759,10 @@ void CAEStreamParser::GetPacket(uint8_t** buffer, unsigned int* bufferSize)
     memcpy(*buffer, m_buffer, size);
     if (!m_dolbyJocSeen && m_info.m_type == CAEStreamInfo::STREAM_TYPE_EAC3)
       m_dolbyJocSeen = m_knownJoc || Eac3HasJoc(m_buffer, size);
-    if (m_dolbyDialnorm &&
+    if (m_dolbyDialnorm && !m_knownJoc && !m_dolbyJocSeen &&
         (m_info.m_type == CAEStreamInfo::STREAM_TYPE_AC3 ||
          m_info.m_type == CAEStreamInfo::STREAM_TYPE_EAC3))
-      NeutralizeDolbyDialnorm(*buffer, size, m_knownJoc || m_dolbyJocSeen);
+      NeutralizeDolbyDialnorm(*buffer, m_buffer, size);
     else if (m_trueHdDialnorm && m_info.m_type == CAEStreamInfo::STREAM_TYPE_TRUEHD)
       NeutralizeTrueHdDialnorm(*buffer, size);
     else if (m_dtsDialnorm && m_info.m_type >= CAEStreamInfo::STREAM_TYPE_DTS_512 &&

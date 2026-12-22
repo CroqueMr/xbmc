@@ -19,7 +19,9 @@
 #include "resources/ResourcesComponent.h"
 #include "application/ApplicationComponents.h"
 #include "application/ApplicationPlayer.h"
+#include "cores/DataCacheCore.h"
 #include "utils/DVBridgeDiagnosticState.h"
+#include "utils/DVBridgePresentation.h"
 #include "guilib/DirtyRegionSolvers.h"
 #include "guilib/GUIComponent.h"
 #include "guilib/GUIWindowManager.h"
@@ -30,6 +32,8 @@
 #include "utils/DisplayInfo.h"
 #include "utils/DVBridgeLldv.h"
 #include <thread>
+#include <linux/sync_file.h>
+#include <sys/ioctl.h>
 #endif
 #include "cores/VideoPlayer/DVDCodecs/DVDFactoryCodec.h"
 #include "cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodec.h"
@@ -44,6 +48,65 @@ CWinSystemGbmEGLContext::CWinSystemGbmEGLContext(EGLenum platform,
   : CWinSystemEGL{platform, platformExtension}
 {
 }
+
+#ifdef HAVE_DVBRIDGE
+namespace
+{
+uint64_t ScanoutTime(int fd)
+{
+  if (fd < 0)
+    return 0;
+
+  sync_fence_info fence{};
+  sync_file_info info{};
+  info.num_fences = 1;
+  info.sync_fence_info = reinterpret_cast<uintptr_t>(&fence);
+  if (ioctl(fd, SYNC_IOC_FILE_INFO, &info) == 0 && info.num_fences == 1 &&
+      info.status > 0 && fence.status > 0)
+    return fence.timestamp_ns;
+  return 0;
+}
+} // namespace
+
+float CWinSystemGbmEGLContext::GetDisplayLatency()
+{
+  if (!NativeVideoRoute())
+    return -1.0f;
+
+  const uint64_t period = DVBRIDGE::MasterFramePeriodNs(GetGfxContext().GetFPS());
+  const float estimate = m_videoTiming.EstimateMs(period, DVBRIDGE::MonotonicNowNs());
+  if (estimate >= 0.0f)
+    return estimate;
+
+  // Before the first video flip use the queue depth of the active display.
+  const auto drm = std::dynamic_pointer_cast<CDRMAtomic>(m_DRM);
+  if (!period || !drm || !drm->LastPageAccepted() || drm->LastCommitFellBack())
+    return -1.0f;
+  return (drm->LastFlipNonBlocking() ? 2 : 1) * period / 1e6;
+}
+
+void CWinSystemGbmEGLContext::RecordVideoFlip(bool accepted, double pts)
+{
+  const auto drm = std::dynamic_pointer_cast<CDRMAtomic>(m_DRM);
+  const uint64_t period = DVBRIDGE::MasterFramePeriodNs(GetGfxContext().GetFPS());
+  if (!accepted || !drm || drm->LastCommitFellBack() || !period || !NativeVideoRoute() ||
+      !std::isfinite(pts) || pts == DVD_NOPTS_VALUE)
+  {
+    m_videoTiming.Reset();
+    m_videoTimingFence.reset();
+    return;
+  }
+
+  // EGL owns the original fence and already waited for the preceding flip.
+  // Read its timestamp without adding another wait or consuming EGL's fd.
+  const bool queued = drm->LastFlipNonBlocking();
+  const auto completed = queued ? ScanoutTime(m_videoTimingFence) : 0;
+  m_videoTimingFence.attach(queued ? drm->DuplicateOutFence() : -1);
+  auto& cache = CServiceBroker::GetDataCacheCore();
+  m_videoTiming.Submitted(period, queued, completed, pts, cache.GetVideoProcessingGeneration(),
+                          cache.GetVideoUpscaler());
+}
+#endif
 
 bool CWinSystemGbmEGLContext::InitWindowSystemEGL(EGLint renderableType, EGLint apiType)
 {
@@ -1100,6 +1163,8 @@ void CWinSystemGbmEGLContext::SetColorimetry(const VideoPicture* picture, bool n
 bool CWinSystemGbmEGLContext::SetVideoOutput(const VideoPicture* videoPicture)
 {
 #ifdef HAVE_DVBRIDGE
+  m_videoTiming.Reset();
+  m_videoTimingFence.reset();
   if (videoPicture && !LeaveGuiOutputForModeset())
     return false;
   const auto next = NativeHDR10Link(videoPicture);

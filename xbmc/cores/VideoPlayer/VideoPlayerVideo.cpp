@@ -428,6 +428,10 @@ void CVideoPlayerVideo::Process()
   {
 #ifdef CB1_HAS_HDR10_AI
     TryStartHDR10AI();
+    // Display pause messages can clear onlyPrioMsgs while a startup picture still needs a slot.
+    if (!onlyPrioMsgs && !m_paused && m_syncState == IDVDStreamPlayer::SYNC_STARTING &&
+        m_outputSate == OUTPUT_AGAIN && m_picture.videoBuffer && m_renderManager.HDR10AILookahead())
+      onlyPrioMsgs = true;
 #endif
     auto timeout = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::duration<double, std::micro>(m_stalled ? frametime : frametime * 10));

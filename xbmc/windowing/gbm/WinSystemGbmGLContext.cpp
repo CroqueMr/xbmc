@@ -1027,8 +1027,12 @@ void CWinSystemGbmGLContext::PresentFrame(bool rendered, bool videoLayer)
       return;
     }
 #endif
+#ifdef HAVE_DVBRIDGE
+    const bool ordinaryVideo = rendered && !videoLayer && m_videoFrameRendered;
+#endif
     const bool accepted = CWinSystemGbm::FlipPage(rendered, videoLayer, async, carrier);
 #ifdef HAVE_DVBRIDGE
+    RecordVideoFlip(ordinaryVideo && accepted, m_cb1RenderPts);
     if (carrier && accepted) (NativePacked422() ? m_packedHDR : m_pascalHDRScanout)->Presented();
     if (auto drm=std::dynamic_pointer_cast<CDRMAtomic>(m_DRM))
       CompleteCB1Mode(accepted,false);

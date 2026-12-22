@@ -1334,6 +1334,12 @@ void CActiveAE::Configure(AEAudioFormat *desiredFmt)
     m_currentDeviceFollowsDefault =
         requestedDefaultDevice || !IsSameDevice(m_openedDriver, m_openedDevice, dev);
     initSink = true;
+    // A start error measured on the previous sink does not apply to the new one
+    for (auto* activeStream : m_streams)
+    {
+      if (activeStream->m_syncState == CAESyncInfo::AESyncState::SYNC_MUTE)
+        activeStream->m_syncState = CAESyncInfo::AESyncState::SYNC_START;
+    }
     m_stats.Reset(m_sinkFormat.m_sampleRate, m_mode == MODE_PCM);
     m_sink.m_controlPort.SendOutMessage(CSinkControlProtocol::VOLUME, &m_volume, sizeof(float));
 
@@ -2743,6 +2749,7 @@ CSampleBuffer* CActiveAE::SyncStream(CActiveAEStream *stream)
   }
   else if (stream->m_syncState == CAESyncInfo::AESyncState::SYNC_ADJUST)
   {
+    const double previousError = error;
     // Account for bursts in the same units as the sampled clock error.
     const double scale = IsTrueHDPassthrough() ? TRUEHD_SYNC_ERROR_SCALE : 1.0;
     if (error > 0)
@@ -2827,6 +2834,10 @@ CSampleBuffer* CActiveAE::SyncStream(CActiveAEStream *stream)
         error += (double)framesToSkip * 1000 / buf->pkt->config.sample_rate;
       }
     }
+
+    // The measured error lags behind the adjustment, so don't replace what is left of it meanwhile
+    if (error != previousError)
+      stream->m_syncError.SetErrorInterval(1000ms);
 
     if (fabs(error) < 30)
     {

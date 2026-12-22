@@ -10,6 +10,69 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class NativeHDR10(unittest.TestCase):
+    def test_lookahead_retry_after_display_resume(self):
+        source = (ROOT / "xbmc/cores/VideoPlayer/VideoPlayerVideo.cpp").read_text()
+        loop = source.index("while (!m_bStop)", source.index("void CVideoPlayerVideo::Process()"))
+        start = source.index("#ifdef CB1_HAS_HDR10_AI", loop)
+        selection = source[start:source.index("std::shared_ptr<CDVDMsg> pMsg", start)]
+        program = r'''
+#include <cassert>
+#include <chrono>
+#include <utility>
+using namespace std::chrono_literals;
+
+struct IDVDStreamPlayer { enum State { SYNC_STARTING, SYNC_WAITSYNC, SYNC_INSYNC }; };
+enum class DrainState { Idle, Draining };
+enum { DVD_PLAYSPEED_PAUSE, OUTPUT_NORMAL, OUTPUT_AGAIN };
+
+int main()
+{
+  auto m_syncState = IDVDStreamPlayer::SYNC_STARTING;
+  struct { bool videoBuffer = true; } m_picture;
+  struct { bool enabled = true; bool HDR10AILookahead() const { return enabled; } } m_renderManager;
+  int m_outputSate = OUTPUT_AGAIN;
+  bool m_paused = true;
+  bool ready = false;
+  auto TryStartHDR10AI = [&] {
+    if (ready && m_syncState == IDVDStreamPlayer::SYNC_STARTING)
+      m_syncState = IDVDStreamPlayer::SYNC_WAITSYNC;
+  };
+  // GetMessage clears the priority flag when it delivers a display pause or resume.
+  auto next = [&] {
+    bool onlyPrioMsgs = false, m_stalled = false;
+    const auto drain = DrainState::Idle;
+    const int m_speed = 1000;
+    const double frametime = 40000;
+    @SELECTION@
+    return std::pair{iPriority, timeout};
+  };
+  const auto ordinary = std::pair{0, 400ms};
+  const auto wait = std::pair{1, 400ms};
+  assert(next() == wait);
+  m_paused = false;
+  assert((next() == std::pair{1, 1ms}));
+  ready = true;
+  assert(next() == wait);
+  m_syncState = IDVDStreamPlayer::SYNC_INSYNC;
+  assert(next() == ordinary);
+  ready = false;
+  m_syncState = IDVDStreamPlayer::SYNC_STARTING;
+  m_picture.videoBuffer = false; // A flush released the pending picture.
+  assert(next() == ordinary);
+  m_picture.videoBuffer = true;
+  m_outputSate = OUTPUT_NORMAL;
+  assert(next() == ordinary);
+  m_outputSate = OUTPUT_AGAIN;
+  m_renderManager.enabled = false;
+  assert(next() == ordinary);
+}
+'''.replace("@SELECTION@", selection)
+        with tempfile.TemporaryDirectory() as tmp:
+            binary = Path(tmp) / "lookahead"
+            subprocess.run(["c++", "-std=c++20", "-DCB1_HAS_HDR10_AI", "-x", "c++", "-", "-o", binary],
+                           input=program, text=True, check=True)
+            subprocess.run([binary], cwd=tmp, check=True)
+
     def test_auto_and_explicit_formats(self):
         tree = ET.parse(ROOT / "system/settings/settings.xml")
         item = tree.find(".//setting[@id='dvbridge.hdr10nativeformat']")
