@@ -76,6 +76,23 @@ struct OutputSample
     return request.preferred && !minimum && link.readBack && link.bits < request.bits;
   }
 
+  bool ShowRequest(bool playerLed) const
+  {
+    if (request.format && request.format != link.format)
+      return true;
+    if (!request.bits)
+      return false;
+    // Auto accepts a deeper link. LLDV can carry a smaller payload in it.
+    if (request.preferred || playerLed)
+      return link.bits < request.bits;
+    return link.bits != request.bits;
+  }
+
+  unsigned UsefulBits(bool playerLed) const
+  {
+    return playerLed && request.format == link.format && request.bits < link.bits ? request.bits : 0;
+  }
+
   const char* ColourSpace() const
   {
     static constexpr const char* spaces[] = {"", "BT.601", "BT.709", "BT.2020"};
