@@ -3309,7 +3309,35 @@ bool CLinuxRendererGLES::RenderSinglePass(int index, int field)
     m_tex[i][2][1] = m_tex[i][3][1] = planes[i].rect.y2;
   }
 
-  glDrawElements(GL_TRIANGLE_STRIP, 4, GL_UNSIGNED_BYTE, idx);
+#ifdef HAVE_DVBRIDGE
+  // Fuse only a one-to-one progressive video draw. Every composited,
+  // transformed or filtered picture keeps the regular RGBA16 target.
+  bool packed = false;
+  if (m_hdrFboActive && field == FIELD_FULL && m_textureTarget == GL_TEXTURE_2D &&
+      m_fullRange && m_passthroughHDR && !UsesSinglePassConvolution() &&
+      buf.hdrType == StreamHdrType::HDR_TYPE_HDR10 && buf.m_srcBits == 10 &&
+      pYUVShader == m_pYUVProgShader && pYUVShader->PlainNV12() &&
+      (!curveDraw || !curveDraw->pixelsChanged) && planes[1].id == planes[2].id &&
+      planes[0].rect == CRect(0, 0, 1, 1) && planes[1].rect == planes[0].rect &&
+      planes[2].rect == planes[0].rect && planes[0].texwidth == 2 * planes[1].texwidth &&
+      planes[0].texheight == 2 * planes[1].texheight)
+  {
+    auto* window = dynamic_cast<KODI::WINDOWING::GBM::CWinSystemGbmGLESContext*>(
+        CServiceBroker::GetWinSystem());
+    const int width = planes[0].texwidth;
+    const int height = planes[0].texheight;
+    if (window && m_vert[0][0] == 0 && m_vert[0][1] == 0 && m_vert[1][0] == width &&
+        m_vert[1][1] == 0 && m_vert[2][0] == width && m_vert[2][1] == height &&
+        m_vert[3][0] == 0 && m_vert[3][1] == height)
+    {
+      float center{};
+      auto matrix = pYUVShader->CenteredMatrix(center);
+      packed = window->DrawNativeHDR10Pair(width, height, matrix.ToRaw(), center);
+    }
+  }
+  if (!packed)
+#endif
+    glDrawElements(GL_TRIANGLE_STRIP, 4, GL_UNSIGNED_BYTE, idx);
 #ifdef HAVE_DVBRIDGE
   const bool curveDrawAccepted = !curveDraw || glGetError() == GL_NO_ERROR;
   if (curveDraw && curveDraw->pixelsChanged)

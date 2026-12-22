@@ -561,8 +561,8 @@ struct CPascalHDR10Scanout
   int m_width{2}, m_height{2};
   unsigned m_packedBits{12};
   HDR10Packing m_packing{HDR10Packing::Y422};
-  GLuint m_packProgram{}, m_packVao{}, m_texture{};
-  bool Pack422(GLuint target) const;
+  GLuint m_packProgram{}, m_packVao{}, m_texture{}, m_directProgram{};
+  bool Pack422(GLuint target, const float* matrix = nullptr, float center = 0, GLuint probe = 0) const;
   bool Probe422() const;
 };
 
@@ -647,6 +647,78 @@ int main()
   }
   glDisable(GL_DITHER);
   glDisable(GL_SCISSOR_TEST);
+  // Check pair layout, vertical orientation, odd/even luma and the 1:2:1
+  // chroma filter at the left edge and across a pair boundary.
+  GLint minor{};
+  glGetIntegerv(GL_MINOR_VERSION, &minor);
+  if (minor >= 2)
+  {
+    constexpr GLushort y[]{0, 64, 33600, 65472, 9408, 11840, 0, 51392};
+    constexpr GLushort uv[]{6144, 27904, 48640, 57344};
+    constexpr GLfloat matrix[]{1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
+    GLuint tex[4], target[2];
+    glGenTextures(4, tex);
+    glGenFramebuffers(2, target);
+    auto plane = [](GLuint id, GLenum fmt, int width, int height) {
+      glBindTexture(GL_TEXTURE_2D, id);
+      glTexStorage2D(GL_TEXTURE_2D, 1, fmt, width, height);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    };
+    CPascalHDR10Scanout direct{{{{target[0]}, {target[1]}}}, fb[0]};
+    direct.m_width = 4;
+    glGenVertexArrays(1, &direct.m_packVao);
+    for (int i = 0; i < 2; ++i)
+    {
+      plane(tex[i], i ? 0x805B : GL_RGBA8, i ? 2 : 4, 2);
+      glBindFramebuffer(GL_FRAMEBUFFER, target[i]);
+      glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex[i], 0);
+      assert(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
+    }
+    GLushort rgba[32];
+    for (int i = 0; i < 8; ++i)
+    {
+      rgba[4*i] = y[i ^ 4];
+      rgba[4*i+1] = uv[i & 2];
+      rgba[4*i+2] = uv[(i & 2) + 1];
+      rgba[4*i+3] = 65535;
+    }
+    glGenTextures(1, &direct.m_texture);
+    plane(direct.m_texture, 0x805B, 4, 2);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 4, 2, GL_RGBA, GL_UNSIGNED_SHORT, rgba);
+    glActiveTexture(GL_TEXTURE1);
+    plane(tex[3], 0x822C, 2, 1);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 2, 1, GL_RG, GL_UNSIGNED_SHORT, uv);
+    glActiveTexture(GL_TEXTURE0);
+    plane(tex[2], 0x822A, 4, 2);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 4, 2, GL_RED, GL_UNSIGNED_SHORT, y);
+    for (unsigned bits : {10u, 12u})
+    {
+      direct.m_packProgram = CreatePack422Program(bits);
+      direct.m_directProgram = CreatePack422Program(bits, HDR10Packing::Y422, true);
+      assert(direct.m_packProgram && direct.m_directProgram);
+      assert(direct.Pack422(target[0]));
+      assert(direct.Pack422(target[1], matrix));
+      GLubyte bytes[32]{};
+      GLushort words[16]{};
+      glBindFramebuffer(GL_READ_FRAMEBUFFER, target[0]);
+      glReadPixels(0, 0, 4, 2, GL_RGBA, GL_UNSIGNED_BYTE, bytes);
+      glBindFramebuffer(GL_READ_FRAMEBUFFER, target[1]);
+      glReadPixels(0, 0, 2, 2, GL_RGBA, GL_UNSIGNED_SHORT, words);
+      assert(glGetError() == GL_NO_ERROR);
+      for (int i = 0; i < 8; ++i)
+      {
+        assert(words[2*i] == ((bytes[4*i+1] << 8) | bytes[4*i+2]));
+        assert(words[2*i+1] == (0xff00 | bytes[4*i]));
+      }
+      glDeleteProgram(direct.m_packProgram);
+      glDeleteProgram(direct.m_directProgram);
+    }
+    glDeleteFramebuffers(2, target);
+    glDeleteTextures(4, tex);
+    glDeleteTextures(1, &direct.m_texture);
+    glDeleteVertexArrays(1, &direct.m_packVao);
+  }
   packed.m_width = 4096;
   packed.m_packedBits = 12;
   glGenVertexArrays(1, &packed.m_packVao);

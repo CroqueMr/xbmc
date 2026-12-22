@@ -14,6 +14,7 @@
 #include "system_gl.h"
 #include <gbm.h>
 #include <unistd.h>
+#include <vector>
 
 using namespace KODI::WINDOWING::GBM;
 
@@ -39,7 +40,8 @@ struct FramebufferBindings
 
 // HDMI 4:2:2 transmits two 12-bit samples per pixel clock. Convert the final
 // full-range PQ composition once, before the byte-addressable carrier.
-GLuint CreatePack422Program(unsigned bits, HDR10Packing packing = HDR10Packing::Y422)
+GLuint CreatePack422Program(unsigned bits, HDR10Packing packing = HDR10Packing::Y422,
+                            bool direct = false, bool probe = false)
 {
 #ifdef HAS_GLES
   constexpr auto version = "#version 300 es\nprecision highp float;\nprecision highp int;\n";
@@ -105,10 +107,71 @@ GLuint CreatePack422Program(unsigned bits, HDR10Packing packing = HDR10Packing::
 #endif
     }
   )glsl";
+  constexpr auto native = R"glsl(
+    out vec4 carrier;
+    uniform highp sampler2D sourceY, sourceUV;
+    uniform mat4 m_yuvmat;
+    uniform float m_chromaCenter;
+    // Match the UNORM16 store and correctly rounded normalized sampler read.
+    // Quantize the clamped value with ten guard bits, then scale by 1 - 2^-16.
+    vec3 roundTrip16(vec3 rgb) {
+      uvec3 fixed26 = (uvec3(clamp(rgb, 0.0, 1.0) * 134217728.0) + 1u) >> 1u;
+      vec3 code = vec3((fixed26 + 512u - ((fixed26 + 65535u) >> 16u)) >> 10u);
+      precise vec3 q = fma(code, vec3(1.0 / 65535.0), code) * (1.0 / 65536.0);
+      return q;
+    }
+#ifdef PROBE_UNORM16
+    uniform bool readBack;
+    void main() {
+      ivec2 p = ivec2(gl_FragCoord.xy);
+      float n = float(p.y * 256 + p.x);
+      float halfStep = (n + 0.5) / 65535.0;
+      vec3 values = vec3(n / 65535.0, halfStep, uintBitsToFloat(floatBitsToUint(halfStep) - 1u));
+      if (!readBack) {
+        carrier = vec4(values, 1.0);
+        return;
+      }
+      bool exact = all(equal(texelFetch(sourceY, p, 0).rgb, roundTrip16(values)));
+      carrier = exact ? vec4(0x56ab, 0xff12, 0x8967, 0xff34) / 65535.0 : vec4(0.0);
+    }
+#else
+    vec3 pqAt(ivec2 p) {
+      vec2 uv = (vec2(p) + 0.5) / vec2(textureSize(sourceY, 0));
+      vec4 yuv = vec4(texelFetch(sourceY, p, 0).r, texture(sourceUV, uv).rg, 1.0);
+      yuv.yz -= vec2(m_chromaCenter);
+      vec3 rgb = fma(m_yuvmat[2].rgb, vec3(yuv.z), fma(m_yuvmat[0].rgb, vec3(yuv.x),
+                     fma(m_yuvmat[1].rgb, vec3(yuv.y), m_yuvmat[3].rgb)));
+      return roundTrip16(rgb);
+    }
+    // Keep the original BT.2020 operation order, including separate rounding
+    // of the range scales before the offsets are added.
+    float luma(vec3 x) {
+      return fma(x.r, .2627, fma(x.g, .6780, x.b * .0593));
+    }
+    uvec2 pixel(float y, float c) {
+      precise float dy = 3504.0 * clamp(y, 0.0, 1.0);
+      precise float dc = 3584.0 * clamp(c, -.5, .5);
+      uint Y = uint(0.5 + (256.0 + dy) / quantum) * uint(quantum);
+      uint C = uint(0.5 + (2048.0 + dc) / quantum) * uint(quantum);
+      return uvec2(((Y >> 4u) << 8u) | ((C & 15u) << 4u) | (Y & 15u), 0xff00u | (C >> 4u));
+    }
+    void main() {
+      ivec2 p = ivec2(gl_FragCoord.xy) * ivec2(2, 1);
+      vec3 l = pqAt(ivec2(max(0, p.x - 1), p.y));
+      vec3 a = pqAt(p);
+      vec3 b = pqAt(p + ivec2(1, 0));
+      vec3 rgb = (l + 2.0 * a + b) * .25;
+      float yc = luma(rgb);
+      carrier = vec4(uvec4(pixel(luma(a), (rgb.b - yc) / 1.8814),
+                           pixel(luma(b), (rgb.r - yc) / 1.4746))) / 65535.0;
+    }
+#endif
+  )glsl";
   const auto program = glCreateProgram();
   const auto attach = [&](GLenum type, const char* text) {
     const auto shader = glCreateShader(type);
-    const GLchar* src[]{version,
+    const GLchar* src[]{direct ? "#version 320 es\nprecision highp float;\nprecision highp int;\n" : version,
+        probe ? "#define PROBE_UNORM16\n" :
         packing == HDR10Packing::Expand422AB48 ? "#define AB48\n#define EXPAND_422\n" :
         packing == HDR10Packing::Y444AB48 ? "#define AB48\n#define NATIVE_444\n" :
         packing == HDR10Packing::Expand422 ? "#define EXPAND_422\n" :
@@ -120,7 +183,7 @@ GLuint CreatePack422Program(unsigned bits, HDR10Packing packing = HDR10Packing::
     glDeleteShader(shader);
   };
   attach(GL_VERTEX_SHADER, vertex);
-  attach(GL_FRAGMENT_SHADER, fragment);
+  attach(GL_FRAGMENT_SHADER, direct ? native : fragment);
   glLinkProgram(program);
   GLint linked{};
   glGetProgramiv(program, GL_LINK_STATUS, &linked);
@@ -207,10 +270,122 @@ std::unique_ptr<CPascalHDR10Scanout> CPascalHDR10Scanout::CreatePacked422(
     CLog::Log(LOGERROR, "HDR10 Native: 12-bit carrier probe failed, GL error {:#x}", glGetError());
     return {};
   }
+#ifdef HAS_GLES
+  if (packing == HDR10Packing::Y422)
+    output->PrepareDirect();
+#endif
   return output;
 }
 
-bool CPascalHDR10Scanout::Pack422(unsigned int target) const
+#ifdef HAS_GLES
+void CPascalHDR10Scanout::PrepareDirect()
+{
+  GLint major{}, minor{}, previous{};
+  glGetIntegerv(GL_MAJOR_VERSION, &major);
+  glGetIntegerv(GL_MINOR_VERSION, &minor);
+  if (major < 3 || (major == 3 && minor < 2) || m_width < 512 || m_height < 256)
+    return;
+  const FramebufferBindings bindings;
+  glGetIntegerv(GL_TEXTURE_BINDING_2D, &previous);
+  // Two adjacent little-endian XRGB8888 pixels occupy one ABGR16161616
+  // texel. Keep the original framebuffer for compositing and fallback.
+  CEGLImage image(eglGetCurrentDisplay());
+  for (auto& buffer : m_buffers)
+  {
+    auto* bo = buffer.bo.get();
+    if (gbm_bo_get_modifier(bo) != DRM_FORMAT_MOD_LINEAR)
+      return;
+    const int fd = gbm_bo_get_fd(bo);
+    if (fd < 0)
+      return;
+    CEGLImage::EglAttrs attrs{};
+    attrs.width = m_width / 2;
+    attrs.height = m_height;
+    attrs.format = DRM_FORMAT_ABGR16161616;
+    attrs.planes[0] = {fd, static_cast<int>(gbm_bo_get_offset(bo, 0)),
+                       static_cast<int>(gbm_bo_get_stride(bo)), DRM_FORMAT_MOD_LINEAR};
+    const bool imported = image.CreateImage(attrs);
+    close(fd);
+    if (!imported)
+      return;
+    glGenTextures(1, &buffer.pairTexture);
+    glBindTexture(GL_TEXTURE_2D, buffer.pairTexture);
+    image.UploadImage(GL_TEXTURE_2D);
+    image.DestroyImage();
+    glBindTexture(GL_TEXTURE_2D, previous);
+    const bool complete = Attach(buffer.pairFbo, buffer.pairTexture);
+    if (glGetError() != GL_NO_ERROR || !complete)
+      return;
+  }
+  if (ProbeDirect())
+    m_directProgram = CreatePack422Program(m_packedBits, m_packing, true);
+  else
+    CLog::Log(LOGDEBUG, "HDR10 Native: keeping two-pass output after 4:2:2 precision check");
+}
+
+bool CPascalHDR10Scanout::ProbeDirect() const
+{
+  // Reject a different UNORM rounding convention or byte layout. Never
+  // change the original composition path to accommodate a failed probe.
+  GLint rowLength{}, skipRows{}, skipPixels{};
+  glGetIntegerv(GL_PACK_ROW_LENGTH, &rowLength);
+  glGetIntegerv(GL_PACK_SKIP_ROWS, &skipRows);
+  glGetIntegerv(GL_PACK_SKIP_PIXELS, &skipPixels);
+  if (rowLength || skipRows || skipPixels)
+    return false;
+  const GLuint probe = CreatePack422Program(m_packedBits, m_packing, true, true);
+  if (!probe)
+    return false;
+  const auto& buffer = m_buffers.front();
+  const bool drawn = Pack422(m_source, nullptr, 0, probe) &&
+                     Pack422(buffer.pairFbo, nullptr, 0, probe);
+  glDeleteProgram(probe);
+  if (!drawn)
+    return false;
+  GLint pack{};
+  glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &pack);
+  glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+  glBindFramebuffer(GL_READ_FRAMEBUFFER, buffer.framebuffer);
+  std::vector<GLubyte> bytes(512 * 256 * 4);
+  glReadPixels(0, 0, 512, 256, GL_RGBA, GL_UNSIGNED_BYTE, bytes.data());
+  glBindBuffer(GL_PIXEL_PACK_BUFFER, pack);
+  if (glGetError() != GL_NO_ERROR)
+    return false;
+  constexpr GLubyte expected[]{0x12, 0x56, 0xab, 0xff, 0x34, 0x89, 0x67, 0xff};
+  for (size_t i = 0; i < bytes.size(); ++i)
+    if (bytes[i] != expected[i % std::size(expected)])
+      return false;
+  return true;
+}
+
+bool CPascalHDR10Scanout::DrawDirect(int width, int height, const float* matrix, float center)
+{
+  if (!m_directProgram || !Matches(width, height) || glIsEnabled(GL_BLEND) ||
+      glIsEnabled(GL_DEPTH_TEST) || glIsEnabled(GL_STENCIL_TEST))
+    return false;
+  GLint current{}, viewport[4]{};
+  if (glIsEnabled(GL_SCISSOR_TEST))
+  {
+    GLint box[4]{};
+    glGetIntegerv(GL_SCISSOR_BOX, box);
+    if (box[0] || box[1] || box[2] != width || box[3] != height)
+      return false;
+  }
+  glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &current);
+  glGetIntegerv(GL_VIEWPORT, viewport);
+  if (current != static_cast<GLint>(m_source) || viewport[0] || viewport[1] ||
+      viewport[2] != width || viewport[3] != height)
+    return false;
+  if (Pack422(m_buffers[m_next].pairFbo, matrix, center))
+    return true;
+  glDeleteProgram(m_directProgram);
+  m_directProgram = 0;
+  return false;
+}
+#endif
+
+bool CPascalHDR10Scanout::Pack422(unsigned int target, const float* matrix, float center,
+                                  unsigned int probe) const
 {
   const FramebufferBindings bindings;
   GLint program{}, texture{}, unit{}, sampler{}, viewport[4], vao{};
@@ -237,10 +412,28 @@ bool CPascalHDR10Scanout::Pack422(unsigned int target) const
   }
   glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
   glBindFramebuffer(GL_DRAW_FRAMEBUFFER, target);
-  glViewport(0, 0, m_width, m_height);
-  glBindSampler(0, 0);
-  glBindTexture(GL_TEXTURE_2D, m_texture);
-  glUseProgram(m_packProgram);
+  const int width = matrix ? m_width / 2 : m_width;
+  glViewport(0, 0, probe ? 256 : width, probe ? 256 : m_height);
+  if (probe)
+  {
+    glUseProgram(probe);
+    glBindSampler(0, 0);
+    glBindTexture(GL_TEXTURE_2D, target == m_source ? 0 : m_texture);
+    glUniform1i(glGetUniformLocation(probe, "readBack"), target != m_source);
+  }
+  else if (matrix)
+  {
+    glUseProgram(m_directProgram);
+    glUniform1i(glGetUniformLocation(m_directProgram, "sourceUV"), 1);
+    glUniformMatrix4fv(glGetUniformLocation(m_directProgram, "m_yuvmat"), 1, GL_FALSE, matrix);
+    glUniform1f(glGetUniformLocation(m_directProgram, "m_chromaCenter"), center);
+  }
+  else
+  {
+    glBindSampler(0, 0);
+    glBindTexture(GL_TEXTURE_2D, m_texture);
+    glUseProgram(m_packProgram);
+  }
   glBindVertexArray(m_packVao);
   glDrawArrays(GL_TRIANGLES, 0, 3);
   glBindVertexArray(vao);
@@ -316,10 +509,14 @@ CPascalHDR10Scanout::~CPascalHDR10Scanout()
     glDeleteVertexArrays(1, &m_packVao);
   if (m_packProgram)
     glDeleteProgram(m_packProgram);
+  if (m_directProgram)
+    glDeleteProgram(m_directProgram);
   for (const auto& buffer : m_buffers)
   {
     glDeleteFramebuffers(1, &buffer.framebuffer);
     glDeleteTextures(1, &buffer.texture);
+    glDeleteFramebuffers(1, &buffer.pairFbo);
+    glDeleteTextures(1, &buffer.pairTexture);
   }
   glDeleteFramebuffers(1, &m_source);
   glDeleteTextures(1, &m_texture);
@@ -461,12 +658,15 @@ bool CPascalHDR10Scanout::Probe(bool copyForReadback) const
   return valid;
 }
 
-std::shared_ptr<gbm_bo> CPascalHDR10Scanout::Blit()
+std::shared_ptr<gbm_bo> CPascalHDR10Scanout::Blit(bool prepared)
 {
   auto& buffer = m_buffers[m_next];
-  if (m_packProgram ? !Pack422(buffer.framebuffer)
-                    : !FlipHDR10Frame(m_source, buffer.framebuffer, m_width, m_height))
-    return {};
+  if (!prepared)
+  {
+    if (m_packProgram ? !Pack422(buffer.framebuffer)
+                      : !FlipHDR10Frame(m_source, buffer.framebuffer, m_width, m_height))
+      return {};
+  }
   glFinish();
   return buffer.bo;
 }
