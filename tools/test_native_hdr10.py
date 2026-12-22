@@ -316,7 +316,7 @@ int main()
                                text=True, check=True)
                 subprocess.run([binary], check=True)
 
-    def test_auto_on_legacy_intel_tests_the_same_pq_frame_before_relaxing_depth(self):
+    def test_auto_retries_the_same_pq_frame_on_supported_hdmi_connectors(self):
         gbm = ROOT / "xbmc/windowing/gbm"
 
         def method(path, signature):
@@ -358,7 +358,9 @@ struct CDRMAtomic
 {
   int m_fd=0;
   Request req, *m_req=&req;
-  bool intel=true, legacy=true, connected=true, inventory=true;
+  enum class Guard {Boolean, Enum, Unknown, WrongOff, WrongAuto, WrongRange};
+  Guard guard=Guard::Boolean;
+  bool intel=true, connected=true, inventory=true, tmds=false;
   std::string_view type="HDMI-A";
   CDRMAtomic* m_connector=this;
   auto* GetConnector(){return m_connector;}
@@ -366,12 +368,23 @@ struct CDRMAtomic
   bool HasPropertyInventory()const{return inventory;}
   bool IsConnected()const{return connected;}
   auto GetType()const{return type;}
+  std::optional<uint64_t> ReadPropertyValue(std::string_view name)const{
+    assert(name=="CB1_NATIVE_TMDS" && type=="DP");
+    return tmds ? 1 : 0;
+  }
   std::optional<std::pair<uint64_t,uint64_t>> GetRangePropertyLimits(std::string_view name)const{
     assert(name=="DVBRIDGE_HDR10_DEEP_COLOR");
-    if (!legacy) return {};
+    if (guard==Guard::WrongRange) return std::pair{0u,2u};
+    if (guard!=Guard::Boolean) return {};
     return std::pair{0u,1u};
   }
-  std::optional<int> GetPropertyEnumValue(const char*,const char*){return 1;}
+  std::optional<uint64_t> GetPropertyEnumValue(std::string_view name,std::string_view label)const{
+    if (name!="DVBRIDGE_HDR10_DEEP_COLOR") return 1;
+    if (guard==Guard::Boolean || guard==Guard::Unknown || guard==Guard::WrongRange) return {};
+    if (label=="Off") return guard==Guard::WrongOff ? 2 : 0;
+    if (label=="Auto deep color") return guard==Guard::WrongAuto ? 3 : 1;
+    return {};
+  }
   void SetColorRangeTransition(){}
   bool nativeCTA{};
   void RequireNativeHDR10CTAMode(){nativeCTA=true;}
@@ -406,31 +419,45 @@ struct Window
 };
 int main(){
   using Link=Window::NativeLink;
+  using Guard=CDRMAtomic::Guard;
+  for(bool intel : {false,true})
+  for(auto guard : {Guard::Boolean,Guard::Enum})
   for(auto link : {Link::Auto,Link::Y444,Link::Y444_12,Link::Y422,Link::Y422_10,
                    Link::Packed422,Link::Packed422_10}){
     Window w;
     w.m_nativeLink=link;
+    w.m_DRM->intel=intel;
+    w.m_DRM->guard=guard;
     assert(w.StageNativeHDR10(false));
     const auto& drm=*w.m_DRM;
     const bool y422 = link==Link::Y422 || link==Link::Y422_10 || w.NativePacked422();
     assert(drm.nativeCTA==y422);
+    assert(drm.req.allowNativeHDR10Fallback==(link==Link::Auto));
+    const auto requested=drm.req.guard;
+    int flags=4;
+    const int result=w.m_DRM->TestAtomicFrame(flags,false);
+    if(link==Link::Auto)
+      assert(result==0 && (drm.req.attempts==std::vector<int>{1,0}));
+    else
+      assert(result==-EINVAL && (drm.req.attempts==std::vector<int>{requested}));
     if(y422) {
-      assert(!drm.req.allowNativeHDR10Fallback);
       assert(drm.req.guard==(link==Link::Y422_10?4:2));
     }
   }
   for(bool handoff : {false,true}){
-    for(int scenario=0;scenario<17;++scenario){
+    for(auto guard : {Guard::Boolean, Guard::Enum})
+    for(int scenario=0;scenario<22;++scenario){
       Window w;
       w.m_nativeLinkPending=!handoff;
       auto& drm=*w.m_DRM;
+      drm.guard=guard;
       auto& r=drm.req;
       switch(scenario){
         case 1: r.error=-1;break;
         case 2: r.error=0;break;
         case 3: r.rejectBoth=true;break;
         case 4: drm.intel=false;break;
-        case 5: drm.legacy=false;break;
+        case 5: drm.guard=Guard::Unknown;break;
         case 6: drm.type="DP";break;
         case 7: r.error=-EBUSY;break;
         case 8: r.error=-EIO;break;
@@ -442,13 +469,19 @@ int main(){
         case 14: errno=EINVAL;r.error=-ENOMEM;break;
         case 15: r.hdr10plusRequired=true;break;
         case 16: drm.inventory=false;break;
+        case 17: drm.guard=Guard::WrongOff;break;
+        case 18: drm.guard=Guard::WrongAuto;break;
+        case 19: drm.guard=Guard::WrongRange;break;
+        case 20: drm.type="DP";drm.tmds=true;drm.intel=false;break;
+        case 21: drm.type="eDP";break;
       }
       if(scenario==10){assert(!w.StageNativeHDR10(handoff));continue;}
       assert(w.StageNativeHDR10(handoff));
       int flags=4;
       int result=drm.TestAtomicFrame(flags,scenario==13);
-      assert((result==0)==(scenario<=2));
-      if(scenario<2 || scenario==3) assert((r.attempts==std::vector<int>{1,0}));
+      const bool retry=scenario<2 || scenario==3 || scenario==4 || scenario==20;
+      assert((result==0)==(scenario==2 || (retry && !r.rejectBoth)));
+      if(retry) assert((r.attempts==std::vector<int>{1,0}));
       else assert((r.attempts==std::vector<int>{scenario==9?3:1}));
     }
   }

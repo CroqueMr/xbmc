@@ -437,11 +437,19 @@ bool CWinSystemGbmEGLContext::StageNativeHDR10(bool force)
   if (NativeHDR10Yuv() && !y444)
     drm->RequireNativeHDR10CTAMode();
 
-  // Older Intel HDMI encoders expose only the boolean guard, without a packed 4:2:2 mode.
-  if (m_nativeLink == NativeLink::Auto && drm->IsI915() && connector->IsConnected() &&
-      connector->GetType() == "HDMI-A" && connector->HasPropertyInventory() &&
-      connector->GetRangePropertyLimits(guard) == std::pair<uint64_t, uint64_t>{0, 1})
-    drm->AllowNativeHDR10Fallback();
+  if (m_nativeLink == NativeLink::Auto && connector->IsConnected() &&
+      connector->HasPropertyInventory())
+  {
+    const bool hdmi = connector->GetType() == "HDMI-A" ||
+                      (connector->GetType() == "DP" &&
+                       connector->ReadPropertyValue("CB1_NATIVE_TMDS") == 1);
+    // Older Intel HDMI encoders expose only the boolean guard, without a packed 4:2:2 mode.
+    const bool boolean = connector->GetRangePropertyLimits(guard) ==
+                         std::pair<uint64_t, uint64_t>{0, 1};
+    if (hdmi && (boolean || (connector->GetPropertyEnumValue(guard, "Off") == 0 &&
+                             connector->GetPropertyEnumValue(guard, "Auto deep color") == 1)))
+      drm->AllowNativeHDR10Fallback();
+  }
   return true;
 }
 
