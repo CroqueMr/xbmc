@@ -76,6 +76,7 @@ protected:
   std::optional<AVMasteringDisplayMetadata> m_sourceMasteringMetadata;
   std::optional<AVContentLightMetadata> m_sourceLightMetadata;
   CDVDVideoCodec::VCReturn GetBasePicture(VideoPicture* picture);
+  CDVDVideoCodec::VCReturn GetPairedPicture(VideoPicture* pVideoPicture);
   CDVDVideoCodec::VCReturn GetMVHEVCPicture(AVFrame* frame, VideoPicture* picture);
   bool PacksMVHEVC() const;
 #ifdef HAVE_DVBRIDGE
@@ -83,6 +84,7 @@ protected:
   std::deque<std::shared_ptr<VideoPicture>> m_dvPending;
   bool m_dvFailed{false};
   uint64_t m_dvLayerEpoch{0};
+  bool m_dvEpochDrain{false}; // Pictures of the previous epoch are still being handed over.
   bool m_dvVideoWindow{false};
   unsigned m_dvStartupReported{};
   uint64_t m_dvDiagnosticGeneration{};
