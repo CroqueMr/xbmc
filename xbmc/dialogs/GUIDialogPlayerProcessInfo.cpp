@@ -12,6 +12,7 @@
 #include "input/actions/ActionIDs.h"
 #ifdef HAVE_DVBRIDGE
 #include "DVPlaybackModes.h"
+#include "VideoAnalyzerPanel.h"
 #include "LangInfo.h"
 #include "ServiceBroker.h"
 #include "DVPixelFormat.h"
@@ -157,6 +158,8 @@ bool CGUIDialogPlayerProcessInfo::OnMessage(CGUIMessage& message)
                             1.0f, 1.0f, &resolution);
       g_fontManager.LoadTTF("CB1.InfoLead", face, 0xfff4f6f6, 0, 22, FONT_STYLE_NORMAL, false,
                             1.0f, 1.0f, &resolution);
+      g_fontManager.LoadTTF("CB1.AnalyzerTitle", face, 0xfff4f6f6, 0, 24, FONT_STYLE_BOLD, false,
+                            1.0f, 1.0f, &resolution);
       g_fontManager.LoadTTF("CB1.InfoMetric", face, 0xfff4f6f6, 0, 26, FONT_STYLE_BOLD, false,
                             1.0f, 1.0f, &resolution);
       g_fontManager.LoadTTF("CB1.InfoHero", face, 0xfff4f6f6, 0, 32, FONT_STYLE_BOLD, false,
@@ -187,6 +190,7 @@ void CGUIDialogPlayerProcessInfo::OnInitWindow()
 #ifdef HAVE_DVBRIDGE
   const bool enhanced = DVBRIDGE::EnhancedInfoEnabled();
   SetProperty("DV.Enhanced", enhanced);
+  SetProperty("DV.Analyzer", false);
   m_nextRefresh = 0;
   m_renderUsage.Reset();
 #ifdef HAVE_GBM
@@ -220,6 +224,7 @@ void CGUIDialogPlayerProcessInfo::OnDeinitWindow(int nextWindowID)
   if (DVBRIDGE::IsPlayerInfoTrace() && DVBRIDGE::OverlayDebugEnabled())
     CLog::Log(LOGDEBUG, "CB1 Player Info close: kind={} opened_ms={} now_ms={}",
               DVBRIDGE::overlayTrace.kind, DVBRIDGE::overlayTrace.openedMs, DVBRIDGE::DiagnosticNowMs());
+  m_analyzer.reset();
   m_renderUsage.Reset();
 #endif
   CGUIDialog::OnDeinitWindow(nextWindowID);
@@ -844,6 +849,13 @@ void CGUIDialogPlayerProcessInfo::Process(unsigned int currentTime, CDirtyRegion
 {
 #ifdef HAVE_DVBRIDGE
   const bool enhanced = DVBRIDGE::EnhancedInfoEnabled();
+  if (m_analyzer)
+  {
+    if (m_analyzer->Update(currentTime))
+      MarkDirtyRegion();
+    CGUIDialog::Process(currentTime, dirtyregions);
+    return;
+  }
   const bool refresh = enhanced && currentTime >= m_nextRefresh;
   if (refresh)
   {
@@ -865,6 +877,13 @@ void CGUIDialogPlayerProcessInfo::Process(unsigned int currentTime, CDirtyRegion
 }
 
 #ifdef HAVE_DVBRIDGE
+void CGUIDialogPlayerProcessInfo::Render()
+{
+  CGUIDialog::Render();
+  if (m_analyzer)
+    m_analyzer->Render();
+}
+
 void CGUIDialogPlayerProcessInfo::UpdatePanelHeight()
 {
   // Initial visibility is already resolved on open, before the first frame.
@@ -891,6 +910,26 @@ void CGUIDialogPlayerProcessInfo::UpdatePanelHeight()
 
 bool CGUIDialogPlayerProcessInfo::OnAction(const CAction &action)
 {
+#ifdef HAVE_DVBRIDGE
+  const auto id = action.GetID();
+  if (m_analyzer && (id == ACTION_MOVE_LEFT || id == ACTION_MOVE_RIGHT))
+  {
+    m_analyzer->Move(id == ACTION_MOVE_RIGHT ? 1 : -1);
+    return true;
+  }
+  if ((id == ACTION_SELECT_ITEM && GetProperty("DV.Enhanced").asBoolean()) ||
+      (m_analyzer && (id == ACTION_NAV_BACK || id == ACTION_PREVIOUS_MENU)))
+  {
+    if (m_analyzer)
+      m_analyzer.reset();
+    else
+      m_analyzer = std::make_unique<CVideoAnalyzerPanel>();
+    SetProperty("DV.Analyzer", m_analyzer != nullptr);
+    m_nextRefresh = 0;
+    MarkDirtyRegion();
+    return true;
+  }
+#endif
   if (action.GetID() == ACTION_PLAYER_PROCESS_INFO)
   {
 #ifdef HAVE_DVBRIDGE

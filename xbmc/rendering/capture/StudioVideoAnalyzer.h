@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdint>
 #include <deque>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -31,6 +32,58 @@ struct AnalyzerImage
   std::array<float, 9> rgbToXyz{};
 };
 
+// The renderer has already excluded its own borders. Encoded mattes may still
+// surround the movie on any of its four sides. Use the same input-derived mask
+// for both signals, keeping the raster coordinates for the clipping overlay.
+inline void ExcludeAnalyzerBars(AnalyzerImage& image, AnalyzerImage* output = nullptr)
+{
+  const auto w = image.width, h = image.height;
+  if (w < 8 || h < 8 || image.luminance.size() != static_cast<size_t>(w) * h)
+    return;
+
+  const auto edge = [&](bool vertical, bool reverse, unsigned first, unsigned end)
+  {
+    const unsigned depth = vertical ? w : h;
+    for (unsigned i = 0; i < depth; ++i)
+    {
+      const auto pos = reverse ? depth - 1 - i : i;
+      unsigned valid = 0, nonBlack = 0, detail = 0;
+      for (unsigned j = first; j < end; ++j)
+      {
+        const float nits = image.luminance[vertical ? j * w + pos : pos * w + j];
+        if (!std::isfinite(nits) || nits < 0)
+          continue;
+        ++valid;
+        nonBlack += nits > .005f;
+        detail += nits > .02f;
+      }
+      // A few coding outliers are common in mattes. A gradual fade without
+      // a clear transition is not evidence that any picture should be cut.
+      if (valid && nonBlack * 20 > valid)
+        return detail * 5 >= valid ? i : 0u;
+    }
+    return 0u;
+  };
+  const unsigned left = edge(true, false, 0, h), right = edge(true, true, 0, h);
+  const unsigned top = edge(false, false, left, w - right);
+  const unsigned bottom = edge(false, true, left, w - right);
+  if (!(left || top || right || bottom) || left + right >= w - 2 || top + bottom >= h - 2)
+    return;
+
+  const bool paired = output && output->width == w && output->height == h &&
+                      output->luminance.size() == image.luminance.size();
+  for (unsigned y = 0; y < h; ++y)
+    for (unsigned x = 0; x < w; ++x)
+    {
+      if (x >= left && x < w - right && y >= top && y < h - bottom)
+        continue;
+      const auto index = static_cast<size_t>(y) * w + x;
+      image.luminance[index] = -1;
+      if (paired)
+        output->luminance[index] = -1;
+    }
+}
+
 inline unsigned EncodeStudioPq(float nits)
 {
   const float v = std::pow(std::clamp(nits, 0.0f, 10000.0f) / 10000.0f, 0.1593017578125f);
@@ -45,9 +98,12 @@ inline uint32_t PackStudioRgb(unsigned red, unsigned green, unsigned blue)
 
 struct AnalyzerScope
 {
-  static constexpr unsigned Bins = 64;
-  static constexpr unsigned Columns = 64;
-  static constexpr unsigned Levels = 80;
+  // A PQ code per bin preserves shadow detail across the entire HDR range.
+  static constexpr unsigned Bins = 1024;
+  static constexpr unsigned Columns = 96;
+  static constexpr unsigned Levels = 128;
+  unsigned lowerNits{}, upperNits{};
+  std::array<unsigned, 3> bands{};
   std::array<unsigned, Bins> histogram{};
   std::array<uint16_t, Columns * Levels> waveform{};
   unsigned rgbWidth{};
@@ -56,10 +112,15 @@ struct AnalyzerScope
   float peak{-1}, mean{-1};
 };
 
-inline AnalyzerScope AnalyzeStudioImage(const AnalyzerImage& image)
+inline AnalyzerScope AnalyzeStudioImage(const AnalyzerImage& image, float masteringNits = 0)
 {
   AnalyzerScope scope;
-  if (!image.width || !image.height || image.luminance.size() != image.width * image.height)
+  // Keep the labelled boundaries and the sample comparisons identical. A
+  // missing master retains the 100 / 400 nit split, independent of frame peaks.
+  const float peak = masteringNits >= 10 && masteringNits <= 10000 ? masteringNits : 1000;
+  scope.lowerNits = std::lround(peak * 0.1f);
+  scope.upperNits = std::lround(peak * 0.4f);
+  if (!image.width || !image.height || image.luminance.size() != static_cast<size_t>(image.width) * image.height)
     return scope;
 
   double sum = 0;
@@ -72,14 +133,13 @@ inline AnalyzerScope AnalyzeStudioImage(const AnalyzerImage& image)
       continue;
 
     scope.peak = std::max(scope.peak, nits);
-    sum += nits;
+    sum += static_cast<double>(nits);
     ++count;
-    // Keep signal black in its own bin. The others cover 0.001 to 10000 nits.
-    const float normalized = (std::log10(std::max(nits, 0.001f)) + 3.0f) / 7.0f;
-    const unsigned bin = nits == 0 ? 0 : 1 + std::min(62u, unsigned(normalized * 63));
-    ++scope.histogram[bin];
+    const unsigned code = EncodeStudioPq(nits);
+    ++scope.histogram[code];
+    ++scope.bands[nits < scope.lowerNits ? 0 : nits <= scope.upperNits ? 1 : 2];
     const unsigned column = (i % image.width) * AnalyzerScope::Columns / image.width;
-    const unsigned level = EncodeStudioPq(nits) * AnalyzerScope::Levels / 1024;
+    const unsigned level = code * AnalyzerScope::Levels / AnalyzerScope::Bins;
     ++scope.waveform[level * AnalyzerScope::Columns + column];
     if (rgbAvailable && image.pqRgb[i])
     {
@@ -113,7 +173,7 @@ inline std::optional<AnalyzerClipping> CompareStudioImages(const AnalyzerImage& 
                                                            const AnalyzerImage& output,
                                                            float target)
 {
-  const auto count = input.width * input.height;
+  const auto count = static_cast<size_t>(input.width) * input.height;
   if (!input.width || !input.height || !std::isfinite(target) || target <= 0 ||
       input.width != output.width || input.height != output.height ||
       input.luminance.size() != count || output.luminance.size() != count)
@@ -175,8 +235,11 @@ public:
   {
     uint64_t sequence{};
     std::vector<AnalyzerPoint> history;
-    std::optional<AnalyzerScopes> scope;
+    std::shared_ptr<const AnalyzerScopes> scope;
     std::optional<AnalyzerClipping> clipping;
+    // The preview may lag the displayed picture. Counters follow the scopes,
+    // while drawing the overlay always requires an exact preview match.
+    unsigned valid{}, highlights{}, shadows{};
   };
 
   bool Active(Clock::time_point now = Clock::now()) const
@@ -188,9 +251,10 @@ public:
             uint64_t picture = 0, bool freeze = false, bool latestScope = false)
   {
     std::unique_lock lock(m_mutex);
+    const bool expired = !Active(now);
     m_until.store((now + std::chrono::milliseconds(750)).time_since_epoch().count(),
                   std::memory_order_relaxed);
-    if (m_key != current)
+    if (expired || m_key != current)
     {
       m_key = current;
       m_history.clear();
@@ -222,6 +286,15 @@ public:
           page.clipping = mask;
           break;
         }
+    const auto* counters = freeze ? (page.clipping ? &*page.clipping : nullptr) :
+        (!m_masks.empty() && !m_history.empty() && m_masks.back().first == m_history.back().picture ?
+             &m_masks.back().second : nullptr);
+    if (page.scope && counters)
+    {
+      page.valid = counters->valid;
+      page.highlights = counters->highlights;
+      page.shadows = counters->shadows;
+    }
     return page;
   }
 
@@ -239,17 +312,24 @@ public:
         (!m_history.empty() && point.picture <= m_history.back().picture))
       return;
 
+    if (!m_history.empty() && point.seconds < m_history.back().seconds)
+    {
+      m_history.clear();
+      m_masks.clear();
+      m_scopes.clear();
+    }
     point.sequence = ++m_sequence;
     m_history.push_back(point);
     if (m_history.size() > 360)
       m_history.pop_front();
-    if (scope)
+    // Both clients read the same immutable sample, including when Studio freezes a picture.
+    m_scope = scope ? std::make_shared<const AnalyzerScopes>(std::move(*scope)) : nullptr;
+    if (m_scope)
     {
-      m_scopes.emplace_back(point.picture, *scope);
+      m_scopes.emplace_back(point.picture, m_scope);
       if (m_scopes.size() > 96)
         m_scopes.pop_front();
     }
-    m_scope = std::move(scope);
     if (mask)
     {
       m_masks.emplace_back(point.picture, std::move(*mask));
@@ -276,8 +356,8 @@ private:
   uint64_t m_sequence{};
   std::deque<AnalyzerPoint> m_history;
   std::deque<std::pair<uint64_t,AnalyzerClipping>> m_masks;
-  std::deque<std::pair<uint64_t,AnalyzerScopes>> m_scopes;
-  std::optional<AnalyzerScopes> m_scope;
+  std::deque<std::pair<uint64_t, std::shared_ptr<const AnalyzerScopes>>> m_scopes;
+  std::shared_ptr<const AnalyzerScopes> m_scope;
 };
 
 inline StudioVideoAnalyzer& VideoAnalyzer()

@@ -192,7 +192,8 @@ void NativeVideoAnalyzer::Collect()
   AnalyzerImage image;
   if (DecodeNativeStudioPeak(pixels, m_signal, nullptr, 1.0f, &image) >= 0)
   {
-    scopes.output = AnalyzeStudioImage(image);
+    ExcludeAnalyzerBars(image);
+    scopes.output = AnalyzeStudioImage(image, m_signal.masteringNits);
     m_point.outputPeak = scopes.output->peak;
     if (m_identical)
     {
@@ -200,7 +201,7 @@ void NativeVideoAnalyzer::Collect()
       m_point.measuredPeak = m_point.outputPeak;
     }
   }
-  VideoAnalyzer().Publish(m_key, m_point, scopes);
+  VideoAnalyzer().Publish(m_key, m_point, std::move(scopes));
 }
 
 void NativeVideoAnalyzer::Queue(const KODI::RENDERING::CAPTURE::AnalyzerKey& key,

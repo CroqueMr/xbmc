@@ -29,6 +29,7 @@ struct NativePeakSignal
   bool wide;
   float black;
   float span;
+  float masteringNits{};
 };
 
 // Decode actual sampled RGB into the native curve's display-referred nits.

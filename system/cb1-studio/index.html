@@ -276,16 +276,25 @@
         <section id="video-analyzer" class="panel video-analyzer" aria-label="Video Analyzer">
           <header class="analyzer-heading">
             <div class="analyzer-heading-title">
-              <h2><button id="analyzer-toggle" type="button" aria-expanded="false" aria-controls="analyzer-body">Video Analyzer</button></h2>
+              <h2><button id="analyzer-toggle" type="button" aria-expanded="false" aria-controls="analyzer-body"><svg aria-hidden="true" viewBox="0 0 30 24"><path d="M3 9v6 M9 5v14 M15 2v20 M21 5v14 M27 9v6"/></svg>Video Analyzer</button></h2>
               <span id="analyzer-status" class="muted" role="status" hidden></span>
             </div>
-            <div id="analyzer-readings" class="analyzer-readings" aria-label="Input to output luminance in nits" hidden>
-              <span title="Measured input and output peaks for the analyzed frame"><span>Frame peak</span> <b id="analyzer-input-peak">—</b> → <b id="analyzer-output-peak">—</b> nits</span>
-              <span>Mean <b id="analyzer-input-mean">—</b> → <b id="analyzer-output-mean">—</b> nits</span>
-              <button id="analyzer-highlight-mask" aria-pressed="false" title="Show estimated highlight clipping"><span>Highlight clipping</span> <b id="analyzer-highlight-percent">—</b></button>
-              <button id="analyzer-shadow-mask" aria-pressed="false" title="Show estimated shadow clipping"><span>Shadow clipping</span> <b id="analyzer-shadow-percent">—</b></button>
+            <div id="analyzer-readings" class="analyzer-readings" aria-label="Luminance" hidden>
+              <span class="analyzer-stat"><span>Frame peak</span>
+                <span class="analyzer-input"><span>Input</span> <b id="analyzer-input-peak">—</b></span>
+                <span class="analyzer-output"><span>Output</span> <b id="analyzer-output-peak">—</b></span> nits
+              </span>
+              <span class="analyzer-divider" aria-hidden="true"></span>
+              <span class="analyzer-stat"><span>Mean</span>
+                <span class="analyzer-input"><span>Input</span> <b id="analyzer-input-mean">—</b></span>
+                <span class="analyzer-output"><span>Output</span> <b id="analyzer-output-mean">—</b></span> nits
+              </span>
+              <span class="analyzer-divider" aria-hidden="true"></span>
+              <button id="analyzer-highlight-mask" aria-pressed="false" title="Highlight clipping"><span>Highlight clipping</span> <b id="analyzer-highlight-percent">—</b></button>
+              <span class="analyzer-divider" aria-hidden="true"></span>
+              <button id="analyzer-shadow-mask" aria-pressed="false" title="Shadow clipping"><span>Shadow clipping</span> <b id="analyzer-shadow-percent">—</b></button>
             </div>
-            <div id="analyzer-window-controls" class="segmented" role="group" aria-label="Measurement mode" hidden>
+            <div id="analyzer-window-controls" class="segmented" role="group" aria-label="Video Analyzer" hidden>
               <button id="analyzer-live" aria-pressed="true">Live</button><button id="analyzer-freeze" aria-pressed="false">Freeze</button>
             </div>
             <button id="analyzer-chevron" type="button" aria-label="Video Analyzer" aria-expanded="false" aria-controls="analyzer-body"><i aria-hidden="true"></i></button>
@@ -293,20 +302,20 @@
           <div id="analyzer-body" hidden>
             <div class="analyzer-chart-list">
               <section class="analyzer-chart">
-                <header><h3>Histogram <small>nits / %</small></h3><select id="analyzer-histogram-scale" aria-label="Histogram scale"><option value="20">20 nits</option><option value="100">100 nits</option><option value="200">200 nits</option><option value="400">400 nits</option><option value="1000" selected>1,000 nits</option><option value="2000">2,000 nits</option><option value="4000">4,000 nits</option><option value="10000">10,000 nits</option></select></header>
-                <canvas id="analyzer-histogram" aria-label="Input and output luminance histogram"></canvas>
+                <header><h3>Histogram</h3><select id="analyzer-histogram-scale" aria-label="Histogram"><option value="20">20 nits</option><option value="100">100 nits</option><option value="200">200 nits</option><option value="400">400 nits</option><option value="1000" selected>1,000 nits</option><option value="2000">2,000 nits</option><option value="4000">4,000 nits</option><option value="10000">10,000 nits</option></select></header>
+                <canvas id="analyzer-histogram" aria-label="Histogram"></canvas>
               </section>
               <section class="analyzer-chart">
-                <header><h3>Luminance <small>nits</small></h3><select id="analyzer-scale" aria-label="History scale"><option value="20">20 nits</option><option value="100">100 nits</option><option value="200">200 nits</option><option value="400">400 nits</option><option value="1000" selected>1,000 nits</option><option value="2000">2,000 nits</option><option value="4000">4,000 nits</option><option value="10000">10,000 nits</option></select></header>
-                <canvas id="analyzer-history" aria-label="Frame by frame input luminance in nits"></canvas>
+                <header><h3>Luminance</h3><select id="analyzer-scale" aria-label="Luminance"><option value="20">20 nits</option><option value="100">100 nits</option><option value="200">200 nits</option><option value="400">400 nits</option><option value="1000" selected>1,000 nits</option><option value="2000">2,000 nits</option><option value="4000">4,000 nits</option><option value="10000">10,000 nits</option></select></header>
+                <canvas id="analyzer-history" aria-label="Luminance"></canvas>
               </section>
               <section class="analyzer-chart">
-                <header><h3>Waveform <small id="analyzer-scope-unit"></small></h3><select id="waveform-view" aria-label="Waveform view"><option value="luma">Luma</option><option value="overlay" selected>RGB Overlay</option><option value="parade">RGB Parade</option></select></header>
-                <canvas id="analyzer-waveform" aria-label="Video signal waveform"></canvas>
+                <header><h3>Waveform <small id="analyzer-scope-unit"></small></h3><select id="waveform-view" aria-label="Waveform"><option value="luma">Luma</option><option value="overlay" selected>RGB Overlay</option><option value="parade">RGB Parade</option></select></header>
+                <canvas id="analyzer-waveform" aria-label="Waveform"></canvas>
               </section>
               <section class="analyzer-chart">
-                <header><h3>Chromaticity <small>CIE 1931 xy</small></h3><select id="analyzer-domain" aria-label="Signal to analyse"><option value="input">Input</option><option value="output" selected>Output</option></select></header>
-                <div class="analyzer-chromaticity"><canvas id="analyzer-chromaticity" aria-label="CIE 1931 xy chromaticity"></canvas><div class="analyzer-gamut-legend" aria-label="Reference gamuts"><span>BT.709</span><span>P3-D65</span><span>BT.2020</span></div></div>
+                <header><h3>Chromaticity</h3><select id="analyzer-domain" aria-label="Chromaticity"><option value="input">Input</option><option value="output" selected>Output</option></select></header>
+                <div class="analyzer-chromaticity"><canvas id="analyzer-chromaticity" aria-label="Chromaticity"></canvas><div class="analyzer-gamut-legend" aria-label="CIE 1931 xy"><b>CIE 1931 xy</b><span>BT.709</span><span>P3-D65</span><span>BT.2020</span></div></div>
               </section>
             </div>
           </div>

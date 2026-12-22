@@ -12,10 +12,13 @@
 #ifdef HAVE_DVBRIDGE
 #include "utils/DVRenderUsage.h"
 
-#include <string>
 #if defined(HAVE_GBM)
 #include <future>
 #endif
+#include <memory>
+#include <string>
+
+class CVideoAnalyzerPanel;
 #endif
 
 class CGUIDialogPlayerProcessInfo : public CGUIDialog
@@ -32,6 +35,8 @@ public:
 
 private:
 #ifdef HAVE_DVBRIDGE
+  void Render() override;
+  std::unique_ptr<CVideoAnalyzerPanel> m_analyzer;
   void RefreshInfo();
   void UpdatePanelHeight();
   DVBRIDGE::RenderUsage m_renderUsage;

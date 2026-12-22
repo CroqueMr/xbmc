@@ -475,12 +475,13 @@ private:
     dvbridge_identity identity;
     KODI::RENDERING::CAPTURE::StudioFrameIdentity presented;
     double seconds;
-    float dtm, target;
+    float dtm, target, masteringNits;
     bool tvLed, pagePending;
   };
   std::vector<AnalyzerReceipt> m_analyzerReceipts;
   KODI::RENDERING::CAPTURE::StudioPresentedDynamicPeak m_studioPresentedDynamicPeak;
   double m_analyzerSeconds{};
+  float m_analyzerMasteringNits{};
   bool m_analyzerPending{};
   dvbridge_identity m_failedIdentity{};
   DVBRIDGE::OutputPreferences m_requested;

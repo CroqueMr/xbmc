@@ -594,7 +594,8 @@ Json ReadVideoAnalyzer(uint64_t since, uint64_t picture, bool freeze, AnalyzerRg
               {"profileRevision",key.revision},{"history",std::move(history)},
               {"dropped",stream.dropped},{"skipped",stream.skipped}};
   const auto scope = [&](const AnalyzerScope& s, AnalyzerRgb signal) {
-    Json data{{"peak",s.peak},{"mean",s.mean},{"histogram",s.histogram},{"waveform",s.waveform}};
+    Json data{{"peak",s.peak},{"mean",s.mean},{"histogram",s.histogram},
+              {"waveform",s.waveform},{"waveformWidth",AnalyzerScope::Columns}};
     if (!s.pqRgb.empty() && (freeze || rgb == AnalyzerRgb::Both || rgb == signal))
     {
       // Packed PQ triplets in raster order as little-endian uint32 values.
@@ -621,6 +622,8 @@ Json ReadVideoAnalyzer(uint64_t since, uint64_t picture, bool freeze, AnalyzerRg
     if (std::isfinite(limit) && limit > 0)
       result["output"]["limit"] = limit;
   }
+  if (page.valid)
+    result["counts"] = {{"valid",page.valid},{"highlights",page.highlights},{"shadows",page.shadows}};
   if (page.clipping)
   {
     const auto& mask = *page.clipping;

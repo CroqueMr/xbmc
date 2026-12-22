@@ -2149,6 +2149,7 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareHDR10AIFrame(const Layer& base,
   m_pendingOverlayVisible = m_overlayVisible;
   m_sourceGeometry = geometry;m_geometryKnown = true;
   m_pendingBinding = base.binding;m_pendingSourceInfo = base.sourceInfo;
+  m_analyzerMasteringNits = preferences.fixedTonePeak.AnalyzerReference(base.sdrInput);
   m_pendingSdrSource = VideoSdrSource::Unknown;
   m_aiGuidance = guidance;
   m_pendingMetadata = {};
@@ -3320,6 +3321,7 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareFrame(const Layer& base, const 
   if (policy.mode == DVBRIDGE_MODE_DISABLED) return FrameStatus::Unsupported;
   m_pendingBinding = base.binding;
   m_pendingSourceInfo = base.sourceInfo;
+  m_analyzerMasteringNits = preferences.fixedTonePeak.AnalyzerReference(base.sdrInput);
   m_pendingSdrSource = base.sourceInfo.profile ? VideoSdrSource::Unknown :
       base.hlg ? VideoSdrSource::HLG :
       base.hdr10PlusSource ? VideoSdrSource::HDR10Plus : VideoSdrSource::Unknown;
@@ -3672,6 +3674,7 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareCurveFrame(
   m_pendingRecipe = DVBRIDGE::CurveRecipe::Unspecified;
   m_pendingBinding=base.binding;
   m_pendingSourceInfo=base.sourceInfo;
+  m_analyzerMasteringNits = preferences.fixedTonePeak.AnalyzerReference(base.sdrInput);
   m_pendingSdrSource = VideoSdrSource::Unknown;
   m_pendingExpansion = false;
   m_pendingExpansionL1L3 = {};
@@ -3997,7 +4000,7 @@ void CDVBridgeGLES::FinishStudioAnalyzer(bool accepted, float target, bool pageP
     const auto id = StudioScreenshotIdentity();
     const float dtm = dynamicPeak[0];
     m_analyzerReceipts.push_back({m_pendingIdentity, id, m_analyzerSeconds,
-                                 dtm > 0 ? dtm : -1.0f, target,
+                                 dtm > 0 ? dtm : -1.0f, target, m_analyzerMasteringNits,
                                  !m_hdr10 && !m_playerLed && m_effectiveMode != DVBRIDGE_MODE_SDR,pagePending});
     if (m_analyzerReceipts.size() > 8)
     {
@@ -4058,10 +4061,11 @@ void CDVBridgeGLES::CollectStudioAnalyzer()
       return image;
     };
     const auto& f = found->presented;
-    const auto source = decode(0);
-    const auto output = found->tvLed ? AnalyzerImage{} : decode(PL_CB1_SCOPE_PIXELS);
-    const auto in = AnalyzeStudioImage(source);
-    const auto out = AnalyzeStudioImage(output);
+    auto source = decode(0);
+    auto output = found->tvLed ? AnalyzerImage{} : decode(PL_CB1_SCOPE_PIXELS);
+    ExcludeAnalyzerBars(source, &output);
+    const auto in = AnalyzeStudioImage(source, found->masteringNits);
+    const auto out = AnalyzeStudioImage(output, found->masteringNits);
     const AnalyzerKey key{f.generation,f.stream,f.selectionRevision,f.profileId,f.profileRevision};
     for (auto skipped = m_analyzerReceipts.begin(); skipped != found; ++skipped)
     {
@@ -4080,13 +4084,8 @@ void CDVBridgeGLES::CollectStudioAnalyzer()
       scopes.output = out;
       scopes.outputLimit = found->target;
     }
-    const auto peak = [&words](unsigned bank) {
-      const auto begin = words.begin() + bank * 256;
-      const uint32_t encoded = *std::max_element(begin,begin+256);
-      return encoded ? std::bit_cast<float>(encoded-1u) : -1.0f;
-    };
-    VideoAnalyzer().Publish(key, {f.picture,found->seconds,peak(2),
-                                  found->tvLed ? -1.0f : peak(1),found->dtm}, scopes,
+    VideoAnalyzer().Publish(key, {f.picture,found->seconds,in.peak,out.peak,found->dtm},
+                            std::move(scopes),
                             StudioVideoAnalyzer::Clock::now(),
                             CompareStudioImages(source,output,found->target));
     m_analyzerReceipts.erase(m_analyzerReceipts.begin(), found + 1);

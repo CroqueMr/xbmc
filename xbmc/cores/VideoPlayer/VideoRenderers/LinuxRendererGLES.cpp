@@ -2742,6 +2742,8 @@ std::optional<CLinuxRendererGLES::NativeCurveDraw> CLinuxRendererGLES::PrepareUn
   NativeCurveDraw draw{};
   draw.circuit = *native;
   draw.selectionRevision = preferences.revision;
+  draw.masteringNits = preferences.fixedTonePeak.AnalyzerReference(
+      buffer.curveSource == StreamHdrType::HDR_TYPE_NONE);
   if (draw.circuit == CurveCircuit::Hdr10PlusNative &&
       !KODI::WINDOWING::GBM::CWinSystemGbmGLESContext::HDR10PlusCurveLab())
   {
@@ -2831,7 +2833,7 @@ void CLinuxRendererGLES::SampleNativeStudioPeak(const NativeCurveDraw& draw,
        (window->IsNativeSDRVideo() && buffer.m_srcPrimaries == AVCOL_PRI_BT2020 && !m_toneMap));
   const auto [span, black] = KODI::WINDOWING::GBM::SDROutputRange(
       !m_fullRange, window->GetOutputBitDepth());
-  const NativePeakSignal signal{domain, wide, black, span};
+  const NativePeakSignal signal{domain, wide, black, span, draw.masteringNits};
   if (analyzer)
   {
     const bool sameTransfer = !draw.pixelsChanged && !m_toneMap &&
@@ -2910,6 +2912,8 @@ std::optional<CLinuxRendererGLES::NativeCurveDraw> CLinuxRendererGLES::PrepareNa
   NativeCurveDraw draw{};
   draw.circuit = circuit;
   draw.selectionRevision = preferences.revision;
+  draw.masteringNits = preferences.fixedTonePeak.AnalyzerReference(
+      buffer.curveSource == StreamHdrType::HDR_TYPE_NONE);
   if (draw.circuit == CurveCircuit::Hdr10PlusNative &&
       !KODI::WINDOWING::GBM::CWinSystemGbmGLESContext::HDR10PlusCurveLab())
   {

@@ -313,6 +313,7 @@ protected:
     std::string name;
     bool pixelsChanged{}, rejected{}, available{}, dynamicSample{}, lookahead{};
     uint64_t redrawRevision{};
+    float masteringNits{};
     NativeToneCurve* lut{};
     std::array<float, 3> dynamicPeak{};
   };
