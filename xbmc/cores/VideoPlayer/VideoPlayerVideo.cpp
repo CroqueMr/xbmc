@@ -896,7 +896,7 @@ bool CVideoPlayerVideo::ProcessDecoderOutput(double &frametime, double &pts)
   {
     if (m_picture.doviSourceInfo.p20Invalid)
     {
-      m_messageParent.Put(std::make_shared<CDVDMsgInt>(CDVDMsg::PLAYER_ABORT, 41761));
+      m_messageParent.Put(std::make_shared<CDVDMsgInt>(CDVDMsg::PLAYER_ABORT, 41766));
       m_messageQueue.Abort();
       return false;
     }

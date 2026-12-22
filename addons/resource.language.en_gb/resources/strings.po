@@ -28990,11 +28990,7 @@ msgid "Requested"
 msgstr ""
 
 msgctxt "#41758"
-msgid "Actual"
-msgstr ""
-
-msgctxt "#41759"
-msgid "Programmed"
+msgid "Active"
 msgstr ""
 
 msgctxt "#41760"
@@ -29002,7 +28998,7 @@ msgid "Auto · 10-bit preferred"
 msgstr ""
 
 msgctxt "#41761"
-msgid "Dolby Vision P20 · Unsupported format"
+msgid "Useful bits"
 msgstr ""
 
 msgctxt "#41762"
@@ -29019,6 +29015,10 @@ msgstr ""
 
 msgctxt "#41765"
 msgid "Dolby Vision precision"
+msgstr ""
+
+msgctxt "#41766"
+msgid "Dolby Vision P20 · Unsupported format"
 msgstr ""
 
 msgctxt "#41312"

@@ -5457,7 +5457,7 @@ bool CVideoPlayer::OpenVideoStream(CDVDStreamInfo& hint, bool reset)
     CLog::Log(LOGERROR, "Unsupported Dolby Vision P20 configuration: compatibility={} compression={}",
               hint.dovi.dv_bl_signal_compatibility_id, hint.dovi.dv_md_compression);
     m_error = true;
-    m_errorDetail = 41761;
+    m_errorDetail = 41766;
     m_bAbortRequest = true;
     return false;
   }

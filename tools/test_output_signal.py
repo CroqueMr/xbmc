@@ -55,6 +55,41 @@ int main()
   assert(!sample.Fallback());
   assert(!DecodeOutput(0).Mismatch(hdr)); // unplug / modeset
   assert(!DecodeOutput(actual | 0x81).Mismatch({1, 8})); // TV-led tunnel
+
+  // Reuse a sample across route changes, just like the Output column.
+  sample.request = {OUTPUT_RGB, 8};
+  assert(!sample.ShowRequest(false) && !sample.Fallback() && !sample.UsefulBits(false));
+  sample.link = DecodeOutput(actual | 0x81);
+  assert(!sample.ShowRequest(false) && !sample.Fallback());
+  sample.request = hdr;
+  assert(sample.ShowRequest(false) && sample.Fallback());
+  sample.link = DecodeOutput(programmed | 0x81);
+  assert(sample.ShowRequest(false) && !sample.Fallback());
+  for (auto signal : {actual, programmed})
+  {
+    sample.link = DecodeOutput(signal | 0xc3);
+    assert(!sample.ShowRequest(false) && !sample.Fallback()); // Auto accepts 12 bits
+    sample.request = {OUTPUT_422, 10};
+    assert(sample.ShowRequest(false) && !sample.UsefulBits(false));
+    assert(!sample.ShowRequest(true) && sample.UsefulBits(true) == 10);
+    sample.request = {OUTPUT_422, 12};
+    assert(!sample.ShowRequest(true) && !sample.UsefulBits(true));
+    sample.link = DecodeOutput(signal | 0xa3);
+    assert(sample.ShowRequest(true) && !sample.UsefulBits(true));
+    sample.request = {OUTPUT_444, 10};
+    assert(sample.ShowRequest(false) && !sample.Fallback());
+    sample.link = y444;
+    assert(!sample.ShowRequest(false));
+    sample.request = hdr;
+    assert(!sample.ShowRequest(false));
+  }
+  sample.link = packed;
+  sample.request = {OUTPUT_422, 10};
+  assert(sample.UsefulBits(true) == 10 && !sample.ShowRequest(true));
+  sample.link = {};
+  assert(sample.ShowRequest(true) && !sample.UsefulBits(true) && !sample.Fallback());
+  sample.request = {};
+  assert(!sample.ShowRequest(false));
 }
 '''
         with tempfile.TemporaryDirectory() as work:

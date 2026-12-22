@@ -238,10 +238,10 @@ struct OutputReport
   std::string connection;
   std::string display;
   std::string requested;
-  std::string actual;
+  std::string active;
   std::string colour;
   std::string container;
-  bool readBack{};
+  unsigned usefulBits{};
   bool minimum{};
 };
 
@@ -279,8 +279,11 @@ OutputReport ReadOutputReport(const VideoProcessingInfo& data)
   const auto& request = sample.request;
   const auto& link = sample.link;
   report.minimum = sample.minimum && !request.format;
-  report.requested = request.preferred && !request.format ? Text(41760)
-                                                          : SignalFormat(request.format, request.bits);
+  const bool playerLed = output.flags && output.lldv.has_value();
+  if (sample.ShowRequest(playerLed))
+    report.requested = request.preferred && !request.format
+                           ? Text(41760)
+                           : SignalFormat(request.format, request.bits);
   report.connection = sample.connection;
   if (!link.format)
   {
@@ -289,8 +292,8 @@ OutputReport ReadOutputReport(const VideoProcessingInfo& data)
     return report;
   }
 
-  report.readBack = link.readBack;
-  report.actual = SignalFormat(link.format, link.bits, sample.Fallback());
+  report.usefulBits = sample.UsefulBits(playerLed);
+  report.active = SignalFormat(link.format, link.bits, sample.Fallback());
   report.colour = sample.ColourSpace();
   const auto append = [&](const std::string& value) {
     if (!report.colour.empty())
@@ -525,10 +528,10 @@ void CGUIDialogPlayerProcessInfo::RefreshInfo()
     if (!report.display.empty())
       SetProperty("DV.Display", report.display);
     SetProperty("DV.LinkType", report.connection);
-    SetProperty("DV.LinkRequest", report.requested.empty() ? Text(40851) : report.requested);
+    SetProperty("DV.LinkRequest", report.requested);
     SetProperty("DV.LinkMinimum", report.minimum);
-    SetProperty("DV.LinkLabel", Text(report.readBack || report.actual.empty() ? 41758 : 41759));
-    SetProperty("DV.LinkFormat", report.actual.empty() ? Text(40851) : report.actual);
+    SetProperty("DV.LinkFormat", report.active.empty() ? Text(40851) : report.active);
+    SetProperty("DV.UsefulBits", report.usefulBits ? StringUtils::Format("{}-bit", report.usefulBits) : "");
     SetProperty("DV.LinkColour", report.colour.empty() ? Text(40851) : report.colour);
     SetProperty("DV.LinkScanout", report.container);
     SetProperty("DV.Tunnel", (active & CDVPlaybackInfo::HDMI) && !lldv);
@@ -674,8 +677,6 @@ void CGUIDialogPlayerProcessInfo::RefreshInfo()
         sdrGamut = "BT.2020";
     }
     SetProperty("DV.SDROutputGamut", sdrGamut);
-    SetProperty("DV.Committed", active && data.output.stream ? StringUtils::Format("{} / {} / {}",
-        data.output.stream,data.output.picture,data.output.revision) : "");
     // Next-picture preparation is not an output-mode transition.
     const bool transaction=data.transaction.identity.Valid() &&
         std::string_view(data.transaction.stage)!="Committed" &&
