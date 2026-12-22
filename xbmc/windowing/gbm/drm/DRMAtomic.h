@@ -37,6 +37,7 @@ public:
   void RecordGuiHDR(uint32_t blob, uint64_t ordinaryColorspace);
   std::optional<uint64_t> GuiHDRBaseline(const CDRMObject* object, std::string_view property) const;
   void SetColorRangeTransition() { m_colorRangeTransition = true; }
+  void RequireNativeHDR10CTAMode() { m_req->nativeHDR10CTA = true; }
   void AllowNativeHDR10Fallback() { m_req->allowNativeHDR10Fallback = true; }
   bool LastPageBusy() const { return m_lastPageBusy; }
   bool LastPageAccepted() const { return m_lastPageAccepted; }
@@ -165,6 +166,7 @@ private:
   bool m_signalDirty{false}, m_signalKnown{false};
   std::array<uint64_t, 27> m_signalState{};
   drmModeModeInfo m_committedMode{};
+  bool m_committedNativeHDR10CTA{};
   DVBRIDGE::DiagnosticFailures m_dvFailures;
   bool m_dvCommitReported{}, m_dvLastCommitRestore{};
   bool m_dvSnapshot{false};
@@ -213,6 +215,7 @@ private:
     bool hdr10plusRequired{};
     bool sdrRestore{};
     bool allowNativeHDR10Fallback{};
+    bool nativeHDR10CTA{};
     void LogAtomicRequest();
     void LogDVProperties();
 

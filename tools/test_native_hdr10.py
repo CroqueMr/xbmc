@@ -373,6 +373,8 @@ struct CDRMAtomic
   }
   std::optional<int> GetPropertyEnumValue(const char*,const char*){return 1;}
   void SetColorRangeTransition(){}
+  bool nativeCTA{};
+  void RequireNativeHDR10CTAMode(){nativeCTA=true;}
   void AllowNativeHDR10Fallback(){req.allowNativeHDR10Fallback=true;}
   bool AddProperty(CDRMAtomic*,std::string_view name,int value){
     if (name=="DVBRIDGE_HDR10_DEEP_COLOR") req.guard=value;
@@ -383,7 +385,7 @@ struct CDRMAtomic
 };
 struct Window
 {
-  enum class NativeLink {Off,Auto,Y444,Y444_12,Y422_10};
+  enum class NativeLink {Off,Auto,Y444,Y444_12,Y422_10,Y422,Packed422,Packed422_10};
   NativeLink m_nativeLink=NativeLink::Auto;
   bool m_nativeLinkRefused=false, m_nativeLinkPending=true;
   std::shared_ptr<CDRMAtomic> m_DRM=std::make_shared<CDRMAtomic>();
@@ -391,7 +393,9 @@ struct Window
   auto GetEotf()const{return eotf;}
   bool RequeueOutputProperties(){return true;}
   bool NativeHDR10Yuv()const{return m_nativeLink>=NativeLink::Y444;}
-  bool NativePacked422()const{return false;}
+  bool NativePacked422()const{
+    return m_nativeLink==NativeLink::Packed422 || m_nativeLink==NativeLink::Packed422_10;
+  }
   int DefaultMaxBpc(){return 12;}
   struct {
     bool CaptureColorPreferences(CDRMAtomic&,int){return true;}
@@ -402,6 +406,19 @@ struct Window
 };
 int main(){
   using Link=Window::NativeLink;
+  for(auto link : {Link::Auto,Link::Y444,Link::Y444_12,Link::Y422,Link::Y422_10,
+                   Link::Packed422,Link::Packed422_10}){
+    Window w;
+    w.m_nativeLink=link;
+    assert(w.StageNativeHDR10(false));
+    const auto& drm=*w.m_DRM;
+    const bool y422 = link==Link::Y422 || link==Link::Y422_10 || w.NativePacked422();
+    assert(drm.nativeCTA==y422);
+    if(y422) {
+      assert(!drm.req.allowNativeHDR10Fallback);
+      assert(drm.req.guard==(link==Link::Y422_10?4:2));
+    }
+  }
   for(bool handoff : {false,true}){
     for(int scenario=0;scenario<17;++scenario){
       Window w;
@@ -439,6 +456,70 @@ int main(){
 """.replace("STAGE", stage).replace("@ATOMIC@", test)
         with tempfile.TemporaryDirectory() as tmp:
             binary = Path(tmp) / "native-auto"
+            subprocess.run(["c++", "-std=c++20", "-Wall", "-Wextra", "-Werror", "-x", "c++",
+                            "-", "-o", binary], input=program, text=True, check=True)
+            subprocess.run([binary], check=True)
+
+    def test_native_422_only_uses_an_advertised_sync_twin(self):
+        source = (ROOT / "xbmc/windowing/gbm/drm/DRMUtils.cpp").read_text()
+        same = re.search(r"^bool SameTimingExceptSync\(.*?^}", source, re.S | re.M).group()
+        pick = re.search(r"^const drmModeModeInfo\* CDRMUtils::GetDVTransportMode\(.*?^}",
+                         source, re.S | re.M).group()
+        program = r"""
+#include <cassert>
+#include <cstdint>
+#include <string_view>
+enum { DRM_MODE_FLAG_PHSYNC=1, DRM_MODE_FLAG_NHSYNC=2,
+       DRM_MODE_FLAG_PVSYNC=4, DRM_MODE_FLAG_NVSYNC=8 };
+struct drmModeModeInfo {
+  int clock=148500, hdisplay=1920, hsync_start=2008, hsync_end=2052, htotal=2200, hskew=0;
+  int vdisplay=1080, vsync_start=1084, vsync_end=1089, vtotal=1125, vscan=0;
+  uint32_t flags=5;
+};
+struct Connector {
+  drmModeModeInfo other;
+  std::string_view type="HDMI-A";
+  int tmds=0;
+  auto GetType() const { return type; }
+  bool SupportsProperty(const char*) const { return true; }
+  int ReadPropertyValue(const char*) const { return tmds; }
+  int GetModesCount() const { return 1; }
+  const auto* GetModeForIndex(int) const { return &other; }
+};
+struct CDRMUtils {
+  const drmModeModeInfo* m_mode;
+  const Connector* m_connector;
+  const drmModeModeInfo* GetDVTransportMode() const;
+};
+bool IsCTATiming(const drmModeModeInfo& m) { return m.flags == 5; }
+SAME
+PICK
+int main() {
+  Connector c;
+  drmModeModeInfo selected;
+  CDRMUtils screen{&selected, &c};
+  assert(screen.GetDVTransportMode() == &selected);
+  selected.flags = 10;
+  assert(screen.GetDVTransportMode() == &c.other && selected.flags == 10);
+  for(auto member : {&drmModeModeInfo::clock, &drmModeModeInfo::vtotal,
+                     &drmModeModeInfo::hsync_start, &drmModeModeInfo::vscan}) {
+    ++(selected.*member);
+    assert(screen.GetDVTransportMode() == &selected);
+    --(selected.*member);
+  }
+  selected.flags |= 16;
+  assert(screen.GetDVTransportMode() == &selected);
+  selected.flags = 10;
+  c.type = "DP";
+  assert(screen.GetDVTransportMode() == &selected);
+  c.tmds = 1;
+  assert(screen.GetDVTransportMode() == &c.other);
+  c.other.flags = 6;
+  assert(screen.GetDVTransportMode() == &selected);
+}
+""".replace("SAME", same).replace("PICK", pick)
+        with tempfile.TemporaryDirectory() as tmp:
+            binary = Path(tmp) / "native-cta"
             subprocess.run(["c++", "-std=c++20", "-Wall", "-Wextra", "-Werror", "-x", "c++",
                             "-", "-o", binary], input=program, text=True, check=True)
             subprocess.run([binary], check=True)

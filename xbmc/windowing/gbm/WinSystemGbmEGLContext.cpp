@@ -434,6 +434,9 @@ bool CWinSystemGbmEGLContext::StageNativeHDR10(bool force)
                         y44412 ? 5 : y422Ten ? 4 : y444 ? 3 : NativeHDR10Yuv() ? 2 : 1))
     return false;
 
+  if (NativeHDR10Yuv() && !y444)
+    drm->RequireNativeHDR10CTAMode();
+
   // Older Intel HDMI encoders expose only the boolean guard, without a packed 4:2:2 mode.
   if (m_nativeLink == NativeLink::Auto && drm->IsI915() && connector->IsConnected() &&
       connector->GetType() == "HDMI-A" && connector->HasPropertyInventory() &&
