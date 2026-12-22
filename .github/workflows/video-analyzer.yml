@@ -6,6 +6,7 @@ on:
       - 'xbmc/dialogs/VideoAnalyzerPanel.*'
       - 'xbmc/rendering/capture/StudioVideoAnalyzer.h'
       - 'system/cb1-studio/studio-analyzer.js'
+      - 'system/cb1-studio/studio.css'
       - 'tools/test_analyzer.cjs'
       - 'tools/test_analyzer.cpp'
 
