@@ -7,6 +7,7 @@
  */
 
 #include "cores/VideoPlayer/VideoRenderers/VideoShaders/ConversionMatrix.h"
+#include "cores/VideoPlayer/VideoRenderers/NativeSpatialSource.h"
 #include "utils/MathUtils.h"
 
 #include <iomanip>
@@ -125,6 +126,22 @@ std::array<std::array<float, 3>, 3> bt2020_to_bt709 =
 Matrix3 bt2020_to_bt709_Mat(bt2020_to_bt709);
 
 } // namespace
+
+TEST(TestConvertMatrix, ResolveSourceMatrix)
+{
+  using KODI::VIDEO::UPSCALER::ResolveSourceMatrix;
+
+  EXPECT_EQ(AVCOL_SPC_BT470BG, ResolveSourceMatrix(AVCOL_SPC_UNSPECIFIED, 768, 576));
+  EXPECT_EQ(AVCOL_SPC_BT470BG, ResolveSourceMatrix(AVCOL_SPC_UNSPECIFIED, 1024, 599));
+  EXPECT_EQ(AVCOL_SPC_BT709, ResolveSourceMatrix(AVCOL_SPC_UNSPECIFIED, 1025, 576));
+  EXPECT_EQ(AVCOL_SPC_BT709, ResolveSourceMatrix(AVCOL_SPC_UNSPECIFIED, 720, 600));
+  EXPECT_EQ(AVCOL_SPC_BT709, ResolveSourceMatrix(AVCOL_SPC_UNSPECIFIED, 1280, 720));
+
+  EXPECT_EQ(AVCOL_SPC_BT709, ResolveSourceMatrix(AVCOL_SPC_BT709, 768, 576));
+  EXPECT_EQ(AVCOL_SPC_BT470BG, ResolveSourceMatrix(AVCOL_SPC_BT470BG, 1280, 720));
+  EXPECT_EQ(AVCOL_SPC_SMPTE170M, ResolveSourceMatrix(AVCOL_SPC_SMPTE170M, 1920, 1080));
+  EXPECT_EQ(AVCOL_SPC_BT2020_NCL, ResolveSourceMatrix(AVCOL_SPC_BT2020_NCL, 3840, 2160));
+}
 
 TEST(TestConvertMatrix, YUV2RGB)
 {

@@ -31,7 +31,8 @@ struct NativeSpatialSource
 // Interpret the source as the existing renderer does, rather than restricting
 // a spatial filter to one colour space or inventing a new output format.
 inline std::optional<NativeSpatialSource> GetNativeSpatialSource(
-    bool hdr, int bits, AVColorSpace matrix, AVColorPrimaries primaries, AVColorTransferCharacteristic transfer)
+    bool hdr, int bits, AVColorSpace matrix, AVColorPrimaries primaries,
+    AVColorTransferCharacteristic transfer, unsigned int width = 0, unsigned int height = 0)
 {
   if (!NativeSpatialTagsSupported(hdr, bits, primaries, transfer))
     return {};
@@ -46,9 +47,8 @@ inline std::optional<NativeSpatialSource> GetNativeSpatialSource(
     return source;
   }
   NativeSpatialSource source{PL_COLOR_SYSTEM_BT_709, pl_color_space_bt709};
-  switch (matrix)
+  switch (ResolveSourceMatrix(matrix, width, height))
   {
-    case AVCOL_SPC_UNSPECIFIED:
     case AVCOL_SPC_BT709: break;
     case AVCOL_SPC_SMPTE170M:
     case AVCOL_SPC_BT470BG: source.system = PL_COLOR_SYSTEM_BT_601; break;
