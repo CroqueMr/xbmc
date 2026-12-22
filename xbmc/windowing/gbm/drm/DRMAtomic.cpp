@@ -243,7 +243,7 @@ int CDRMAtomic::TestAtomicFrame(int& flags, bool frameMetadata)
       return -EINVAL;
     ret = drmModeAtomicCommit(m_fd, m_req->Get(), flags | DRM_MODE_ATOMIC_TEST_ONLY, nullptr);
     if (ret == 0)
-      CLog::Log(LOGWARNING, "HDR10 Native: Auto deep color refused, legacy HDMI test accepted "
+      CLog::Log(LOGWARNING, "HDR10 Native: Auto deep color refused, HDMI test accepted "
                             "driver-selected depth (may be 8-bit)");
   }
   if (ret < 0 && frameMetadata && !m_req->hdr10plusRequired && RemoveRejectedHDR10Plus(flags))
