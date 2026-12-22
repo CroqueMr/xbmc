@@ -111,6 +111,7 @@ struct OutputPreferences
   double expertPeak{}, expertBlack{};
   int expertGamut{};
   DisplayTarget displayTarget{};
+  bool hdr10Reference42210{};
   bool hdr10Reference42212{};
   bool hdr10Reference44412{};
   int lldvFormat{};
@@ -178,7 +179,8 @@ struct OutputPreferences
         processingOptimizations == other.processingOptimizations &&
         ((output!=OutputMode::HDR10 || method!=1) ||
          (expertPeak == other.expertPeak && expertBlack == other.expertBlack && expertGamut == other.expertGamut)) &&
-        displayTarget == other.displayTarget && hdr10Reference42212 == other.hdr10Reference42212 &&
+        displayTarget == other.displayTarget && hdr10Reference42210 == other.hdr10Reference42210 &&
+        hdr10Reference42212 == other.hdr10Reference42212 &&
         hdr10Reference44412 == other.hdr10Reference44412 &&
         (transport!=OutputTransport::LLDV || lldvFormat==other.lldvFormat) &&
         std::bit_cast<uint64_t>(peak) == std::bit_cast<uint64_t>(other.peak);
@@ -1020,6 +1022,7 @@ inline OutputPreferences ReadOutputTuning()
       next.expertPeak=settings->GetNumber("dvbridge.expertpeak");
       next.expertGamut=settings->GetInt("dvbridge.expertgamut");
       const auto hdrFormat=settings->GetInt("dvbridge.hdr10reference42212");
+      next.hdr10Reference42210=hdrFormat==3;
       next.hdr10Reference42212=hdrFormat==1;
       next.hdr10Reference44412=hdrFormat==2;
       const int black=settings->GetInt("dvbridge.expertblack");

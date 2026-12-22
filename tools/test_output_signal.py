@@ -14,6 +14,14 @@ class OutputSignal(unittest.TestCase):
 using namespace KODI::WINDOWING::GBM;
 int main()
 {
+  static_assert(HdrReferenceGuard(0,false)==1);
+  static_assert(HdrReferenceGuard(10,false)==4);
+  static_assert(HdrReferenceGuard(16,false)==2);
+  static_assert(HdrReferenceGuard(8,false)==2);
+  static_assert(HdrReferenceGuard(8,true)==5);
+  static_assert(HdrRequest(HdrReferenceGuard(10,false),false).bits==10);
+  static_assert(HdrRequest(HdrReferenceGuard(8,false),true).bits==10);
+  static_assert(HdrRequest(HdrReferenceGuard(8,false),false).bits==12);
   constexpr unsigned actual = 0x01220000, programmed = 0x01120000;
   constexpr auto hdr = HdrRequest(0, false);
   static_assert(hdr.preferred && hdr.bits == 10);

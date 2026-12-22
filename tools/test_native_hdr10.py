@@ -83,7 +83,43 @@ int main()
         reference = tree.find(".//setting[@id='dvbridge.hdr10reference42212']")
         self.assertEqual(reference.findtext("default"), "0")
         self.assertEqual([(o.text, o.get("label")) for o in reference.findall("constraints/options/option")],
-                         [("0", "16316"), ("1", "43851"), ("2", "41208")])
+                         [("0", "16316"), ("3", "41203"), ("1", "43851"), ("2", "41208")])
+
+    def test_reference_42210_uses_the_native_route_and_respects_rejection(self):
+        egl = (ROOT / 'xbmc/windowing/gbm/WinSystemGbmEGLContext.cpp').read_text()
+        start = egl.index('unsigned CWinSystemGbmEGLContext::HDR10Reference42210Depth() const')
+        method = egl[start:egl.index('\n}', start) + 2]
+        program = r'''
+#include <cassert>
+struct CWinSystemGbmEGLContext {
+  bool supported;
+  unsigned packedDepth;
+  int m_hdr10Reference42212Rejected{};
+  int SDRBT2020OutputKey() const { return 7; }
+  bool SupportsNativeHDR10Format(unsigned selection) const { assert(selection==3); return supported; }
+  unsigned HDR10Y422ScanoutDepth() const { return packedDepth; }
+  unsigned HDR10Reference42210Depth() const;
+};
+@METHOD@
+int main() {
+  CWinSystemGbmEGLContext w{true,16};
+  assert(w.HDR10Reference42210Depth()==10);
+  w.packedDepth=0;
+  assert(w.HDR10Reference42210Depth()==10);
+  w.packedDepth=8;
+  assert(w.HDR10Reference42210Depth()==8);
+  w.m_hdr10Reference42212Rejected=7;
+  assert(w.HDR10Reference42210Depth()==0);
+  w.m_hdr10Reference42212Rejected=0;
+  w.supported=false;
+  assert(w.HDR10Reference42210Depth()==0);
+}
+'''.replace('@METHOD@', method)
+        with tempfile.TemporaryDirectory() as tmp:
+            binary = Path(tmp) / 'reference'
+            subprocess.run(['c++', '-std=c++20', '-x', 'c++', '-', '-o', binary],
+                           input=program, text=True, check=True)
+            subprocess.run([binary], cwd=tmp, check=True)
 
     def test_used_l1_tracks_the_accepted_scene_without_changing_the_file(self):
         renderer = (ROOT / "xbmc/cores/VideoPlayer/VideoRenderers/DVBridgeGLES.cpp").read_text()

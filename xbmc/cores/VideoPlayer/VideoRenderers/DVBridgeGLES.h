@@ -331,7 +331,7 @@ public:
   bool PlayerLed() const { return m_playerLed; }
   bool AuthoredPlayerLed() const { return m_playerLed && m_playerLedCircuit == CB1_DV_DV_LLDV; }
   bool SetHDR10Session(const dvbridge_hdr10_session& session, uint64_t stream = 0,
-                      bool limited = false);
+                      bool limited = false, bool tenBit422 = false);
   bool SetSDROutputRange(bool limited);
   bool RebindOutputSurface(bool hdr10, bool sdr = false, unsigned int framebuffer = 0,
                            bool packed422 = false);
@@ -537,6 +537,7 @@ private:
   bool m_firstFrame{true};
   bool m_hdr10{false};
   bool m_hdr10Packed{};
+  unsigned m_hdr10PackedBits{12};
   bool m_hdr10Limited{false};
   std::optional<dvbridge_hdr10_session> m_hdr10Session;
   uint64_t m_hdr10SessionStream{};
