@@ -3817,6 +3817,7 @@ void CVideoPlayer::HandleMessages()
       m_overlayContainer.Clear(DVDOverlaySource::MENU);
 #ifdef HAVE_DVBRIDGE
       DVBRIDGE::PlaybackNotification::StartVideo();
+      DVBRIDGE::DiagnosticOpen();
 #endif
       m_pDemuxer.reset();
       m_pSubtitleDemuxer.reset();

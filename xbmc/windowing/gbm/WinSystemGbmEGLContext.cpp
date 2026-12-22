@@ -20,7 +20,7 @@
 #include "application/ApplicationComponents.h"
 #include "application/ApplicationPlayer.h"
 #include "cores/DataCacheCore.h"
-#include "utils/DVBridgeDiagnosticState.h"
+#include "utils/DVBridgeDiagnosticLog.h"
 #include "utils/DVBridgePresentation.h"
 #include "guilib/DirtyRegionSolvers.h"
 #include "guilib/GUIComponent.h"
@@ -89,6 +89,8 @@ void CWinSystemGbmEGLContext::RecordVideoFlip(bool accepted, double pts)
 {
   const auto drm = std::dynamic_pointer_cast<CDRMAtomic>(m_DRM);
   const uint64_t period = DVBRIDGE::MasterFramePeriodNs(GetGfxContext().GetFPS());
+  if (accepted && drm && !drm->LastCommitFellBack())
+    m_hdmiTrace.Presented();
   if (!accepted || !drm || drm->LastCommitFellBack() || !period || !NativeVideoRoute() ||
       !std::isfinite(pts) || pts == DVD_NOPTS_VALUE)
   {
@@ -357,6 +359,33 @@ CWinSystemGbmEGLContext::NativeLink CWinSystemGbmEGLContext::NativeHDR10Link(
   if (selection == 3)
     return HDR10Y422ScanoutDepth() == 8 ? NativeLink::Packed422_10 : NativeLink::Y422_10;
   return HDR10Y422ScanoutDepth() == 8 ? NativeLink::Packed422 : NativeLink::Y422;
+}
+
+void CWinSystemGbmEGLContext::TraceHDMI(bool afterFlip)
+{
+  const auto playback = DVBRIDGE::diagnosticPlayback.load(std::memory_order_relaxed);
+  if (!m_hdmiTrace.Pending(playback) || !DVBRIDGE::DiagnosticsEnabled())
+    return;
+
+  const auto now = DVBRIDGE::DiagnosticNowMs();
+  bool home = false;
+  if (!playback && m_hdmiTrace.Stopping())
+  {
+    if (!afterFlip)
+      return;
+    const auto* drm = dynamic_cast<const CDRMAtomic*>(m_DRM.get());
+    const auto* connector = drm ? drm->GetConnector() : nullptr;
+    home = !GuiVideoBusy() && (!connector || !connector->HasPropertyInventory() ||
+                               (!drm->IsSDRRestorePending() && !drm->HasPendingCB1Page() &&
+                                drm->IsSelectedModeCommitted()));
+  }
+  const auto phase = m_hdmiTrace.Poll(playback, now, home);
+  if (phase == CHDMITrace::Phase::None)
+    return;
+
+  m_hdmiTrace.Report(m_DRM.get(), phase, now, m_guiOutput.format, GuiOutputPreference().format);
+  if (phase == CHDMITrace::Phase::Home5 || phase == CHDMITrace::Phase::Timeout)
+    m_hdmiTrace = {};
 }
 
 bool CWinSystemGbmEGLContext::CheckStoppedTVLedLink()
@@ -919,6 +948,7 @@ bool CWinSystemGbmEGLContext::LeaveGuiOutputForModeset()
 
 void CWinSystemGbmEGLContext::PrepareGuiOutput(bool gles)
 {
+  TraceHDMI(false);
   TickGuiOutput();
   if (GuiVideoBusy())
   {

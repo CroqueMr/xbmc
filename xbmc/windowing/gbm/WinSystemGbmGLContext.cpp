@@ -459,6 +459,7 @@ void CWinSystemGbmGLContext::PresentRender(bool rendered, bool videoLayer)
 
   PresentFrame(rendered, videoLayer);
 #ifdef HAVE_DVBRIDGE
+  TraceHDMI(true);
   RefreshHDR10LinkDepth();
   RefreshNativeDVCapability();
   if (!m_dvStopPending && !m_dvOrdinaryFrame && !m_dvState.Captured() && CheckStoppedTVLedLink())
@@ -613,6 +614,8 @@ void CWinSystemGbmGLContext::PresentFrame(bool rendered, bool videoLayer)
       return;
     }
     if (!CompleteDVOutputSurface(true)) return;
+    if (!m_dvStopPending)
+      m_hdmiTrace.Presented();
     PublishVideoSource(true, m_videoSourceSideData);
     surface.EndTransactionalMode();
     m_dvState.Restored(); m_hdrDeepColorPrevious.reset();
@@ -774,6 +777,7 @@ void CWinSystemGbmGLContext::PresentFrame(bool rendered, bool videoLayer)
     {
       if (m_studioCapturePending)
         m_studioCaptureAccepted = true;
+      m_hdmiTrace.Presented();
       PublishVideoSource(true, submitted.sourceSideData);
       m_previousSourceStream = m_preparedSource.stream;
       m_previousSourcePts = m_preparedSourcePts;
@@ -894,6 +898,7 @@ void CWinSystemGbmGLContext::PresentFrame(bool rendered, bool videoLayer)
     {
       if (m_studioCapturePending)
         m_studioCaptureAccepted = true;
+      m_hdmiTrace.Presented();
       PublishVideoSource(true, submitted.sourceSideData);
       m_previousSourceStream = m_preparedSource.stream;
       m_previousSourcePts = m_preparedSourcePts;
@@ -1016,6 +1021,7 @@ void CWinSystemGbmGLContext::PresentFrame(bool rendered, bool videoLayer)
       if (accepted)
       {
         m_hdr10HandoffPending = false;
+        m_hdmiTrace.Presented();
         PublishVideoSource(true, m_videoSourceSideData);
       }
       else if (++m_hdr10HandoffFailures == 3)
@@ -1307,6 +1313,7 @@ bool CWinSystemGbmGLContext::FinishPlayerLedFrame(
     return false;
   m_cb1DisplayedSource = frame.decoded;
   const auto& submission = frame.submission;
+  m_hdmiTrace.Presented();
   PublishVideoSource(true, submission.sourceSideData);
   m_previousSourceStream = submission.identity.stream;
   m_previousSourcePts = pts;
@@ -4952,6 +4959,7 @@ bool CWinSystemGbmGLContext::DeferRendererForOutputRestore()
 
 bool CWinSystemGbmGLContext::StopDVBridgePlayback()
 {
+  TraceHDMI(false);
   m_tvLedEdidRecovery.Stop(m_dvState.Captured() && m_dvBridge && !m_dvBridge->PlayerLed());
   if (!m_dvStopPending && HoldCB1Stop())
   {

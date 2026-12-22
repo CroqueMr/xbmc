@@ -484,6 +484,7 @@ void CWinSystemGbmGLESContext::PresentRender(bool rendered, bool videoLayer)
 
   PresentFrame(rendered, videoLayer);
 #ifdef HAVE_DVBRIDGE
+  TraceHDMI(true);
   RefreshHDR10LinkDepth();
   RefreshNativeDVCapability();
   if (!m_dvStopPending && !m_dvOrdinaryFrame && !m_dvState.Captured() && CheckStoppedTVLedLink())
@@ -1165,6 +1166,8 @@ void CWinSystemGbmGLESContext::PresentFrame(bool rendered, bool videoLayer)
     }
     if (!CompleteDVOutputSurface(true)) return;
     if (!m_dvStopPending) CompleteNativeCurveFrame(true);
+    if (!m_dvStopPending)
+      m_hdmiTrace.Presented();
     PublishVideoSource(true, m_videoSourceSideData);
 #ifdef HAVE_DVBRIDGE
     if (m_videoSourceSideData)
@@ -1367,6 +1370,7 @@ void CWinSystemGbmGLESContext::PresentFrame(bool rendered, bool videoLayer)
       if (m_dvSelection.curve && !submitted.hdr10plusCreativeRefused)
         CB1::ToneCurves::RunningCurves::Get().Presented(
             CB1::ToneCurves::RunningCurves::Get().PreviewFile(), submitted.identity.revision);
+      m_hdmiTrace.Presented();
       PublishVideoSource(true, submitted.sourceSideData);
       PublishSubmittedSource(submitted);
       m_previousSourceStream = m_preparedSource.stream;
@@ -1568,6 +1572,7 @@ void CWinSystemGbmGLESContext::PresentFrame(bool rendered, bool videoLayer)
     {
       if (m_studioCapturePending)
         m_studioCaptureAccepted = true;
+      m_hdmiTrace.Presented();
       PublishVideoSource(true, submitted.sourceSideData);
       PublishSubmittedSource(submitted);
       m_previousSourceStream = m_preparedSource.stream;
@@ -1754,6 +1759,7 @@ void CWinSystemGbmGLESContext::PresentFrame(bool rendered, bool videoLayer)
       if (accepted)
       {
         m_hdr10HandoffPending = false;
+        m_hdmiTrace.Presented();
         PublishVideoSource(true, m_videoSourceSideData);
 #ifdef HAVE_DVBRIDGE
         if (m_videoSourceSideData)
@@ -2240,6 +2246,7 @@ bool CWinSystemGbmGLESContext::FinishPlayerLedFrame(
   m_confirmedPlayerLedTransport = frame.transport;
   m_dvResumePlayerLed = false;
   m_cb1DisplayedSource = frame.decoded;
+  m_hdmiTrace.Presented();
   PublishVideoSource(true, submission.sourceSideData);
   ConfirmCapture(submission.capture);
   m_previousSourceStream = submission.identity.stream;
@@ -6708,6 +6715,7 @@ bool CWinSystemGbmGLESContext::DeferRendererForOutputRestore()
 
 bool CWinSystemGbmGLESContext::StopDVBridgePlayback()
 {
+  TraceHDMI(false);
   m_tvLedEdidRecovery.Stop(m_dvState.Captured() && m_dvBridge && !m_dvBridge->PlayerLed());
 #ifdef CB1_HAS_HDR10_AI
   m_pilotSource.reset();
