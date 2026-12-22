@@ -3867,6 +3867,7 @@ function startStudio() {
         else localStorage.removeItem(languageKey);
       }catch{}
       await applyLanguage();
+      analyzer?.draw();
       if(page==='profiles')renderLibrary();
       if(page==='assignments')renderAssignments();
       if(page==='playback-settings'&&playbackSettings)renderPlaybackSettings();

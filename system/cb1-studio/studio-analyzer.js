@@ -15,9 +15,9 @@ const spectralLocus = [
   [0.7346,0.2654],[0.7347,0.2653],
 ];
 const cieGamuts = [
-  ['#a0e9ca',[],[[.64,.33],[.30,.60],[.15,.06]]],
-  ['#e4bddd',[4,3],[[.68,.32],[.265,.69],[.15,.06]]],
-  ['#a5c9f3',[8,4],[[.708,.292],[.170,.797],[.131,.046]]]
+  ['#bcffe6',[1.7,2.4],[[.64,.33],[.30,.60],[.15,.06]]],
+  ['#ffdbf5',[5.5,3],[[.68,.32],[.265,.69],[.15,.06]]],
+  ['#cce5ff',[],[[.708,.292],[.170,.797],[.131,.046]]]
 ];
 const pqLinear = Float64Array.from({length:1024},(_,code)=>{
   const p=(code/1023)**(32/2523);
@@ -44,11 +44,28 @@ function ciePoint(code,matrix) {
   return sum>0 ? [X/sum,Y/sum] : null;
 }
 
-function drawCiePlot({ctx,left,right,top,bottom},scope,colours) {
+// Render the fixed reference field once. Measured points use the frame's RGB to XYZ matrix.
+function cieReference() {
+  const ref=document.createElement('canvas');
+  ref.width=256;ref.height=288;
+  const ctx=ref.getContext('2d');
+  const img=ctx.createImageData(ref.width,ref.height);
+  for (let i=0;i<img.data.length;i+=4) {
+    const x=(i/4%ref.width+.5)/320, y=.9-(Math.floor(i/4/ref.width)+.5)/320, z=1-x-y;
+    const rgb=[3.2406*x-1.5372*y-.4986*z,-.9689*x+1.8758*y+.0415*z,.0557*x-.204*y+1.057*z];
+    const max=Math.max(...rgb,.001);
+    for(let k=0;k<3;k++)img.data[i+k]=246*Math.sqrt(Math.max(0,rgb[k])/max);
+    img.data[i+3]=255;
+  }
+  ctx.putImageData(img,0,0);
+  return ref;
+}
+
+function drawCiePlot({ctx,width,top,bottom},scope,colours,reference) {
   const maxX=.8, maxY=.9;
-  const scale=Math.min((right-left-12)/maxX,(bottom-top-6)/maxY);
+  const scale=Math.min((width-48)/maxX,(bottom-top)/maxY);
   if(scale<=0)return;
-  const origin=(left+right-maxX*scale)/2;
+  const origin=(width-maxX*scale)/2;
   const x=value=>origin+value*scale, y=value=>bottom-value*scale;
   ctx.fillStyle='#101517';
   ctx.fillRect(x(0),y(maxY),maxX*scale,maxY*scale);
@@ -58,28 +75,42 @@ function drawCiePlot({ctx,left,right,top,bottom},scope,colours) {
   for(let i=0;i<=9;i++){
     const tick=i/10;
     ctx.beginPath();ctx.moveTo(x(0),y(tick));ctx.lineTo(x(maxX),y(tick));ctx.stroke();
-    if(i%2===0){
+    if(i%4===0){
       ctx.textAlign='right';ctx.fillText(String(tick),x(0)-5,y(tick)+3);
     }
     if(i>8)continue;
     ctx.beginPath();ctx.moveTo(x(tick),y(0));ctx.lineTo(x(tick),y(maxY));ctx.stroke();
-    if(i%2===0){
+    if(i%4===0){
       ctx.textAlign='center';ctx.fillText(String(tick),x(tick),y(0)+13);
     }
   }
   ctx.textAlign='left';
-  ctx.fillText('x',x(maxX)+20,y(0)+13);
-  ctx.fillText('y',x(0)-13,y(maxY)+3);
+  ctx.fillText('x',x(maxX)+15,y(0)+13);
+  ctx.fillText('y',x(0)-22,y(maxY)+3);
 
-  function outline(points,colour,dash=[]) {
+  function outline(points,colour,dash) {
     ctx.beginPath();
     points.forEach(([a,b],i)=>i ? ctx.lineTo(x(a),y(b)) : ctx.moveTo(x(a),y(b)));
     ctx.closePath();
+    ctx.save();
+    if (dash) {
+      ctx.lineJoin='round';
+      ctx.lineWidth=3;
+      ctx.strokeStyle='rgba(2,9,15,.86)';
+      ctx.stroke();
+      ctx.setLineDash(dash);
+      ctx.lineWidth=1.5;
+    }
     ctx.strokeStyle=colour;
-    ctx.setLineDash(dash);ctx.stroke();ctx.setLineDash([]);
+    ctx.stroke();
+    ctx.restore();
   }
 
+  ctx.save();
   outline(spectralLocus,'#7b8b92');
+  ctx.clip();
+  ctx.drawImage(reference,x(0),y(maxY),maxX*scale,maxY*scale);
+  ctx.restore();
   const matrix=studioCieMatrix(scope);
   const samples=matrix && studioRgbRaster(scope);
   if(samples && samples.byteLength%4===0){
@@ -96,25 +127,17 @@ function drawCiePlot({ctx,left,right,top,bottom},scope,colours) {
     for(let i=0;i<hits.length;i++){
       if(!hits[i])continue;
       const cx=(i%bins+.5)/160, cy=(Math.floor(i/bins)+.5)/160;
-      const cz=1-cx-cy;
-      // Approximate display colour; point coordinates are independent of this swatch.
-      const rgb=[3.2406*cx-1.5372*cy-.4986*cz,
-        -.9689*cx+1.8758*cy+.0415*cz,.0557*cx-.2040*cy+1.0570*cz];
-      const peak=Math.max(...rgb);
-      const colour=rgb.map(channel=>Math.round(68+187*(Math.max(0,channel)/peak)**(1/2.2)));
-      ctx.fillStyle='rgb('+colour.join(',')+')';
-      ctx.globalAlpha=Math.min(.96,.43+.19*Math.log2(hits[i]));
+      ctx.fillStyle='#061014';
+      ctx.globalAlpha=Math.min(.97,.46+.18*Math.log2(hits[i]));
       ctx.fillRect(x(cx)-size/2,y(cy)-size/2,size,size);
     }
     ctx.globalAlpha=1;
   }
   for(const [colour,dash,points] of cieGamuts)outline(points,colour,dash);
-  ctx.fillStyle='#d5dfe6';
-  ctx.beginPath();ctx.arc(x(.3127),y(.329),2,0,Math.PI*2);ctx.fill();
-  ctx.lineWidth=2.5;
-  ctx.strokeStyle='#101517';
-  ctx.strokeText('D65',x(.3127)+8,y(.329)+10);
-  ctx.fillText('D65',x(.3127)+8,y(.329)+10);
+  const cx=x(.3127),cy=y(.329);
+  ctx.beginPath();ctx.moveTo(cx-5,cy);ctx.lineTo(cx+5,cy);ctx.moveTo(cx,cy-5);ctx.lineTo(cx,cy+5);
+  ctx.strokeStyle='#16232a';ctx.lineWidth=2.5;ctx.stroke();
+  ctx.strokeStyle='#fff';ctx.lineWidth=1.5;ctx.stroke();
 }
 
 if(typeof module==='object')module.exports={ciePoint,studioCieMatrix};
@@ -131,15 +154,15 @@ function connectVideoAnalyzer(api, visible, translate, preview, selection) {
   const histogram = byId('analyzer-histogram');
   const waveform = byId('analyzer-waveform');
   const chromaticity = byId('analyzer-chromaticity');
+  let reference;
   const histogramScale = byId('analyzer-histogram-scale');
   const scopeDomain = byId('analyzer-domain');
   const waveformView = byId('waveform-view');
   const scopeUnit = byId('analyzer-scope-unit');
-  const traceColours = ['#ff564a','#5af386','#6999ff'];
+  const traceColours = [[255,46,40],[42,248,80],[60,96,255]];
   // Reproject measured luminance to the 100-nit BT.1886 reference signal.
   const sdrLevels = pqLinear.map(linear=>Math.min(1,(100*linear)**(1/2.4)));
   const density = document.createElement('canvas');
-  density.width = 64;
   const densityContext = density.getContext('2d');
   const timeline = byId('analyzer-history');
   const overlay = byId('analyzer-overlay');
@@ -153,10 +176,11 @@ function connectVideoAnalyzer(api, visible, translate, preview, selection) {
 
   let running = false, frozen = false, pending = false;
   let cieDomain='output', last={};
-  let sequence = '0', context = '', selectionKey = '', points = [], queue = [];
-  let timer = 0, animation = 0, epoch = 0, nextDraw = 0;
-  const colours = {source:'#a9d7f3', output:'#79e3a0', grid:'#364044', text:'#b1bec5'};
-  const nits = value => value >= 0 ? new Intl.NumberFormat(undefined,{maximumFractionDigits:value<1?2:0}).format(value) : '—';
+  let sequence = '0', context = '', selectionKey = '', points = [];
+  let timer = 0, epoch = 0;
+  const colours = {source:'#64e5f4', output:'#65e18d', grid:'#364044', text:'#b1bec5'};
+  const nits = (value,decimals=0) => value>=0 ?
+    value.toLocaleString(document.documentElement.lang,{maximumFractionDigits:decimals}) : '—';
 
   function viewport(canvas) {
     const {width,height} = canvas.getBoundingClientRect();
@@ -168,9 +192,10 @@ function connectVideoAnalyzer(api, visible, translate, preview, selection) {
     const ctx = canvas.getContext('2d');
     ctx.setTransform(px,0,0,px,0,0);
     ctx.clearRect(0,0,width,height);
-    ctx.font = '11px system-ui,sans-serif';
+    ctx.lineWidth=1;
+    ctx.font = (width >= 286 ? '13px ' : '11px ') + getComputedStyle(canvas).fontFamily;
     ctx.fillStyle = colours.text;
-    return {ctx,left:36,right:width-9,top:8,bottom:height-16};
+    return {ctx,width,left:width>=286?40:35,right:width-8,top:8,bottom:height-23};
   }
 
   function grid(plot,label,y) {
@@ -190,7 +215,9 @@ function connectVideoAnalyzer(api, visible, translate, preview, selection) {
     return ((3424 / 4096 + 2413 / 128 * p) / (1 + 2392 / 128 * p)) ** (2523 / 32);
   }
 
-  function drawDensity(plot, bins, width, left, limit, colour) {
+  function drawDensity(plot, bins, columns, width, left, limit, colour) {
+    if (!columns || bins.length%columns) return;
+    if (density.width!==columns) density.width=columns;
     const rows = bins.length / density.width;
     if (!rows) return;
     if (density.height !== rows) density.height = rows;
@@ -199,7 +226,9 @@ function connectVideoAnalyzer(api, visible, translate, preview, selection) {
       if (!bins[i]) continue;
       const j = ((rows-1-Math.floor(i/density.width))*density.width + i%density.width)*4;
       image.data.set(colour,j);
-      image.data[j+3] = Math.min(236,Math.round(46*Math.sqrt(bins[i])));
+      // Resolve density before blending channels. Adding overlapping marks
+      // directly on the chart saturates even moderately dense RGB traces.
+      image.data[j+3] = Math.round(236*(1-Math.exp(-.45*bins[i])));
     }
     densityContext.putImageData(image,0,0);
     plot.ctx.drawImage(density,0,rows*(1-limit),density.width,rows*limit,
@@ -226,19 +255,9 @@ function connectVideoAnalyzer(api, visible, translate, preview, selection) {
         sdr ? sdrLevels[(code>>(10*channel))&1023] : ((code>>(10*channel))&1023)/1023;
       if(level>limit)continue;
       const row=Math.min(rows-1,Math.round((1-level/limit)*(rows-1)));
-      ++hits[row*columns+i%columns];
+      ++hits[(rows-1-row)*columns+i%columns];
     }
-    const step=width/columns;
-    const pointWidth=Math.max(1/px,step);
-    const alpha=ctx.globalAlpha;
-    ctx.fillStyle=channel<0?'#d4e5e9':traceColours[channel];
-    for(let i=0;i<hits.length;++i){
-      if(!hits[i])continue;
-      ctx.globalAlpha=alpha*Math.min(.96,.54+.19*Math.log2(hits[i]));
-      const x=Math.round((start+i%columns*step+(step-pointWidth)/2)*px)/px;
-      ctx.fillRect(x,top+Math.floor(i/columns)/px,pointWidth,1/px);
-    }
-    ctx.globalAlpha=alpha;
+    drawDensity(plot,hits,columns,width,start,1,channel<0?[212,229,233]:traceColours[channel]);
   }
 
   function drawWaveform(plot, sdr, gamut) {
@@ -260,6 +279,11 @@ function connectVideoAnalyzer(api, visible, translate, preview, selection) {
         grid(plot,nits(tick),lastY);
       }
     }
+    ctx.strokeStyle=colours.grid;
+    for(let i=0;i<=4;i++){
+      const x=left+i*width/4;
+      ctx.beginPath();ctx.moveTo(x,top);ctx.lineTo(x,bottom);ctx.stroke();
+    }
     const scope=last[waveformDomain()];
     const view=waveformView.value;
     const raster=studioRgbRaster(scope);
@@ -274,7 +298,7 @@ function connectVideoAnalyzer(api, visible, translate, preview, selection) {
         const weights=gamut==='BT.2020'?[.2627,.678,.0593]:[.2126,.7152,.0722];
         drawRgbTrace(plot,raster,columns,-1,left,width,limit,sdr,weights);
       }else if(!sdr && scope?.waveform){
-        drawDensity(plot,scope.waveform,width,left,limit,[212,229,233]);
+        drawDensity(plot,scope.waveform,scope.waveformWidth,width,left,limit,[82,240,143]);
       }
     }else if(view==='parade'){
       const gap=8,channelWidth=(width-2*gap)/3;
@@ -291,7 +315,7 @@ function connectVideoAnalyzer(api, visible, translate, preview, selection) {
       }
     }else if(usable){
       ctx.globalCompositeOperation='lighter';
-      ctx.globalAlpha=.6;
+      ctx.globalAlpha=.91;
       for(let channel=0;channel<3;++channel)
         drawRgbTrace(plot,raster,columns,channel,left,width,limit,sdr);
     }
@@ -301,132 +325,151 @@ function connectVideoAnalyzer(api, visible, translate, preview, selection) {
       const gap=8,channelWidth=(width-2*gap)/3;
       ctx.textAlign='center';
       for(const [channel,letter] of ['R','G','B'].entries()){
-        ctx.fillStyle=traceColours[channel];
+        ctx.fillStyle='rgb('+traceColours[channel].join(',')+')';
         ctx.fillText(letter,left+channel*(channelWidth+gap)+channelWidth/2,bottom+13);
       }
     }else{
       ctx.fillStyle=colours.text;
       ctx.textAlign='left';ctx.fillText('0%',left,bottom+13);
+      ctx.textAlign='center';ctx.fillText('50%',left+width/2,bottom+13);
       ctx.textAlign='right';ctx.fillText('100%',right,bottom+13);
     }
   }
 
+  // Use the same linear nit scale for bars, peaks and ticks. Keep samples above the
+  // selected range in the denominator so zooming never changes pixel percentages.
   function drawHistogram() {
     const plot=viewport(histogram);
-    if(!plot)return;
-    const {ctx,left,right,top,bottom}=plot;
-    const width=right-left,height=bottom-top;
-    const traces = [last.input?.histogram,last.output?.histogram].map(bins=>{
-      if(!bins) return [];
-      const sum = bins.reduce((a,b)=>a+Number(b),0);
-      return bins.map(n=>sum?100*n/sum:0);
-    });
-    const peak = Number(histogramScale.value);
-    // Bin 0 is signal black. The 63 positive bins cover 0.001 to 10,000 nits in log space.
-    const position = value => value === 0 ? 0 : 1 + 63 * (Math.log10(Math.max(.001,value)) + 3) / 7;
-    const limit = position(peak);
-    const toX = value => left + width * value / limit;
-    const binsVisible = Math.ceil(limit);
-    const visible = traces.flatMap(bins => bins.slice(0,binsVisible));
-    const maximum = Math.max(10,Math.ceil(Math.max(...visible)/10)*10);
-    const outputLimit=last.output?.limit,limitColour='#ff9a97';
-    const limitX=outputLimit>0 && outputLimit<peak ? toX(position(outputLimit)) : right;
-    if(limitX<right){
-      ctx.fillStyle='#ff777514';
-      ctx.fillRect(limitX,top,right-limitX,height);
-    }
-    for (const level of [0,maximum/2,maximum]) grid(plot,level+'%',bottom-height*level/maximum);
-    ctx.save();
-    ctx.beginPath(); ctx.rect(left,top-1,width,height+2); ctx.clip();
-    for (const [index,bins] of traces.entries()) {
-      const curve=new Path2D();
-      ctx.strokeStyle=index===0?colours.source:colours.output;
-      bins.slice(0,binsVisible).forEach((value,i)=>{
-        const y=bottom-height*value/maximum;
-        curve.lineTo(toX(i),y);
-        curve.lineTo(toX(i+1),y);
+    if (!plot) return;
+    const {ctx,left,right,bottom}=plot;
+    const top=plot.top+13, width=right-left;
+    const count=Math.max(1,Math.floor(width/3));
+    const limit=Number(histogramScale.value);
+    const x=n=>left+width*n/limit;
+    const traces=[];
+    let maximum=0;
+    for (const [source,colour] of [[last.input,colours.source],[last.output,colours.output]]) {
+      if (!source?.histogram) continue;
+      const bins=new Float64Array(count);
+      const total=source.histogram.reduce((a,b)=>a+b,0);
+      if (!total) continue;
+      const lastCode=Math.round(pqSignal(limit)*1023);
+      source.histogram.forEach((value,i)=>{
+        const nit=pqLinear[i]*10000;
+        if (!value || i>lastCode) return;
+        const column=Math.min(count-1,Math.floor(nit*count/limit));
+        bins[column]+=100*value/total;
+        maximum=Math.max(maximum,bins[column]);
       });
-      ctx.stroke(curve);
-      if(index===1 && limitX<right && last.output.peak>outputLimit){
-        ctx.save();
-        ctx.beginPath();ctx.rect(limitX,top,right-limitX,height+1);ctx.clip();
-        ctx.strokeStyle=limitColour;
-        ctx.stroke(curve);
-        ctx.restore();
+      traces.push({colour,bins,peak:source.peak});
+    }
+    const scale=Math.min(100,Math.max(10,Math.ceil(maximum/10)*10));
+    const y=n=>bottom-(bottom-top)*n/scale;
+    for (const tick of [0,scale/2,scale]) grid(plot,tick+'%',y(tick));
+    ctx.fillStyle=colours.text;
+    const divisions=width>340?4:2;
+    ctx.strokeStyle=colours.grid;
+    for(let i=1;i<divisions;i++){
+      const mark=x(limit*i/divisions);
+      ctx.beginPath();ctx.moveTo(mark,top);ctx.lineTo(mark,bottom);ctx.stroke();
+    }
+    for (let i=0;i<=divisions;i++) {
+      ctx.textAlign=i===0?'left':i===divisions?'right':'center';
+      ctx.fillText(nits(limit*i/divisions),x(limit*i/divisions),bottom+13);
+    }
+    for (const {colour,bins} of traces.slice().reverse()) {
+      if (colour===colours.output || traces.length===1) {
+        ctx.fillStyle=colour+'c9';
+        bins.forEach((n,i)=>{ if(n)ctx.fillRect(left+i*width/count,y(n),width/count-1,bottom-y(n)); });
       }
+      ctx.beginPath();
+      bins.forEach((n,i)=>ctx.lineTo(left+(i+.5)*width/count,y(n)));
+      ctx.lineWidth=1.6;
+      ctx.strokeStyle=colour;ctx.stroke();
     }
-    const marks=[
-      ['Input peak',last.input?.peak,colours.source],
-      ['Output peak',last.output?.peak,colours.output],
-      ['Output limit',outputLimit,limitColour]
-    ];
-    marks.forEach(([,value,colour])=>{
-      if(!Number.isFinite(value)||value<0)return;
-      const x=Math.min(right-.5,Math.max(left+.5,toX(position(value))));
-      ctx.strokeStyle=colour;ctx.globalAlpha=.72;ctx.setLineDash([3,3]);
-      ctx.beginPath();ctx.moveTo(x,top);ctx.lineTo(x,bottom);ctx.stroke();
-    });
-    ctx.restore();
-    for(const [index,[name,value,colour]] of marks.entries()){
-      if(!Number.isFinite(value)||value<0)continue;
-      const label=translate(name)+' '+nits(value)+' nits'+(value>peak?' ›':'');
-      const width=ctx.measureText(label).width+8;
-      const x=Math.max(left+2,Math.min(right-width-2,toX(position(value))+4));
-      const y=top+13+index*14;
-      ctx.fillStyle='#151a1e';
-      ctx.fillRect(x,y-10,width,13);
-      ctx.fillStyle=colour;ctx.textAlign='left';
-      ctx.fillText(label,x+4,y);
+    // Move only the captions when peaks coincide, never the measured positions.
+    const marks=traces.filter(t=>t.peak>=0 && t.peak<=limit).sort((a,b)=>a.peak-b.peak);
+    ctx.font='600 '+ctx.font;
+    let next=left;
+    for (const mark of marks) {
+      mark.label=nits(Math.round(mark.peak));
+      mark.width=ctx.measureText(mark.label).width;
+      mark.start=Math.max(next,x(mark.peak)-mark.width/2);
+      next=mark.start+mark.width+7;
     }
-    ctx.fillStyle = colours.text;
-    const ticks = [0,.01,1,100].filter(value => value < peak);
-    for (const value of [...ticks,peak]) {
-      const x = toX(position(value));
-      if (value !== peak && value > 0 && right - x < 42) continue;
-      ctx.textAlign = value === 0 ? 'left' : value === peak ? 'right' : 'center';
-      ctx.fillText(nits(value),x,bottom+13);
+    next=right;
+    ctx.textAlign='left';
+    for (const mark of marks.reverse()) {
+      const px=x(mark.peak);
+      mark.start=Math.min(mark.start,next-mark.width);
+      next=mark.start-7;
+      ctx.fillStyle=ctx.strokeStyle=mark.colour;
+      ctx.fillText(mark.label,mark.start,top-8);
+      ctx.lineWidth=1;ctx.setLineDash([3,3]);
+      ctx.beginPath();ctx.moveTo(px,top);ctx.lineTo(px,bottom);ctx.stroke();ctx.setLineDash([]);
+      ctx.beginPath();ctx.moveTo(px-4,top-5);ctx.lineTo(px+4,top-5);ctx.lineTo(px,top+1);ctx.fill();
     }
   }
 
   function drawHistory() {
-    const plot = viewport(timeline);
+    const plot=viewport(timeline);
     if (!plot) return;
-    const {ctx,left,right,top,bottom} = plot;
-    const horizon = 5, height = bottom-top, width = right-left;
-    const end = points.at(-1)?.seconds;
-    const limit = Number(byId('analyzer-scale').value);
-    const x = t => right - (end-t)*width/horizon;
-    const y = n => bottom - Math.min(1,n/limit)*height;
-    [0,limit/2,limit].forEach(value=>grid(plot,nits(value),y(value)));
-    ctx.fillStyle=colours.text;ctx.textAlign='center';
-    for(let i=0;i<=horizon;i++){
+    const {ctx,left,top,bottom}=plot;
+    // A fixed four-digit gutter keeps the time axis still as the peaks change.
+    ctx.save();
+    ctx.font='600 '+ctx.font;
+    const labelWidth=Math.ceil(ctx.measureText('8888').width);
+    ctx.restore();
+    const right=plot.right-labelWidth-7;
+    const horizon=5, width=right-left;
+    const end=points.at(-1)?.seconds;
+    const limit=Number(byId('analyzer-scale').value);
+    const x=t=>right-(end-t)*width/horizon;
+    const y=n=>bottom-Math.min(1,n/limit)*(bottom-top);
+    ctx.lineWidth=1;ctx.strokeStyle=colours.grid;
+    for(let i=1;i<=horizon;i++){
+      const tick=right-i*width/horizon;
+      ctx.beginPath();ctx.moveTo(tick,top);ctx.lineTo(tick,bottom);ctx.stroke();
+    }
+    for (const value of [0,limit/2,limit]) grid({...plot,right},nits(value),y(value));
+    ctx.fillStyle=colours.text;
+    for (let i=0;i<=horizon;i++) {
+      if (width<240 && i!==0 && i!==horizon && i!==3) continue;
       ctx.textAlign=i===0?'right':i===horizon?'left':'center';
       ctx.fillText(i?'−'+i+'s':translate('Now'),right-i*width/horizon,bottom+13);
     }
     if (!Number.isFinite(end)) return;
-
-    ctx.save();ctx.beginPath();ctx.rect(left,top,width,height);ctx.clip();
-    const shown=points.filter(p=>end-p.seconds<=horizon);
-    const sourceField='peak';
-    for(const [field,colour] of [[sourceField,colours.source],['dtm',colours.output]]) {
-      ctx.beginPath();ctx.strokeStyle=colour;
+    const shown=points.filter(p=>p.seconds<=end && end-p.seconds<=horizon);
+    const labels=[];
+    for (const [field,colour] of [['peak',colours.source],['output',colours.output]]) {
+      ctx.beginPath();ctx.strokeStyle=colour;ctx.lineWidth=1.6;
       let previous=null;
-      for(const point of shown){
-        if(point[field]<0) {
-          if(field===sourceField){
-            ctx.fillStyle='#adbec54d';
-            ctx.fillRect(x(point.seconds)-1,top,2,height);
-          }
-          previous=null; continue;
-        }
-        const adjacent=previous && BigInt(point.picture)===BigInt(previous.picture)+1n;
-        if(adjacent) ctx.lineTo(x(point.seconds),y(point[field]));
+      for (const point of shown) {
+        if (!(point[field]>=0)) {previous=null;continue;}
+        const adjacent=previous && point.seconds-previous.seconds<.25 && BigInt(point.picture)===BigInt(previous.picture)+1n;
+        if (adjacent) ctx.lineTo(x(point.seconds),y(point[field]));
         else ctx.moveTo(x(point.seconds),y(point[field]));
         previous=point;
       }
       ctx.stroke();
+      if (previous) {
+        const pos=y(previous[field]);
+        ctx.fillStyle=colour;ctx.beginPath();ctx.arc(right,pos,3.2,0,2*Math.PI);ctx.fill();
+        labels.push({colour,value:previous[field],pos});
+      }
     }
-    ctx.restore();
+    labels.sort((a,b)=>a.pos-b.pos);
+    if (labels.length===2 && labels[1].pos-labels[0].pos<15) {
+      labels[0].pos=Math.min(bottom-15,Math.max(top,(labels[0].pos+labels[1].pos-15)/2));
+      labels[1].pos=labels[0].pos+15;
+    }
+    ctx.textAlign='right';
+    ctx.font='600 '+ctx.font;
+    for (const {colour,value,pos} of labels) {
+      ctx.fillStyle=colour;
+      const peak=Math.round(value).toLocaleString(document.documentElement.lang,{useGrouping:false});
+      ctx.fillText(peak,plot.right,pos+4,labelWidth);
+    }
   }
 
   function drawMask() {
@@ -435,10 +478,10 @@ function connectVideoAnalyzer(api, visible, translate, preview, selection) {
       clipping.key===[frame.generation,frame.stream,frame.selectionRevision,frame.id,frame.profileRevision].join(':');
     const active = maskButtons.map(b=>b.getAttribute('aria-pressed')==='true');
     overlay.hidden = !matching || !active.some(Boolean);
-    byId('analyzer-highlight-percent').textContent=matching && clipping.valid
-      ? (100*clipping.highlights/clipping.valid).toFixed(2)+'%' : '—';
-    byId('analyzer-shadow-percent').textContent=matching && clipping.valid
-      ? (100*clipping.shadows/clipping.valid).toFixed(2)+'%' : '—';
+    const counts=last.counts;
+    const percent=field=>counts?.valid ? nits(100*counts[field]/counts.valid,2)+'%' : '—';
+    byId('analyzer-highlight-percent').textContent=percent('highlights');
+    byId('analyzer-shadow-percent').textContent=percent('shadows');
     if(overlay.hidden || !picture.naturalHeight) return;
     const rect=picture.getBoundingClientRect();
     const parent=picture.parentElement.getBoundingClientRect();
@@ -472,31 +515,19 @@ function connectVideoAnalyzer(api, visible, translate, preview, selection) {
     if(cie) {
       const useInput=cieDomain==='input' || (!studioCieMatrix(last.output) && studioCieMatrix(last.input));
       scopeDomain.value=useInput?'input':'output';
-      drawCiePlot(cie,last[scopeDomain.value],colours);
+      drawCiePlot(cie,last[scopeDomain.value],colours,reference ??= cieReference());
     }
     for(const key of ['input','output']) {
-      byId('analyzer-'+key+'-peak').textContent=nits(last[key]?.peak);
-      byId('analyzer-'+key+'-mean').textContent=nits(last[key]?.mean);
+      for (const el of statusBar.querySelectorAll('.analyzer-'+key)) el.hidden=!last[key];
+      byId('analyzer-'+key+'-peak').textContent=nits(last[key]?.peak,2);
+      byId('analyzer-'+key+'-mean').textContent=nits(last[key]?.mean,1);
     }
+    statusBar.hidden=!last.input && !last.output;
     drawMask();
   }
 
-  function animate(now) {
-    if (!running || frozen) return;
-    if (queue.length && now >= nextDraw) {
-      const point=queue.shift();
-      const lastPoint=points.at(-1);
-      if(lastPoint && point.seconds<lastPoint.seconds) points=[];
-      points.push(point);
-      while(points.length>360) points.shift();
-      nextDraw=queue.length ? Math.max(now-16,nextDraw)+Math.max(10,Math.min(42,(queue[0].seconds-point.seconds)*1000)) : 0;
-      drawHistory();
-    }
-    animation=requestAnimationFrame(animate);
-  }
-
   function reset() {
-    sequence='0'; context=''; points=[]; queue=[]; last={}; clipping=null;maskTime=0;nextDraw=0;
+    sequence='0'; context=''; points=[]; last={}; clipping=null;maskTime=0;
   }
 
   function resume() {
@@ -504,7 +535,6 @@ function connectVideoAnalyzer(api, visible, translate, preview, selection) {
     frozen=false;
     live.setAttribute('aria-pressed','true');
     freeze.setAttribute('aria-pressed','false');
-    animation=requestAnimationFrame(animate);
   }
 
   function syncSelection() {
@@ -541,11 +571,13 @@ function connectVideoAnalyzer(api, visible, translate, preview, selection) {
       sequence=result.seq;
       if(result.clipping)clipping={...result.clipping,key};
       if(result.history.length){
-        queue.push(...result.history);
-        if(queue.length>24) points.push(...queue.splice(0,queue.length-6));
-        while(points.length>360) points.shift();
+        for (const p of result.history) {
+          if (p.seconds<points.at(-1)?.seconds) points=[];
+          points.push(p);
+        }
+        points=points.slice(-360);
       }
-      if(result.input || result.output || result.history.length) last={input:result.input,output:result.output};
+      if(result.input || result.output || result.history.length) last={input:result.input,output:result.output,counts:result.counts};
       setStatus(last.input || last.output ? choice.reason : 'Waiting for signal measurements');
       draw();
     } catch (error) {
@@ -559,7 +591,7 @@ function connectVideoAnalyzer(api, visible, translate, preview, selection) {
     running=value;
     body.hidden=statusBar.hidden=controls.hidden=!value;
     for(const toggle of toggles)toggle.setAttribute('aria-expanded',String(value));
-    clearInterval(timer);cancelAnimationFrame(animation);
+    clearInterval(timer);
     reset();overlay.hidden=true;
     if(!value)return;
     selectionKey='';
@@ -570,7 +602,6 @@ function connectVideoAnalyzer(api, visible, translate, preview, selection) {
     draw();
     poll();
     timer=setInterval(poll,120);
-    animation=requestAnimationFrame(animate);
   }
 
   for(const toggle of toggles)toggle.onclick=()=>open(!running);
@@ -580,25 +611,28 @@ function connectVideoAnalyzer(api, visible, translate, preview, selection) {
     if(frozen || !show || !choice?.matches?.(frame))return;
     const token=++epoch;
     frozen=true;
-    if(queue.length) points.push(...queue.splice(0));
-    if(show && frame?.picture)
-      points=points.filter(p=>BigInt(p.picture)<=BigInt(frame.picture));
-    cancelAnimationFrame(animation);
     live.setAttribute('aria-pressed','false'); freeze.setAttribute('aria-pressed','true');
     setStatus('');
-    last={};
-    clipping=null;
-    draw();
     try {
-      const match=await api('videoAnalyzer',{seq:sequence,picture:frame.picture,freeze:true});
-      if(token!==epoch || !choice.matches(match)) return;
+      // The image can be newer than the last poll. Read through its exact serial
+      // so the history, the scopes and the mask all freeze on the same frame.
+      const match=await api('videoAnalyzer',{seq:'0',picture:frame.picture,freeze:true});
+      if(token!==epoch) return;
       const key=[match.generation,match.stream,match.selectionRevision,match.id,match.profileRevision].join(':');
-      if(key!==[frame.generation,frame.stream,frame.selectionRevision,frame.id,frame.profileRevision].join(':'))return;
-      last={input:match.input,output:match.output};
-      if(match.clipping)clipping={...match.clipping,key};
+      const position=match.history.findIndex(point=>String(point.picture)===String(frame.picture));
+      if(!choice.matches(match) || position<0 || (!match.input && !match.output) ||
+         key!==[frame.generation,frame.stream,frame.selectionRevision,frame.id,frame.profileRevision].join(':'))
+        throw new Error('No matching measurement');
+      points=match.history.slice(0,position+1);
+      last={input:match.input,output:match.output,counts:match.counts};
+      clipping=match.clipping?{...match.clipping,key}:null;
       draw();
     } catch (error) {
-      if(token===epoch)setStatus('No matching measurement');
+      if(token===epoch){
+        reset();
+        setStatus('No matching measurement');
+        draw();
+      }
     }
   };
   live.onclick=()=>{
@@ -613,6 +647,6 @@ function connectVideoAnalyzer(api, visible, translate, preview, selection) {
     button.setAttribute('aria-pressed',String(button.getAttribute('aria-pressed')!=='true'));
     drawMask();
   };
-  return {close:()=>open(false),syncSelection,holdsPreview:()=>running&&frozen&&visible(),
+  return {close:()=>open(false),syncSelection,draw,holdsPreview:()=>running&&frozen&&visible(),
           refreshMask:()=>{if(running)drawMask();}};
 }

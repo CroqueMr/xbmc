@@ -29021,6 +29021,94 @@ msgctxt "#41766"
 msgid "Dolby Vision P20 · Unsupported format"
 msgstr ""
 
+msgctxt "#41770"
+msgid "Video Analyzer"
+msgstr ""
+
+msgctxt "#41771"
+msgid "Overview"
+msgstr ""
+
+msgctxt "#41772"
+msgid "Histogram"
+msgstr ""
+
+msgctxt "#41773"
+msgid "Luminance"
+msgstr ""
+
+msgctxt "#41774"
+msgid "Waveform"
+msgstr ""
+
+msgctxt "#41775"
+msgid "Player Info"
+msgstr ""
+
+msgctxt "#41776"
+msgid "Chromaticity"
+msgstr ""
+
+msgctxt "#41777"
+msgid "Peak"
+msgstr ""
+
+msgctxt "#41778"
+msgid "Mean"
+msgstr ""
+
+msgctxt "#41779"
+msgid "Frame peak"
+msgstr ""
+
+msgctxt "#41780"
+msgid "Luma"
+msgstr ""
+
+msgctxt "#41781"
+msgid "Input only"
+msgstr ""
+
+msgctxt "#41782"
+msgid "Waiting for signal measurements"
+msgstr ""
+
+msgctxt "#41783"
+msgid "Highlight clipping"
+msgstr ""
+
+msgctxt "#41784"
+msgid "Shadow clipping"
+msgstr ""
+
+msgctxt "#41785"
+msgid "Live"
+msgstr ""
+
+msgctxt "#41786"
+msgid "Freeze"
+msgstr ""
+
+msgctxt "#41787"
+msgid "RGB Overlay"
+msgstr ""
+
+msgctxt "#41788"
+msgid "RGB Parade"
+msgstr ""
+
+msgctxt "#41789"
+msgid "Now"
+msgstr ""
+
+msgctxt "#41790"
+msgid "Analysis unavailable"
+msgstr ""
+
+msgctxt "#41791"
+msgid "No matching measurement"
+msgstr ""
+
 msgctxt "#41312"
 msgid "Folder-specific upscaler"
 msgstr ""

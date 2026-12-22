@@ -71,6 +71,13 @@ struct FixedTonePeak
   enum class Source { Fallback, ContentLight, Mastering };
   float nits{10000};
   Source source{Source::Fallback};
+  float AnalyzerReference(bool sdr) const
+  {
+    if (sdr)
+      return 100.0f;
+    // MaxCLL and the tone mapper's fallback are not mastering display metadata.
+    return source == Source::Mastering ? nits : 0.0f;
+  }
   bool operator==(const FixedTonePeak&) const = default;
 };
 
