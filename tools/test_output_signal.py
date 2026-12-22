@@ -99,6 +99,21 @@ int main()
                             "-x", "c++", "-", "-o", str(exe)], input=source, text=True, check=True)
             subprocess.run([exe], check=True)
 
+    def test_studio_link_sources_are_distinct_in_every_translation(self):
+        labels = Path(__file__).resolve().parents[1] / "system/cb1-studio/studio-language.js"
+        test = r'''
+const assert = require('node:assert/strict');
+for (const locale of studioLocales) {
+  if (locale.startsWith('en_')) continue;
+  const {Actual, Programmed} = studioTranslations[locale];
+  assert.ok(Actual?.trim() && Programmed?.trim(), locale);
+  assert.notEqual(Actual, Programmed, locale);
+}
+assert.equal(studioTranslations.fr_fr.Actual, 'Réel');
+assert.equal(studioTranslations.fr_fr.Programmed, 'Programmé');
+'''
+        subprocess.run(["node", "-"], input=labels.read_text(encoding="utf-8") + test, text=True, check=True)
+
     def test_studio_switching_and_disconnect(self):
         js = (Path(__file__).resolve().parents[1] / "system/cb1-studio/studio.js").read_text()
         summary = js[js.index("function studioViewLabel("):js.index("const esc=v=>")]
