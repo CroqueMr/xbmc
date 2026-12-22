@@ -894,6 +894,12 @@ bool CVideoPlayerVideo::ProcessDecoderOutput(double &frametime, double &pts)
   // if decoder had an error, tell it to reset to avoid more problems
   if (decoderState == CDVDVideoCodec::VC_ERROR)
   {
+    if (m_picture.doviSourceInfo.p20Invalid)
+    {
+      m_messageParent.Put(std::make_shared<CDVDMsgInt>(CDVDMsg::PLAYER_ABORT, 41766));
+      m_messageQueue.Abort();
+      return false;
+    }
     CLog::Log(LOGDEBUG, "CVideoPlayerVideo - video decoder returned error");
     return false;
   }
@@ -1009,6 +1015,13 @@ bool CVideoPlayerVideo::ProcessDecoderOutput(double &frametime, double &pts)
         m_picture.stereoMode = stereoMode;
       }
     }
+
+#ifdef HAVE_DVBRIDGE
+    // A marker from the decoder protects a single MV-HEVC view from a saved SBS
+    // override. Downstream geometry and the HDMI selector now need a mono buffer.
+    if (m_picture.doviSourceInfo.profile == 20 && m_picture.stereoMode == "mono")
+      m_picture.stereoMode.clear();
+#endif
 
     // A stream that states its own layout can state it wrongly, and a viewer looking at
     // swapped eyes has nothing else to correct it with.
@@ -1193,9 +1206,12 @@ CVideoPlayerVideo::EOutputState CVideoPlayerVideo::OutputPicture(const VideoPict
 #endif
   m_bAbortOutput = false;
 
-  if (m_processInfo.GetVideoStereoMode() != pPicture->stereoMode)
+  // Keep the 3D menu available after the viewer has selected just one eye.
+  const auto& sourceStereo =
+      pPicture->doviSourceInfo.decodeBoth ? m_hints.stereo_mode : pPicture->stereoMode;
+  if (m_processInfo.GetVideoStereoMode() != sourceStereo)
   {
-    m_processInfo.SetVideoStereoMode(pPicture->stereoMode);
+    m_processInfo.SetVideoStereoMode(sourceStereo);
     // signal about changes in video parameters
     m_messageParent.Put(std::make_shared<CDVDMsg>(CDVDMsg::PLAYER_AVCHANGE));
   }

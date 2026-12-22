@@ -187,8 +187,30 @@ bool CRenderManager::Configure(const VideoPicture& picture, float fps, unsigned 
 #endif
     m_picture.SetParams(picture);
     m_nativeDVRate = false;
+    m_p20MonoRate = false;
 #ifdef HAVE_DVBRIDGE
     m_nativeDVRate = DVBRIDGE::WantsNativeOutput(&picture);
+    m_p20MonoRate = picture.doviSourceInfo.profile == 20 && picture.doviSourceInfo.p20Dolby;
+    // A late switch from stereo to one eye can leave the display at 120 Hz.
+    // Request a timing change without authorising DV on the current mode.
+    if (!m_nativeDVRate && m_p20MonoRate && picture.stereoMode.empty() &&
+        DVBRIDGE::P20CompatibleRate(fps) > 0.0)
+    {
+      const auto* window = dynamic_cast<KODI::WINDOWING::GBM::CWinSystemGbmDVContext*>(
+          CServiceBroker::GetWinSystem());
+      if (window)
+      {
+        const auto preferences = DVBRIDGE::FrameOutputSettings();
+        const auto reason = window->SelectedDVOutput(&picture).reason;
+        const auto caps = window->GetDVOutputCapabilities(&picture, true);
+        if (preferences.hdr10TransportFallback || preferences.output == DVBRIDGE::OutputMode::HDR10)
+          m_nativeDVRate = !caps.stereoSource && caps.hdr10 && !caps.HDR10DepthLimited() &&
+                           reason == DVBRIDGE::OutputReason::NoHDR10Transport;
+        else if (DVBRIDGE::TransportForMode(preferences.output) == DVBRIDGE::OutputTransport::TVLed)
+          m_nativeDVRate = !caps.stereoSource && caps.nativeDV &&
+                           reason == DVBRIDGE::OutputReason::NoDVTransport;
+      }
+    }
 #endif
     m_fps = fps;
     m_orientation = orientation;
@@ -868,6 +890,7 @@ void CRenderManager::UnInit()
   m_renderState = STATE_UNCONFIGURED;
   m_picture.Reset();
   m_nativeDVRate = false;
+  m_p20MonoRate = false;
   m_bRenderGUI = false;
 
   m_initEvent.Set();
@@ -1093,7 +1116,8 @@ RESOLUTION CRenderManager::ChoosePlaybackResolution(double fps,
                                                     bool stereo,
                                                     bool nativeDV,
                                                     bool atStartup,
-                                                    const VideoPicture* picture)
+                                                    const VideoPicture* picture,
+                                                    bool p20Mono)
 {
 #ifdef HAVE_DVBRIDGE
   const KODI::WINDOWING::GBM::CWinSystemGbmDVContext* window = nullptr;
@@ -1109,19 +1133,52 @@ RESOLUTION CRenderManager::ChoosePlaybackResolution(double fps,
   (void)nativeDV;
   (void)atStartup;
   (void)picture;
+  (void)p20Mono;
 #endif
   const RESOLUTION chosen = CResolutionUtils::ChooseBestResolution(fps, width, height, stereo);
 #ifdef HAVE_DVBRIDGE
   // The default whitelist's desktop size floor can hide a compatible UHD
   // mode. Keep Kodi's cadence for TV-led playback or its HDR10 fallback.
-  if (window && (!picture || picture->doviSourceInfo.profile ||
+  if (window && (p20Mono || !picture || picture->doviSourceInfo.profile ||
                  picture->hdrType == StreamHdrType::HDR_TYPE_DOLBYVISION))
   {
     const auto preferences = DVBRIDGE::FrameOutputSettings();
-    if (preferences.hdr10TransportFallback ||
-        (DVBRIDGE::TransportForMode(preferences.output) == DVBRIDGE::OutputTransport::TVLed &&
-         window->GetDVOutputCapabilities(nullptr, true).nativeDV))
+    // A 48 fps eye can select a 120 Hz mode limited to 8 bits. Find the
+    // matching 5:4 mode before committing to the high-rate HDR10 fallback.
+    const double rate = p20Mono ? DVBRIDGE::P20CompatibleRate(fps) : 0.0;
+    const bool hdr10 = preferences.hdr10TransportFallback ||
+                       (rate > 0.0 && (preferences.output == DVBRIDGE::OutputMode::HDR10 ||
+                                      (atStartup && preferences.output == DVBRIDGE::OutputMode::PlayerLed)));
+    if (hdr10 || DVBRIDGE::TransportForMode(preferences.output) == DVBRIDGE::OutputTransport::TVLed)
+    {
+      if (hdr10 && rate == 0.0)
+        return window->ChooseDVCompatibleResolution(chosen);
+      const auto caps = window->GetDVOutputCapabilities(nullptr, true);
+      if (hdr10 ? (!caps.hdr10 || caps.HDR10DepthLimited()) : !caps.nativeDV)
+        return chosen;
+      if (rate > 0.0)
+      {
+        const auto& display = CDisplaySettings::GetInstance();
+        const auto original = display.GetResolutionInfoCopy(chosen);
+        if (!window->SupportsDVOutputTiming(original) &&
+            ((original.iScreenWidth == 3840 && original.iScreenHeight == 2160) ||
+             (original.iScreenWidth == 1920 && original.iScreenHeight == 1080)))
+        {
+          std::vector<RESOLUTION> modes;
+          window->GetGfxContext().GetAllowedResolutions(modes);
+          for (const auto candidate : modes)
+          {
+            const auto mode = display.GetResolutionInfoCopy(candidate);
+            if (mode.iScreenWidth == original.iScreenWidth &&
+                mode.iScreenHeight == original.iScreenHeight &&
+                std::abs(static_cast<double>(mode.fRefreshRate) - rate) < 0.01 &&
+                window->SupportsDVOutputTiming(mode))
+              return candidate;
+          }
+        }
+      }
       return window->ChooseDVCompatibleResolution(chosen);
+    }
   }
 #endif
   return chosen;
@@ -1138,7 +1195,7 @@ RESOLUTION CRenderManager::GetResolution()
   if (CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(CSettings::SETTING_VIDEOPLAYER_ADJUSTREFRESHRATE) != ADJUST_REFRESHRATE_OFF)
   {
     res = ChoosePlaybackResolution(m_fps, m_picture.iWidth, m_picture.iHeight,
-                                   !m_picture.stereoMode.empty(), m_nativeDVRate, false, &m_picture);
+                                   !m_picture.stereoMode.empty(), m_nativeDVRate, false, &m_picture, m_p20MonoRate);
   }
 
   return res;
@@ -1499,6 +1556,7 @@ void CRenderManager::ResetPictureInfo()
   m_picture.Reset();
   m_fps = 0.0f;
   m_nativeDVRate = false;
+  m_p20MonoRate = false;
   m_resolutionUpdate = ResolutionUpdate::IDLE;
 }
 
@@ -1520,7 +1578,7 @@ void CRenderManager::UpdateResolution()
   {
     const RESOLUTION res =
         ChoosePlaybackResolution(m_fps, m_picture.iWidth, m_picture.iHeight,
-                                 !m_picture.stereoMode.empty(), m_nativeDVRate, false, &m_picture);
+                                 !m_picture.stereoMode.empty(), m_nativeDVRate, false, &m_picture, m_p20MonoRate);
 #ifdef HAVE_DVBRIDGE
     if (request == ResolutionUpdate::REQUESTED)
       m_dvModeSwitchDeadline.reset();
@@ -1574,13 +1632,14 @@ void CRenderManager::RequestResolutionUpdate()
 }
 
 void CRenderManager::TriggerUpdateResolution(float fps, int width, int height, std::string &stereomode,
-                                             bool nativeDV)
+                                             bool nativeDV, bool p20Mono)
 {
   if (width)
   {
     // Carry the stream's intent until the first decoded picture replaces it.
     // Otherwise startup briefly reverts DV 25 Hz to vanilla 50 Hz, then back.
     m_nativeDVRate = nativeDV;
+    m_p20MonoRate = p20Mono;
     m_fps = fps;
     m_picture.iWidth = width;
     m_picture.iHeight = height;

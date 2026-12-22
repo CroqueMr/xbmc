@@ -5381,7 +5381,10 @@ bool CDVBridgeGLES::Presented(bool success, const Submission& submission, bool p
   }
 #endif
   output.iptTransport = (output.flags & CDVPlaybackInfo::HDMI) &&
-      (m_pendingSourceInfo.profile==5 || (m_effectiveMode==DVBRIDGE_MODE_MASTER_REFERENCE && m_requested.masterIPT));
+      (m_pendingSourceInfo.profile == 5 ||
+       (m_pendingSourceInfo.profile == 20 && m_pendingSourceInfo.compatibility == 0 &&
+        m_effectiveMode != DVBRIDGE_MODE_ENHANCED_DV) ||
+       (m_effectiveMode == DVBRIDGE_MODE_MASTER_REFERENCE && m_requested.masterIPT));
   output.effective = m_effectiveMode==DVBRIDGE_MODE_REFERENCE_COMPACT ? 1 : static_cast<int>(m_effectiveMode);
   if (CB1::ToneCurves::AdaptivePresetLab)
   {

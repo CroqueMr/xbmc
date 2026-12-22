@@ -11,6 +11,8 @@
 #include "DVDDemuxers/DVDDemux.h"
 #include "cores/AudioEngine/Utils/AEAudioSourceInfo.h"
 
+#include <optional>
+
 extern "C"
 {
 #include <libavcodec/avcodec.h>
@@ -86,6 +88,7 @@ public:
   std::shared_ptr<AVContentLightMetadata> contentLightMetadata;
   std::string stereo_mode; // stereoscopic 3d mode
   bool multiview{};
+  std::optional<bool> mvHevcBaseRight;
   AVDOVIDecoderConfigurationRecord dovi{};
 #ifdef HAVE_DVBRIDGE
   FFmpegExtraData doviELConfig;

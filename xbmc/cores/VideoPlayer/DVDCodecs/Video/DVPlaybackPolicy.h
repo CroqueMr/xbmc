@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #pragma once
+#include "DVProfile20.h"
 #include <atomic>
 #include <optional>
 
@@ -8,10 +9,19 @@ class VideoPicture;
 
 namespace DVBRIDGE
 {
-// P20.0 carries IPT-PQ rather than a directly displayable base layer.
-constexpr bool P20IPT(unsigned profile, unsigned compatibility)
+template<typename Stream>
+bool StereoStream(const Stream& stream)
 {
-  return profile == 20 && compatibility == 0;
+  return stream.dovi.dv_profile == 20
+             ? stream.multiview || !P20SingleView(stream.stereo_mode)
+             : !stream.stereo_mode.empty();
+}
+
+template<typename Stream>
+bool DolbyStream(const Stream& stream)
+{
+  return stream.dovi.dv_profile && (stream.dovi.dv_profile != 20 ||
+         (P20Configuration(stream.dovi) && !StereoStream(stream)));
 }
 
 enum class NativeHDRSignal { None, HDR10, HLG, Unknown };

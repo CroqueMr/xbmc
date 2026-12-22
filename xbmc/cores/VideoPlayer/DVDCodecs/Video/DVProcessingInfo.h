@@ -58,6 +58,9 @@ inline VideoProcessingInfo NativeProcessingInfo(const StreamSnapshot& source)
   else if (output.flags & CDVPlaybackInfo::SDR) info.outputType=VideoOutputType::SDR;
   info.profile=source.profile; info.level=source.level; info.major=source.major; info.minor=source.minor;
   info.compatibility=source.compatibility;
+  info.multiview=source.multiview;
+  info.packedViews=source.packedViews;
+  info.rightEye=source.rightEye;
   info.bl=source.bl; info.el=source.el; info.rpu=source.rpu; info.fel=source.fel;
   info.sourceBits=source.sourceBits; info.sourceFormat=static_cast<int>(source.sourceFormat);
   info.tags=source.tags;

@@ -306,17 +306,22 @@ const char* StudioGamut(int primaries)
 
 Json StudioVideoInfo(const Json& player, const Json& observation)
 {
-  if (!player.value("playing", false) || observation.value("state", std::string{}) != "presented")
+  if (!player.value("playing", false))
     return nullptr;
   const auto videoPlayer = CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
   auto& cache = CServiceBroker::GetDataCacheCore();
   const auto info = cache.GetVideoProcessingInfo();
   const auto& output = info.output;
-  const auto generation = observation.value("generation", uint64_t{});
-  if (!videoPlayer || !generation || generation != info.informationGeneration || !info.outputType ||
-      !output.stream || (observation.contains("stream") &&
-          output.stream != observation.value("stream", uint64_t{})) ||
-      output.selectionRevision != observation.value("revision", uint64_t{}))
+  // A reconstructed stereo picture or HLG base may have no curve receipt.
+  const bool withoutReceipt = info.profile == 20 && !output.flags && !output.stream;
+  const auto generation = cache.GetVideoProcessingGeneration();
+  if (!videoPlayer || !generation || generation != info.informationGeneration || !info.outputType)
+    return nullptr;
+  if (!withoutReceipt &&
+      (observation.value("state", std::string{}) != "presented" ||
+       generation != observation.value("generation", uint64_t{}) || !output.stream ||
+       (observation.contains("stream") && output.stream != observation.value("stream", uint64_t{})) ||
+       output.selectionRevision != observation.value("revision", uint64_t{})))
     return nullptr;
 
   VideoStreamInfo stream;
@@ -337,17 +342,29 @@ Json StudioVideoInfo(const Json& player, const Json& observation)
     default: break;
   }
   const bool dv = source == StreamHdrType::HDR_TYPE_DOLBYVISION;
-  const bool iptSource = dv && (info.profile == 5 || (info.profile == 10 && !info.compatibility));
+  if (info.profile == 20 && !dv)
+    return nullptr;
+  const bool iptSource = dv && (info.profile == 5 ||
+      ((info.profile == 10 || info.profile == 20) && !info.compatibility));
   const auto sourceGamut = iptSource || info.tags.primariesGuessed ? "" : StudioGamut(info.tags.primaries);
   const char* transfer = iptSource ? "IPT-PQc2" : info.tags.transfer == AVCOL_TRC_SMPTE2084 ? "PQ" :
       info.tags.transfer == AVCOL_TRC_ARIB_STD_B67 ? "HLG" : "";
   Json input = {{"format", inputFormat}, {"profile", dv ? info.profile : 0},
-      {"compatibility", info.compatibility},
+      {"compatibility", info.compatibility}, {"profileDetail", dv ? info.DolbyProfile() : ""},
       {"enhancement", dv ? (info.fel ? "FEL" : info.tags.enhancement) : ""}, {"width", stream.width},
       {"height", stream.height}, {"fps", stream.fpsRate && stream.fpsScale ?
           double(stream.fpsRate) / stream.fpsScale : cache.GetVideoFps()},
       {"codec", stream.codecName}, {"bits", info.sourceBits}, {"gamut", sourceGamut},
       {"transfer", transfer}};
+  if (dv && info.profile == 20)
+  {
+    // A native HLG receipt confirms presentation but cannot edit a Dolby circuit.
+    input["readOnly"] = !output.flags || info.packedViews;
+    input["multiview"] = info.multiview;
+    input["packedViews"] = info.packedViews;
+    if (info.multiview && !info.packedViews)
+      input["eye"] = info.rightEye ? "R" : "L";
+  }
 
   const char* outputFormat = "";
   const char* outputGamut = "";
@@ -430,11 +447,20 @@ Json StudioVideoInfo(const Json& player, const Json& observation)
   if (output.lldv && output.bits)
     signal["payloadBits"] = output.bits;
   if (*tunnel) signal["tunnel"] = tunnel;
-  signal["scanout"] = CDVPlaybackInfo::Transport(output.format);
+  if (signal.value("packed", false))
+    signal["scanout"] = "RGB 4:4:4 / 8-bit";
+  else if (output.flags && output.format)
+    signal["scanout"] = CDVPlaybackInfo::Transport(output.format);
+  if (info.p20FallbackLabel)
+    signal["fallbackLabel"] = info.p20FallbackLabel;
   // The snapshot and all player fields must still belong to this playback.
   const auto latest = cache.GetVideoProcessingInfo();
   if (cache.GetVideoProcessingGeneration() != generation || !videoPlayer->IsPlayingVideo() ||
       videoPlayer->PlaybackOpenSerial() != player.value("serial", uint64_t{}) ||
+      latest.informationGeneration != generation || latest.outputType != info.outputType ||
+      latest.profile != info.profile || latest.compatibility != info.compatibility ||
+      latest.multiview != info.multiview || latest.packedViews != info.packedViews ||
+      latest.rightEye != info.rightEye || latest.output.flags != output.flags ||
       latest.output.selectionRevision != output.selectionRevision || latest.output.stream != output.stream)
     return nullptr;
   return {{"input", std::move(input)}, {"output", std::move(signal)}};

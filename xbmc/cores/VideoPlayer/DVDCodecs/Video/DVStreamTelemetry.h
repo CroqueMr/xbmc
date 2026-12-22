@@ -122,6 +122,7 @@ struct StreamSnapshot
     VideoSdrSource sdrSource{VideoSdrSource::Unknown};
   } output;
   unsigned profile{}, level{}, major{}, minor{}, compatibility{};
+  bool multiview{}, packedViews{}, rightEye{};
   bool bl{}, el{}, rpu{}, metadata{}, cm4{}, fel{};
   bool l1{}, l5{}, l6{};
   std::array<unsigned, 3> pq{};
@@ -461,7 +462,11 @@ public:
       result.profile = source.profile; result.level = source.level;
       result.major = source.major; result.minor = source.minor;
       result.compatibility = source.compatibility;
-      result.bl = source.bl; result.el = source.el; result.rpu = source.rpu;
+      result.multiview = source.multiview;
+      result.packedViews = source.packedViews;
+      result.rightEye = source.rightEye;
+      result.bl = source.bl; result.el = source.el;
+      result.rpu = source.profile == 20 ? source.frameRpu : source.rpu;
       result.sourceBits = source.bits; result.sourceFormat = static_cast<AVPixelFormat>(source.format);
       result.sourceMastering = source.mastering; result.sourceLight = source.light;
       result.sourceMax = source.maxLuma; result.sourceMin = source.minLuma;

@@ -101,10 +101,11 @@ public:
   RESOLUTION GetResolution();
   static RESOLUTION ChoosePlaybackResolution(double fps, int width, int height, bool stereo,
                                              bool nativeDV, bool atStartup = false,
-                                             const VideoPicture* picture = nullptr);
+                                             const VideoPicture* picture = nullptr,
+                                             bool p20Mono = false);
   void UpdateResolution();
   void TriggerUpdateResolution(float fps, int width, int height, std::string &stereomode,
-                               bool nativeDV = false);
+                               bool nativeDV = false, bool p20Mono = false);
   void ResetPictureInfo();
   void SetViewMode(int iViewMode);
   void PreInit();
@@ -268,6 +269,7 @@ protected:
   std::optional<XbmcThreads::EndTime<>> m_dvModeSwitchDeadline;
 #endif
   std::atomic_bool m_nativeDVRate{false};
+  std::atomic_bool m_p20MonoRate{false};
   bool m_bRenderGUI = true;
   bool m_renderedDebugOverlay = false;
   bool m_renderDebug = false;

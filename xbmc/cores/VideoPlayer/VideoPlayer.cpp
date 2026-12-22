@@ -5449,10 +5449,24 @@ bool CVideoPlayer::OpenVideoStream(CDVDStreamInfo& hint, bool reset)
   hint.preferHybridHDR10Plus = hint.HasHDR10PlusCompatibleDolbyVisionBase() &&
       settings->GetInt("dvbridge.hybridsource") == 1;
   bool lldvRateFallback = false;
-  // Profile 20 negotiates only a reconstructed HDR10/SDR output or HLG.
-  if (!hint.preferHybridHDR10Plus && hint.dovi.dv_profile != 20 &&
+  const bool p20 = hint.dovi.dv_profile == 20;
+  const bool p20Configured = p20 && hint.codec == AV_CODEC_ID_HEVC &&
+                             DVBRIDGE::P20Configuration(hint.dovi);
+  if (p20 && !p20Configured && hint.dovi.dv_bl_signal_compatibility_id != 4)
+  {
+    CLog::Log(LOGERROR, "Unsupported Dolby Vision P20 configuration: compatibility={} compression={}",
+              hint.dovi.dv_bl_signal_compatibility_id, hint.dovi.dv_md_compression);
+    m_error = true;
+    m_errorDetail = 41766;
+    m_bAbortRequest = true;
+    return false;
+  }
+  // An HLG-compatible base may contain no usable RPU. Defer DV timing
+  // until the decoder has confirmed the first single-view P20.4 picture.
+  const bool singleView = !DVBRIDGE::StereoStream(hint) &&
+      (!p20 || (p20Configured && !hint.dovi.dv_bl_signal_compatibility_id));
+  if (!hint.preferHybridHDR10Plus && singleView &&
       (m_CurrentVideo.id < 0 || (m_dvStartupPlaybackPending && !pMenus)) &&
-      hint.stereo_mode.empty() &&
       (hint.dovi.dv_profile || hint.hdrType == StreamHdrType::HDR_TYPE_DOLBYVISION))
   {
     auto* window = dynamic_cast<KODI::WINDOWING::GBM::CWinSystemGbmDVContext*>(
@@ -5475,7 +5489,7 @@ bool CVideoPlayer::OpenVideoStream(CDVDStreamInfo& hint, bool reset)
       preferences = DVBRIDGE::FrameOutputSettings();
     }
     const auto mode = preferences.Policy().mode;
-    if (window && (mode == DVBRIDGE_MODE_HDR10_BASIC || mode == DVBRIDGE_MODE_HDR10_EXPERT) &&
+    if (!p20 && window && (mode == DVBRIDGE_MODE_HDR10_BASIC || mode == DVBRIDGE_MODE_HDR10_EXPERT) &&
         window->GetDVOutputCapabilities(nullptr, true).HDR10DepthLimited())
     {
       constexpr auto reason = DVBRIDGE::OutputReason::HDR10LinkDepthTooLow;
@@ -5520,7 +5534,7 @@ bool CVideoPlayer::OpenVideoStream(CDVDStreamInfo& hint, bool reset)
           if (m_bStop || m_activeOpen != m_requestedOpen.load())
             return;
           const auto resolution = selectPlayerLedFallback(CRenderManager::ChoosePlaybackResolution(
-              fps, hint.width, hint.height, false, WantsNativePresentation(hint), true));
+              fps, hint.width, hint.height, false, WantsNativePresentation(hint), true, nullptr, p20));
           const auto previous = DVBRIDGE::guiModeChangeResolution;
           DVBRIDGE::guiModeChangeResolution =
               WantsNativePresentation(hint) ? static_cast<int>(resolution) : -1;
@@ -5551,12 +5565,17 @@ bool CVideoPlayer::OpenVideoStream(CDVDStreamInfo& hint, bool reset)
       const double framerate = streamFrameRate();
 
       const bool nativeDV = !hint.preferHybridHDR10Plus && WantsNativePresentation(hint);
+      const bool p20Mono = nativeDV && hint.dovi.dv_profile == 20 &&
+                           !hint.dovi.dv_bl_signal_compatibility_id;
+      std::string timingStereo = hint.dovi.dv_profile == 20 && hint.stereo_mode == "mono"
+                                     ? std::string{} : hint.stereo_mode;
       // Disc navigation can reopen video while the GUI is joining this thread.
       // Let the render thread change the mode without a synchronous GUI message.
       if (!pMenus && !dvStartupModeSet)
       {
         const RESOLUTION res = CRenderManager::ChoosePlaybackResolution(
-            framerate, hint.width, hint.height, !hint.stereo_mode.empty(), nativeDV);
+            framerate, hint.width, hint.height, !timingStereo.empty(), nativeDV, false,
+            nullptr, p20Mono);
 #ifdef HAVE_DVBRIDGE
         using HDRSignal = DVBRIDGE::NativeHDRSignal;
         auto hdrSignal = HDRSignal::None;
@@ -5597,8 +5616,8 @@ bool CVideoPlayer::OpenVideoStream(CDVDStreamInfo& hint, bool reset)
         DVBRIDGE::modeChangeNativeHDR.store(HDRSignal::None);
 #endif
       }
-      m_renderManager.TriggerUpdateResolution(framerate, hint.width, hint.height, hint.stereo_mode,
-                                              nativeDV);
+      m_renderManager.TriggerUpdateResolution(framerate, hint.width, hint.height, timingStereo,
+                                              nativeDV, p20Mono);
     }
   }
 
@@ -7589,7 +7608,7 @@ void CVideoPlayer::GetVideoStreamInfo(int streamId, VideoStreamInfo& info) const
       info.hdrDetail =
           s.dovi.dv_profile == 0 ? "" : std::to_string(static_cast<int>(s.dovi.dv_profile));
     // distinguish HDR10 from HLG base
-    if (s.dovi.dv_profile == 8)
+    if (s.dovi.dv_profile == 8 || s.dovi.dv_profile == 20)
     {
       info.hdrDetail += ".";
       info.hdrDetail += std::to_string(static_cast<int>(s.dovi.dv_bl_signal_compatibility_id));

@@ -1231,9 +1231,17 @@ StreamHdrType CDVPlaybackModes::SourceType()
   const auto player=CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
   VideoStreamInfo source;
   if (player->IsPlayingVideo()) player->GetVideoStreamInfo(CURRENT_STREAM,source);
-  if (!source.valid || (!source.stereoMode.empty() && source.stereoMode!="mono"))
+  if (!source.valid)
     return StreamHdrType::HDR_TYPE_COUNT;
-  const auto frame = CServiceBroker::GetDataCacheCore().GetVideoSourceSideDataSnapshot();
+  auto& cache = CServiceBroker::GetDataCacheCore();
+  if (!source.stereoMode.empty() && source.stereoMode != "mono")
+  {
+    const auto info = cache.GetVideoProcessingInfo();
+    if (info.profile != 20 || !info.multiview || info.packedViews || !info.outputType ||
+        !info.informationGeneration || info.informationGeneration != cache.GetVideoProcessingGeneration())
+      return StreamHdrType::HDR_TYPE_COUNT;
+  }
+  const auto frame = cache.GetVideoSourceSideDataSnapshot();
   return frame ? frame->PrimaryType(source.hdrType) : source.hdrType;
 }
 

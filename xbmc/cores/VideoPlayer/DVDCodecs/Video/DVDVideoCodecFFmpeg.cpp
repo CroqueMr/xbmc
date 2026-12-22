@@ -27,6 +27,7 @@
 #include "cores/VideoPlayer/VideoRenderers/RenderManager.h"
 #include "cores/VideoSettings.h"
 #include "settings/AdvancedSettings.h"
+#include "rendering/RenderSystemTypes.h"
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
 #include "utils/CPUInfo.h"
@@ -421,7 +422,8 @@ bool CDVDVideoCodecFFmpeg::Open(CDVDStreamInfo &hints, CDVDCodecOptions &options
 
   const int doviProfile = hints.dovi.dv_profile;
   m_exportDoviRpu =
-      (doviProfile == 5 || doviProfile == 7 || doviProfile == 8 || doviProfile == 10) &&
+      (doviProfile == 5 || doviProfile == 7 || doviProfile == 8 || doviProfile == 10 ||
+       doviProfile == 20) &&
       m_processInfo.WantsDolbyVisionRpu();
   m_av1DoviRpus.clear();
 
@@ -473,7 +475,15 @@ bool CDVDVideoCodecFFmpeg::Open(CDVDStreamInfo &hints, CDVDCodecOptions &options
 #endif
 
   // setup threading model
-  if (!(hints.codecOptions & CODEC_FORCE_SOFTWARE))
+  // P20.0 needs readable planes for the IPT fallback even during normal playback.
+  if (doviProfile == 20 && hints.codec == AV_CODEC_ID_HEVC &&
+      hints.dovi.dv_bl_signal_compatibility_id == 0 && !(hints.codecOptions & CODEC_FORCE_SOFTWARE))
+  {
+    m_decoderState = STATE_SW_MULTI;
+    m_pCodecContext->thread_count = std::clamp(CServiceBroker::GetCPUInfo()->GetCPUCount(), 1, 16);
+    m_pCodecContext->thread_type = FF_THREAD_FRAME;
+  }
+  else if (!(hints.codecOptions & CODEC_FORCE_SOFTWARE))
   {
     if (m_decoderState == STATE_NONE)
     {
@@ -557,6 +567,20 @@ bool CDVDVideoCodecFFmpeg::Open(CDVDStreamInfo &hints, CDVDCodecOptions &options
       m_pCodecContext->thread_type =
           hints.codec == AV_CODEC_ID_HEVC ? FF_THREAD_FRAME : FF_THREAD_SLICE;
     }
+  }
+
+  if (doviProfile == 20 && hints.codec == AV_CODEC_ID_HEVC)
+  {
+    auto* config = av_packet_side_data_new(&m_pCodecContext->coded_side_data,
+        &m_pCodecContext->nb_coded_side_data, AV_PKT_DATA_DOVI_CONF, sizeof(hints.dovi), 0);
+    if (!config)
+    {
+      avcodec_free_context(&m_pCodecContext);
+      return false;
+    }
+    std::memcpy(config->data, &hints.dovi, sizeof(hints.dovi));
+    // FFmpeg discards a bad RPU on CRC failure only with both flags.
+    m_pCodecContext->err_recognition |= AV_EF_CRCCHECK | AV_EF_EXPLODE;
   }
 
   if (avcodec_open2(m_pCodecContext, pCodec, nullptr) < 0)
@@ -1188,6 +1212,10 @@ CDVDVideoCodec::VCReturn CDVDVideoCodecFFmpeg::GetPicture(VideoPicture* pVideoPi
     DVBRIDGE::BindSDRPresentation(*pVideoPicture, m_dvSourceOwner, m_sdrExpansionBlocked);
 #endif
 #ifdef HAVE_DVBRIDGE
+  // Hardware decoders can return a queued picture even when their metadata
+  // callback rejected it. Never present an IPT base as the HLG fallback.
+  if (result == VC_PICTURE && pVideoPicture->doviSourceInfo.p20Invalid)
+    return VC_ERROR;
   if (result == VC_PICTURE && NeedsDVEnhancement())
     return VC_FATAL; // A verified Dolby Vision selection requires the missing enhancement.
   if (result == VC_PICTURE && m_dvNativeOutput)
@@ -1516,6 +1544,18 @@ CDVDVideoCodec::VCReturn CDVDVideoCodecFFmpeg::GetMVHEVCPicture(AVFrame* frame,
 #endif
 
   const bool baseOnRight = m_hints.stereo_mode == "right_left";
+#ifdef HAVE_DVBRIDGE
+  if (m_hints.dovi.dv_profile == 20)
+  {
+    const auto settings = CServiceBroker::GetSettingsComponent()->GetSettings();
+    const auto mode = static_cast<RenderStereoMode>(
+        settings->GetInt(CSettings::SETTING_VIDEOSCREEN_STEREOSCOPICMODE));
+    m_mvHevcPacker.SelectView(mode == RenderStereoMode::MONO,
+                              m_processInfo.GetVideoSettings().m_StereoInvert,
+                              m_hints.dovi.dv_bl_signal_compatibility_id == 0);
+  }
+#endif
+  const auto fallbacks = m_mvHevcPacker.BaseFallbacks();
   const int result = frame ? m_mvHevcPacker.Push(frame, m_pFrame, m_mvHevcBaseView, baseOnRight)
                            : m_mvHevcPacker.Drain(m_pFrame, baseOnRight);
   if (result < 0)
@@ -1525,6 +1565,10 @@ CDVDVideoCodec::VCReturn CDVDVideoCodecFFmpeg::GetMVHEVCPicture(AVFrame* frame,
   }
   if (result == 0)
     return VC_NONE;
+
+  const auto total = m_mvHevcPacker.BaseFallbacks();
+  if (total != fallbacks && (total == 1 || total % 120 == 0))
+    CLog::Log(LOGWARNING, "MV-HEVC: missing or incompatible second view, base view used {} times", total);
 
   if (m_pFrame->pts != AV_NOPTS_VALUE)
   {
@@ -1854,8 +1898,8 @@ bool CDVDVideoCodecFFmpeg::GetPictureCommon(VideoPicture* pVideoPicture)
   pVideoPicture->qscale_type = 0;
 
   pVideoPicture->hdrType = m_hints.hdrType;
-  if (m_hints.codec == AV_CODEC_ID_HEVC && m_hints.dovi.dv_profile == 20 &&
-      m_hints.dovi.dv_bl_signal_compatibility_id == 4)
+  const bool p20 = m_hints.codec == AV_CODEC_ID_HEVC && m_hints.dovi.dv_profile == 20;
+  if (p20 && m_hints.dovi.dv_bl_signal_compatibility_id == 4)
   {
     // Preserve the Dolby configuration for diagnostics, while presenting the
     // compatible base layer through the ordinary HLG output.
@@ -1994,7 +2038,7 @@ bool CDVDVideoCodecFFmpeg::GetPictureCommon(VideoPicture* pVideoPicture)
   pVideoPicture->doviMetadata.Reset();
   pVideoPicture->doviSourceBinding = {};
 #ifdef HAVE_DVBRIDGE
-  if (pVideoPicture->hdrType == StreamHdrType::HDR_TYPE_DOLBYVISION)
+  if (p20 || pVideoPicture->hdrType == StreamHdrType::HDR_TYPE_DOLBYVISION)
     pVideoPicture->doviSourceBinding = m_dvSourceOwner.NextPicture();
 #endif
   // Decoded source facts are preserved in sourceSideData. Only the active HDR10+
@@ -2064,7 +2108,7 @@ bool CDVDVideoCodecFFmpeg::GetPictureCommon(VideoPicture* pVideoPicture)
           m_hints.dovi.dv_profile, m_hints.dovi.dv_bl_signal_compatibility_id, std::move(rpu)});
   }
 
-  if (pVideoPicture->hdrType == StreamHdrType::HDR_TYPE_DOLBYVISION)
+  if (p20 || pVideoPicture->hdrType == StreamHdrType::HDR_TYPE_DOLBYVISION)
   {
     sd = av_frame_get_side_data(m_pFrame, AV_FRAME_DATA_DOVI_METADATA);
     if (sd)
@@ -2106,6 +2150,49 @@ bool CDVDVideoCodecFFmpeg::GetPictureCommon(VideoPicture* pVideoPicture)
   }
 
 #ifdef HAVE_DVBRIDGE
+  if (p20)
+  {
+    const auto* raw = av_frame_get_side_data(m_pFrame, AV_FRAME_DATA_DOVI_RPU_BUFFER);
+    sourceInfo.frameRpu = raw && raw->data && raw->size >= 5 && raw->data[0] == 25 &&
+                          (raw->data[1] >> 2) == 2;
+    sourceInfo.frameRate = m_hints.fpsscale ? double(m_hints.fpsrate) / m_hints.fpsscale : 0.0;
+    sourceInfo.decodeBoth = PacksMVHEVC();
+    sourceInfo.multiview = m_hints.mvHevcBaseRight.has_value() || m_hints.multiview;
+    sourceInfo.packedViews = PacksMVHEVC() && !m_mvHevcPacker.Mono();
+    sourceInfo.rightEye =
+        PacksMVHEVC() ? m_mvHevcPacker.RightEye()
+                      : CMVHEVCFramePacker::BaseOnRight(m_pFrame, m_hints.mvHevcBaseRight.value_or(false));
+    const auto* metadata = reinterpret_cast<const AVDOVIMetadata*>(pVideoPicture->doviMetadata.Data());
+    const bool ipt = config.dv_bl_signal_compatibility_id == 0;
+    const bool hlg = config.dv_bl_signal_compatibility_id == 4;
+    const bool conflict = (ipt && m_pFrame->color_trc == AVCOL_TRC_ARIB_STD_B67) ||
+        (hlg && (m_pFrame->colorspace == AVCOL_SPC_IPT_C2 ||
+                 m_pFrame->colorspace == AVCOL_SPC_BT709 ||
+                 m_pFrame->color_primaries == AVCOL_PRI_BT709 ||
+                 m_pFrame->color_trc == AVCOL_TRC_SMPTE2084 ||
+                 (metadata && av_dovi_get_header(metadata)->bl_video_full_range_flag)));
+    const bool valid = metadata && sourceInfo.frameRpu && m_pFrame->pts != AV_NOPTS_VALUE &&
+                       pVideoPicture->doviSourcePts == m_pFrame->pts &&
+                       !(m_pFrame->flags & (AV_FRAME_FLAG_CORRUPT | AV_FRAME_FLAG_DISCARD)) &&
+                       !m_pFrame->decode_error_flags && !(pVideoPicture->iFlags & DVP_FLAG_INTERLACED) &&
+                       av_dovi_get_header(metadata)->disable_residual_flag &&
+                       av_dovi_get_header(metadata)->bl_bit_depth == 10;
+    if (conflict || (ipt && (!valid || !av_dovi_get_header(metadata)->bl_video_full_range_flag ||
+                            av_dovi_get_color(metadata)->signal_color_space != 2)))
+    {
+      sourceInfo.p20Invalid = true;
+      CLog::Log(LOGERROR, "P20 picture has missing or incompatible reconstruction metadata");
+      return false;
+    }
+    sourceInfo.p20Dolby = valid && !sourceInfo.packedViews &&
+                          DVBRIDGE::P20Configuration(config) && sourceInfo.bits == 10 &&
+                          av_dovi_get_color(metadata)->signal_color_space == (ipt ? 2 : 0) &&
+                          bool(av_dovi_get_header(metadata)->bl_video_full_range_flag) == ipt;
+    if (sourceInfo.p20Dolby)
+      pVideoPicture->hdrType = StreamHdrType::HDR_TYPE_DOLBYVISION;
+    if (sourceInfo.multiview && !sourceInfo.packedViews)
+      pVideoPicture->stereoMode = "mono";
+  }
   if (m_dvLayerEpoch)
   {
     // COPY_OPAQUE follows the AU through native reordering and VAAPI references.

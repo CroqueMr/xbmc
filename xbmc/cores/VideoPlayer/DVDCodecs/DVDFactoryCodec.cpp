@@ -84,7 +84,6 @@ std::unique_ptr<CDVDVideoCodec> CDVDFactoryCodec::CreateVideoCodec(CDVDStreamInf
     const auto* window = CServiceBroker::GetWinSystem();
     if (window && window->SupportsP20Compatibility())
     {
-      hint.codecOptions |= CODEC_FORCE_SOFTWARE;
       pCodec = std::make_unique<CDVDVideoCodecFFmpeg>(processInfo);
       return pCodec->Open(hint, options) ? std::move(pCodec) : nullptr;
     }
