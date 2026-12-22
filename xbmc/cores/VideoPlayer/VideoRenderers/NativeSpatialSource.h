@@ -8,6 +8,14 @@ extern "C"
 
 namespace KODI::VIDEO::UPSCALER
 {
+constexpr AVColorSpace ResolveSourceMatrix(AVColorSpace matrix, unsigned int width, unsigned int height)
+{
+  if (matrix != AVCOL_SPC_UNSPECIFIED)
+    return matrix;
+
+  return width > 1024 || height >= 600 ? AVCOL_SPC_BT709 : AVCOL_SPC_BT470BG;
+}
+
 // Shared colour-domain admission for the menu and the actual decoded picture.
 constexpr bool NativeSpatialTagsSupported(bool hdr, int bits, int primaries, int transfer)
 {

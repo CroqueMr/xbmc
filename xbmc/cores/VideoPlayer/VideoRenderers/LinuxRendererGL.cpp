@@ -2840,7 +2840,8 @@ bool CLinuxRendererGL::RenderShaderUpscaler(int index, int preset, bool rule)
   const bool pq = buf.m_srcColTransfer == AVCOL_TRC_SMPTE2084;
   const bool hlg = buf.m_srcColTransfer == AVCOL_TRC_ARIB_STD_B67;
   const auto sourceColor = GetNativeSpatialSource(hdr, buf.m_srcBits, buf.m_srcColSpace,
-                                                  buf.m_srcPrimaries, buf.m_srcColTransfer);
+                                                  buf.m_srcPrimaries, buf.m_srcColTransfer,
+                                                  m_sourceWidth, m_sourceHeight);
   if (m_currentField != FIELD_FULL || m_renderOrientation || m_toneMap ||
       m_textureTarget != GL_TEXTURE_2D || !sourceColor ||
       EffectiveBrightness() != 50.f || EffectiveContrast() != 50.f ||

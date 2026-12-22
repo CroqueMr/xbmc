@@ -9,6 +9,7 @@
 
 #include "YUV2RGBShaderGL.h"
 
+#include "../NativeSpatialSource.h"
 #include "../RenderFlags.h"
 #include "ConvolutionKernels.h"
 #include "ServiceBroker.h"
@@ -277,14 +278,8 @@ void BaseYUV2RGBGLSLShader::Free()
 void BaseYUV2RGBGLSLShader::SetColParams(AVColorSpace colSpace, int bits, bool limited,
                                         int textureBits)
 {
-  if (colSpace == AVCOL_SPC_UNSPECIFIED)
-  {
-    if (m_width > 1024 || m_height >= 600)
-      colSpace = AVCOL_SPC_BT709;
-    else
-      colSpace = AVCOL_SPC_BT470BG;
-  }
-  m_convMatrix.SetSourceColorSpace(colSpace)
+  const auto matrix = KODI::VIDEO::UPSCALER::ResolveSourceMatrix(colSpace, m_width, m_height);
+  m_convMatrix.SetSourceColorSpace(matrix)
       .SetSourceBitDepth(bits)
       .SetSourceLimitedRange(limited)
       .SetSourceTextureBitDepth(textureBits);
