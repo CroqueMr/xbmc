@@ -5,6 +5,10 @@ on:
       - '.github/workflows/native-hdr10.yml'
       - 'system/settings/settings.xml'
       - 'tools/test_native_hdr10.py'
+      - 'tools/test_hdmi_trace.py'
+      - 'xbmc/windowing/gbm/HDMITrace.*'
+      - 'xbmc/utils/DVBridgeDiagnosticLog.h'
+      - 'xbmc/utils/DVBridgeDiagnosticState.h'
       - 'tools/test_output_signal.py'
       - 'xbmc/dialogs/GUIDialogPlayerProcessInfo.cpp'
       - 'xbmc/windowing/gbm/OutputSignal.h'
@@ -41,9 +45,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update -qq && sudo apt-get install -y libegl-dev libgles-dev libegl-mesa0 libgl1-mesa-dri libgtest-dev libavutil-dev libplacebo-dev glslang-tools
+      - run: sudo apt-get update -qq && sudo apt-get install -y libegl-dev libgles-dev libegl-mesa0 libgl1-mesa-dri libgtest-dev libavutil-dev libfmt-dev libplacebo-dev glslang-tools
       - run: python3 tools/test_native_hdr10.py -v
-      - run: python3 -m unittest -v tools.test_output_signal
+      - run: python3 -m unittest -v tools.test_output_signal tools.test_hdmi_trace
       - name: Check native zoom and playback upscaler selection
         run: |
           g++ -std=c++20 -Wall -Wextra -Werror -Ixbmc xbmc/cores/VideoPlayer/test/TestExternalUpscaler.cpp \

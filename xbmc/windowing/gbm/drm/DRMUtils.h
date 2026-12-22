@@ -78,6 +78,7 @@ public:
   CDRMPlane* GetGuiPlane() const { return m_gui_plane; }
   CDRMCrtc* GetCrtc() const { return m_crtc; }
   CDRMConnector* GetConnector() const { return m_connector; }
+  static float ModeRefreshRate(const drmModeModeInfo& mode);
   uint32_t GetModeClock() const { return m_mode ? m_mode->clock : 0; }
   const drmModeModeInfo* GetSelectedMode() const { return m_mode; }
   const drmModeModeInfo* GetDVTransportMode() const;
@@ -121,8 +122,6 @@ protected:
   CDRMPlane* m_video_plane{nullptr};
   CDRMPlane* m_gui_plane{nullptr};
   drmModeModeInfo* m_mode = nullptr;
-
-  static float ModeRefreshRate(const drmModeModeInfo& mode);
 
   int m_width = 0;
   int m_height = 0;

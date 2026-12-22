@@ -11,6 +11,8 @@ inline std::mutex diagnosticMutex;
 inline DiagnosticSession diagnosticSession;
 inline bool diagnosticPaused{};
 inline uint64_t diagnosticGeneration{};
+// Render threads can observe the file lifetime without taking the log mutex on every frame.
+inline std::atomic<uint64_t> diagnosticPlayback{};
 
 inline void DiagnosticOpen() noexcept
 {
@@ -18,6 +20,7 @@ inline void DiagnosticOpen() noexcept
   {
     std::lock_guard lock(diagnosticMutex);
     ++diagnosticGeneration;
+    diagnosticPlayback.store(diagnosticGeneration, std::memory_order_relaxed);
     diagnosticSession.Open();
     diagnosticPaused = false;
   }
@@ -64,6 +67,22 @@ bool WriteDiagnosticLocked(DiagnosticEvent event, int level,
       diagnosticSession.Policy(), diagnosticSession.Suppressed(), diagnosticSession.Truncations());
   CLog::Log(level, "{}", message);
   return true;
+}
+
+// Only the bounded HDMI transition observer can emit these records. Ordinary
+// startup diagnostics may already have consumed the entire rolling budget.
+template<class... Args>
+void DiagnosticConnectionLog(uint64_t generation, int level,
+                             fmt::format_string<Args...> format, Args&&... args) noexcept
+{
+  if (!DiagnosticsEnabled()) return;
+  try
+  {
+    std::lock_guard lock(diagnosticMutex);
+    if (generation == diagnosticGeneration)
+      WriteDiagnosticLocked(DiagnosticEvent::Connection, level, format, std::forward<Args>(args)...);
+  }
+  catch (...) {}
 }
 
 template<class... Args>
@@ -226,6 +245,7 @@ inline void DiagnosticFinal(const char* stop) noexcept
   try
   {
     std::lock_guard lock(diagnosticMutex);
+    diagnosticPlayback.store(0, std::memory_order_relaxed);
     WriteDiagnosticLocked(DiagnosticEvent::Final, LOGINFO,
         "DVBridge playback end: stop={} first_present={} last_stage={} first_failure={}", stop,
         diagnosticSession.FirstPresented(), diagnosticSession.Stage(), diagnosticSession.FirstFailure());
