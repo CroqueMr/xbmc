@@ -1456,7 +1456,34 @@ void CVideoPlayer::OpenDefaultStreams(bool reset)
   }
 
   if (noBlurayMenu)
+  {
+    PublishBlurayStreams();
     SynchronizeDemuxer();
+  }
+}
+
+void CVideoPlayer::PublishBlurayStreams()
+{
+#if defined(HAVE_LIBBLURAY)
+  if (!m_pDemuxer)
+    return;
+
+  // Otherwise the disc's own default takes over again on the next clip or seek.
+  auto& bluray = static_cast<CDVDInputStreamBluray&>(*m_pInputStream);
+  const auto selected = [this](const CCurrentStream& current) -> const CDemuxStream*
+  {
+    return current.id >= 0 && STREAM_SOURCE_MASK(current.source) == STREAM_SOURCE_DEMUX
+               ? m_pDemuxer->GetStream(current.demuxerId, current.id)
+               : nullptr;
+  };
+  if (const auto* audio = selected(m_CurrentAudio);
+      audio && bluray.SetActiveAudioStream(audio->dvdNavId))
+    m_dvd.iSelectedAudioStream = audio->dvdNavId;
+  if (const auto* subtitle = selected(m_CurrentSubtitle);
+      subtitle &&
+      bluray.SetActiveSubtitleStream(subtitle->dvdNavId, m_VideoPlayerVideo->IsSubtitleEnabled()))
+    m_dvd.iSelectedSPUStream = subtitle->dvdNavId;
+#endif
 }
 
 void CVideoPlayer::OpenDefaultSubtitleStream()

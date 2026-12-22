@@ -285,6 +285,7 @@ protected:
   struct SPlane;
 
   bool CanSelectStream() const;
+  bool FollowsDiscStream(bool audio) const;
   void UpdateSelectedStream(bool audio);
   static bool PlaneShows(const SPlane& plane);
   void OverlayFlush(SPlane& updated, int64_t pts);
