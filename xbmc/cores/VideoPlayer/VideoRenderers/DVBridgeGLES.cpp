@@ -2863,11 +2863,12 @@ bool CDVBridgeGLES::RebindOutputSurface(bool hdr10, bool sdr, unsigned int frame
 }
 
 bool CDVBridgeGLES::SetHDR10Session(const dvbridge_hdr10_session& session, uint64_t stream,
-                                  bool limited)
+                                  bool limited, bool tenBit422)
 {
   if (m_prepared || m_pending)
     return false;
   m_hdr10Limited = limited;
+  m_hdr10PackedBits = tenBit422 ? 10 : 12;
   if (m_hdr10Session && stream && stream == m_hdr10SessionStream)
     return true;
   if (m_hdr10Session && !stream)
@@ -3565,7 +3566,7 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareFrame(const Layer& base, const 
   else
   {
     // Reserve the film's representable ceiling before the GUI is composed.
-    policy.expert_output_bits=m_hdr10Packed ? 12 : m_outputBits;
+    policy.expert_output_bits=m_hdr10Packed ? m_hdr10PackedBits : m_outputBits;
     policy.expert_output_limited=m_hdr10Limited;
     // Original decoded DV and original raw HDR are distinct from generated RPU work.
     const bool originalDV = base.sourceInfo.profile && base.sourceInfo.rpu && metadata.Data();
@@ -5105,7 +5106,8 @@ bool CDVBridgeGLES::ResolveHDR10(bool limited, bool packed422)
   if (packed422)
   {
     m_packed = m_hdr10 && m_prepared && !m_direct && m_scanout && m_outputBits == 8 &&
-        EnsurePacked422Carrier() && dvbridge_render_hdr10_policy_pack422(m_renderer, m_playerLedCarrier) &&
+        EnsurePacked422Carrier() &&
+        dvbridge_render_hdr10_policy_pack422_depth(m_renderer, m_playerLedCarrier, m_hdr10PackedBits) &&
         BlitPacked422Carrier() && m_context->FenceLastUse();
     if (m_packed)
       m_submission = {m_pendingIdentity,m_playerLedCarrier,0,++m_submissionSequence,m_asyncEligible};

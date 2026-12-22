@@ -246,6 +246,13 @@ unsigned CWinSystemGbmEGLContext::HDR10Reference42212Depth() const
   return m_hdr10Reference42212Rejected == SDRBT2020OutputKey() ? 0 : HDR10Y422ScanoutDepth();
 }
 
+unsigned CWinSystemGbmEGLContext::HDR10Reference42210Depth() const
+{
+  if (m_hdr10Reference42212Rejected == SDRBT2020OutputKey() || !SupportsNativeHDR10Format(3))
+    return 0;
+  return HDR10Y422ScanoutDepth() == 8 ? 8 : 10;
+}
+
 unsigned CWinSystemGbmEGLContext::HDR10Y422ScanoutDepth() const
 {
   auto* connector = m_DRM ? m_DRM->GetConnector() : nullptr;
@@ -503,7 +510,7 @@ bool CWinSystemGbmEGLContext::RejectHDR10Reference42212(bool requested, bool y44
   }
 #endif
   m_hdr10Reference42212Rejected = SDRBT2020OutputKey();
-  CLog::Log(LOGWARNING, "CB1 HDR10 Reference: experimental 4:2:2 12-bit output refused; retrying Auto");
+  CLog::Log(LOGWARNING, "CB1 HDR10 Reference: 4:2:2 output refused; retrying Auto");
   return true;
 }
 

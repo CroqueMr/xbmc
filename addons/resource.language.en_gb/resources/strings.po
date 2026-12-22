@@ -29244,7 +29244,7 @@ msgid "YCbCr 4:2:2 · 12-bit"
 msgstr ""
 
 msgctxt "#43852"
-msgid "Video output formats"
+msgid "HDMI formats by circuit"
 msgstr ""
 
 msgctxt "#43853"

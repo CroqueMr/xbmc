@@ -19,6 +19,12 @@ struct OutputRequest
   bool preferred{};
 };
 
+// Packed 4:2:2 keeps the 12-bit HDMI carrier even for 10 significant bits.
+constexpr unsigned HdrReferenceGuard(unsigned scanout, bool y444)
+{
+  return y444 ? 5 : scanout == 10 ? 4 : scanout ? 2 : 1;
+}
+
 constexpr OutputRequest HdrRequest(uint64_t guard, bool packedTen)
 {
   switch (guard)

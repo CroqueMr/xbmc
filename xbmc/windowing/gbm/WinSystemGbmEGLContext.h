@@ -93,6 +93,7 @@ protected:
   bool GuiHDRFloatUsable() const;
   HDR10Packing HDR10Y444Packing(bool expand) const;
   unsigned HDR10Reference42212Depth() const;
+  unsigned HDR10Reference42210Depth() const;
   unsigned HDR10Y422ScanoutDepth() const;
   bool RejectHDR10Reference42212(bool requested, bool y44412 = false);
   std::optional<std::pair<uint64_t, std::string>> m_hdr10Reference42212Rejected;

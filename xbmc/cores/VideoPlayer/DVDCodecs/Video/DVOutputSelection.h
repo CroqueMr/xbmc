@@ -25,6 +25,7 @@ struct OutputSelection
   // Zero for Auto, otherwise the RGB buffer used by the selected HDMI backend.
   unsigned hdr10Reference42212{};
   bool hdr10Reference44412{};
+  bool hdr10Reference42210{};
 };
 
 inline bool WantsPlayerLedResolution(const OutputPreferences& prefs, const VideoPicture* picture)

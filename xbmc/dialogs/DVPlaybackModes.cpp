@@ -3251,7 +3251,7 @@ StudioJson SettingsRead(const CSettings& settings,const std::string& context,
       {"dolby","Dolby Vision"},{"defaults","Default playback"},{"targets","Default conversion"},
       {"upscaling","Upscalers"},{"outputs","Audio and video outputs"},
       {"video","Video and subtitles"},{"general","Behavior and diagnostics"},
-      {"output-formats","Video output formats"}};
+      {"output-formats","HDMI formats by circuit"}};
   for (const auto& [key,label]:definitions)
   {
     StudioJson items=StudioJson::array();
@@ -3333,14 +3333,15 @@ StudioJson SettingsRead(const CSettings& settings,const std::string& context,
             supported=window->SupportsHDR10Reference42212();
 #endif
           for (auto& option : row["options"])
-            if (option["value"]==1 || option["value"]==2)
+            if (option["value"]!=0)
             {
-              const bool y444=option["value"]==2;
-              const bool available=y444 ? HDR10NativeAvailable(4) : supported;
-              option["experimental"]=true;
+              const auto format=option["value"].get<unsigned>();
+              const bool available=format==1 ? supported : HDR10NativeAvailable(format==2 ? 4 : 3);
+              if (format!=3)
+                option["experimental"]=true;
               option["enabled"]=available;
               if (!available)
-                option["reason"]=StudioStrings().Get(y444 ? 43913 : 43861);
+                option["reason"]=StudioStrings().Get(format==1 ? 43861 : 43913);
             }
         }
       }
@@ -3546,7 +3547,8 @@ nlohmann::json CDVPlaybackModes::StudioSettingsRequest(const nlohmann::json& req
       return StudioSettingError("stop-playback-to-change-display");
   }
   if ((id=="dvbridge.hdr10nativeformat" && !HDR10NativeAvailable(value.get<unsigned>())) ||
-      (id=="dvbridge.hdr10reference42212" && value==2 && !HDR10NativeAvailable(4)))
+      (id=="dvbridge.hdr10reference42212" && value==2 && !HDR10NativeAvailable(4)) ||
+      (id=="dvbridge.hdr10reference42212" && value==3 && !HDR10NativeAvailable(3)))
     return StudioSettingError("hdr10-format-unavailable");
   if (IsSDRHDMISetting(id) && SDRHDMISettingUnavailableReason(*settings,id,value.get<unsigned>()))
     return StudioSettingError("sdr-format-unavailable");
