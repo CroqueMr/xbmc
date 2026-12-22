@@ -3147,6 +3147,7 @@ void CDVDDemuxFFmpeg::ConfigureMvHevc(AVStream* stream,
     return;
   // Block/st3d declares coded views. Until both can be decoded, explicitly show
   // the whole base view even if Kodi has a saved SBS/TAB override for this file.
+  video.mvHevcBaseRight = baseRight;
   video.stereo_mode = "mono";
   if (video.interlaced || !MvHevcStereoWanted())
   {

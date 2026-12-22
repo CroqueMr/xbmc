@@ -29001,6 +29001,26 @@ msgctxt "#41760"
 msgid "Auto · 10-bit preferred"
 msgstr ""
 
+msgctxt "#41761"
+msgid "Dolby Vision P20 · Unsupported format"
+msgstr ""
+
+msgctxt "#41762"
+msgid "Left eye"
+msgstr ""
+
+msgctxt "#41763"
+msgid "Right eye"
+msgstr ""
+
+msgctxt "#41764"
+msgid "Connection"
+msgstr ""
+
+msgctxt "#41765"
+msgid "Dolby Vision precision"
+msgstr ""
+
 msgctxt "#41312"
 msgid "Folder-specific upscaler"
 msgstr ""

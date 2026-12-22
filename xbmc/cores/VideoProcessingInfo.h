@@ -120,9 +120,20 @@ struct VideoProcessingInfo
   } output;
   std::optional<VideoOutputType> outputType;
   int nativeHDR10PlusFallbackLabel{};
+  int p20FallbackLabel{};
   uint64_t informationGeneration{};
   bool referenceWarning{};
   unsigned profile{}, level{}, major{}, minor{}, compatibility{};
+  bool multiview{}, packedViews{}, rightEye{};
+  std::string DolbyProfile() const
+  {
+    if (!profile)
+      return {};
+    auto name = std::to_string(profile);
+    if (profile == 8 || profile == 10 || profile == 20)
+      name += "." + std::to_string(compatibility);
+    return name;
+  }
   bool bl{}, el{}, rpu{}, metadata{}, cm4{}, fel{};
   bool l1{}, l5{}, l6{};
   std::array<unsigned,3> pq{};

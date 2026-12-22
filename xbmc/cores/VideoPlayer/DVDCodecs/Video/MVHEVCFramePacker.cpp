@@ -42,7 +42,34 @@ int ViewId(const AVFrame* frame)
   return -1;
 }
 
-bool BaseOnRight(const AVFrame* base, bool containerRight)
+// Only borrow one complete metadata set from a healthy, timestamp-matched
+// base. FFmpeg zero-initializes the offset-based Dolby side data for each eye.
+bool SharesDolbyMetadata(const AVFrame* base, const AVFrame* other)
+{
+  if (base->pts == AV_NOPTS_VALUE || base->pts != other->pts || base->decode_error_flags ||
+      (base->flags & (AV_FRAME_FLAG_CORRUPT | AV_FRAME_FLAG_DISCARD)))
+    return false;
+  for (auto type : {AV_FRAME_DATA_DOVI_METADATA, AV_FRAME_DATA_DOVI_RPU_BUFFER})
+  {
+    const auto* dependent = av_frame_get_side_data(other, type);
+    if (!dependent)
+      continue;
+    const auto* primary = av_frame_get_side_data(base, type);
+    if (!primary || primary->size != dependent->size || !primary->size ||
+        std::memcmp(primary->data, dependent->data, primary->size) != 0)
+      return false;
+  }
+  return true;
+}
+
+bool WholeView(const AVFrame* frame)
+{
+  return !frame->crop_left && !frame->crop_right && !frame->crop_top && !frame->crop_bottom;
+}
+
+} // namespace
+
+bool CMVHEVCFramePacker::BaseOnRight(const AVFrame* base, bool containerRight)
 {
   const auto* side = av_frame_get_side_data(base, AV_FRAME_DATA_STEREO3D);
   if (side && side->size >= sizeof(AVStereo3D))
@@ -58,13 +85,6 @@ bool BaseOnRight(const AVFrame* base, bool containerRight)
   }
   return containerRight;
 }
-
-bool WholeView(const AVFrame* frame)
-{
-  return !frame->crop_left && !frame->crop_right && !frame->crop_top && !frame->crop_bottom;
-}
-
-} // namespace
 
 int CMVHEVCFramePacker::AllocatePackedBuffer(AVFrame* output)
 {
@@ -122,6 +142,50 @@ int CMVHEVCFramePacker::Pack(const AVFrame* base,
     return AVERROR(EINVAL);
 
   av_frame_unref(output);
+  const bool right = BaseOnRight(base, containerRight);
+  // P20.0 reconstructs both eyes with one RPU. An HLG base shown in
+  // stereo uses neither RPU, so a metadata difference must not discard an eye.
+  if (other && (m_mono || m_sharedTransform) && !SharesDolbyMetadata(base, other))
+    other = nullptr;
+  if (!other && (!m_mono || m_preferRight != right))
+    ++m_baseFallbacks;
+  if (m_mono)
+  {
+    m_rightEye = other ? m_preferRight : right;
+    const auto* selected = m_rightEye == right ? base : other;
+    int result = av_frame_ref(output, selected);
+    if (result < 0)
+      return result;
+    // MV-HEVC commonly carries the shared RPU only on the base view.
+    if (selected != base)
+    {
+      for (auto type : {AV_FRAME_DATA_DOVI_METADATA, AV_FRAME_DATA_DOVI_RPU_BUFFER})
+      {
+        const auto* data = av_frame_get_side_data(base, type);
+        av_frame_remove_side_data(output, type);
+        if (!data)
+          continue;
+        auto* ref = av_buffer_ref(data->buf);
+        if (!ref || !av_frame_new_side_data_from_buf(output, type, ref))
+        {
+          av_buffer_unref(&ref);
+          av_frame_unref(output);
+          return AVERROR(ENOMEM);
+        }
+      }
+    }
+    // As with SBS, use the access unit's actual PTS for either eye.
+    if (output->pts != AV_NOPTS_VALUE)
+      output->best_effort_timestamp = output->pts;
+#if FFMPEG_HAVE_MULTIVIEW
+    av_frame_remove_side_data(output, AV_FRAME_DATA_VIEW_ID);
+#endif
+    av_frame_remove_side_data(output, AV_FRAME_DATA_STEREO3D);
+    result = av_dict_set(&output->metadata, "stereo_mode", "mono", 0);
+    if (result < 0)
+      av_frame_unref(output);
+    return result < 0 ? result : 1;
+  }
   output->format = base->format;
   output->width = 2 * base->width;
   output->height = base->height;
@@ -136,7 +200,6 @@ int CMVHEVCFramePacker::Pack(const AVFrame* base,
 
   if (!other)
     other = base;
-  const bool right = BaseOnRight(base, containerRight);
   const AVFrame* views[] = {right ? other : base, right ? base : other};
   for (int eye = 0; eye < 2; ++eye)
   {
@@ -233,4 +296,6 @@ void CMVHEVCFramePacker::Reset()
   if (m_base)
     av_frame_unref(m_base);
   m_firstView = -1;
+  m_mono = m_preferRight = m_rightEye = m_sharedTransform = false;
+  m_baseFallbacks = 0;
 }

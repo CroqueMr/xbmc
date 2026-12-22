@@ -32,6 +32,13 @@ struct SourceInfo
   unsigned compatibility{};
   uint64_t informationGeneration{};
   bool frameRpu{};
+  bool p20Dolby{};
+  bool p20Invalid{};
+  bool decodeBoth{};
+  double frameRate{};
+  bool multiview{};
+  bool packedViews{};
+  bool rightEye{};
 };
 // Native source epochs and preference changes share a monotonic revision domain.
 inline std::atomic<uint64_t> nativeRevision{1};

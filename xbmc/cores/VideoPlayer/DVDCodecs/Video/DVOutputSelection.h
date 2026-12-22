@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #pragma once
 #include "DVOutputSettings.h"
+#include "DVProfile20.h"
 #include "DVPlaybackInfo.h"
 #ifdef HAVE_DVBRIDGE
 #include "cores/VideoPlayer/CB1ProcessingConfig.h"
@@ -28,7 +29,7 @@ struct OutputSelection
 
 inline bool WantsPlayerLedResolution(const OutputPreferences& prefs, const VideoPicture* picture)
 {
-  if (picture && picture->doviSourceInfo.profile == 20)
+  if (picture && P20CompatibilityOnly(*picture))
     return false;
   if (!picture || picture->doviSourceInfo.profile ||
       picture->hdrType == StreamHdrType::HDR_TYPE_DOLBYVISION)

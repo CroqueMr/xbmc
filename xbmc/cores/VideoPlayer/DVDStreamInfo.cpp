@@ -95,6 +95,7 @@ void CDVDStreamInfo::Clear()
   contentLightMetadata = nullptr;
   stereo_mode.clear();
   multiview = false;
+  mvHevcBaseRight.reset();
   dovi = {};
 #ifdef HAVE_DVBRIDGE
   doviELConfig = {};
@@ -154,7 +155,8 @@ bool CDVDStreamInfo::Equal(const CDVDStreamInfo& right, int compare)
   || colorPrimaries != right.colorPrimaries
   || colorTransferCharacteristic != right.colorTransferCharacteristic
   || stereo_mode != right.stereo_mode
-  || multiview != right.multiview)
+  || multiview != right.multiview
+  || mvHevcBaseRight != right.mvHevcBaseRight)
     return false;
   // clang-format on
 
@@ -279,6 +281,7 @@ void CDVDStreamInfo::Assign(const CDVDStreamInfo& right, bool withextradata)
   contentLightMetadata = right.contentLightMetadata;
   stereo_mode = right.stereo_mode;
   multiview = right.multiview;
+  mvHevcBaseRight = right.mvHevcBaseRight;
   dovi = right.dovi;
 #ifdef HAVE_DVBRIDGE
   doviELConfig = withextradata ? right.doviELConfig : FFmpegExtraData{};
@@ -356,6 +359,7 @@ void CDVDStreamInfo::Assign(const CDemuxStream& right, bool withextradata)
     contentLightMetadata = stream->contentLightMetaData;
     stereo_mode = stream->stereo_mode;
     multiview = stream->multiview;
+    mvHevcBaseRight = stream->mvHevcBaseRight;
     dovi = stream->dovi;
 #ifdef HAVE_DVBRIDGE
     doviELConfig = withextradata ? stream->doviELConfig : FFmpegExtraData{};

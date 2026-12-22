@@ -14,6 +14,7 @@
 
 #include <chrono>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -179,6 +180,7 @@ public:
 
   std::string stereo_mode; // expected stereo mode
   bool multiview = false; // Separate coded views require native decoder packing.
+  std::optional<bool> mvHevcBaseRight;
   StreamHdrType hdr_type = StreamHdrType::HDR_TYPE_NONE; // type of HDR for this stream (hdr10, etc)
   AVDOVIDecoderConfigurationRecord dovi{};
 #ifdef HAVE_DVBRIDGE

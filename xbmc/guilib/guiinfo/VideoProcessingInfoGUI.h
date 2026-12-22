@@ -48,6 +48,13 @@ struct VideoProcessingInfoGUI
       return strings.Get(info.output.renderingCircuit);
     if (!info.output.flags)
     {
+      if (info.profile == 20 && info.compatibility == 0)
+      {
+        if (info.outputType == VideoOutputType::HDR10)
+          return "IPT-PQc2 → HDR10";
+        if (info.outputType == VideoOutputType::SDR)
+          return "IPT-PQc2 → SDR";
+      }
       if (info.outputType == VideoOutputType::HDR10Plus)
         return strings.Get(41014);
       if (info.outputType == VideoOutputType::HDR10)

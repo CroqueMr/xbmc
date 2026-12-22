@@ -66,7 +66,7 @@ int main()
 
     def test_studio_switching_and_disconnect(self):
         js = (Path(__file__).resolve().parents[1] / "system/cb1-studio/studio.js").read_text()
-        summary = js[js.index("function studioSignalLabels("):js.index("const esc=v=>")]
+        summary = js[js.index("function studioViewLabel("):js.index("const esc=v=>")]
         render = js[js.index("  function renderActiveSignal(){"):js.index("  const displayReasons=")]
         test = r'''
 const assert = require('node:assert/strict');
@@ -79,6 +79,26 @@ function draw(){
   return root.innerHTML;
 }
 assert.match(draw(), /Requested.*Auto · 10-bit preferred.*Actual.*RGB 4:4:4 · 8-bit · Fallback/);
+const input = state.videoInfo.input;
+Object.assign(input,{format:'Dolby Vision',profile:20,profileDetail:'20.0',multiview:true,
+  codec:'hevc',eye:'L',width:3840,height:2160,fps:24});
+const source = () => studioSignalLabels(state.videoInfo,'en',s =>
+  ({'Left eye':'Œil gauche','Right eye':'Œil droit'})[s] || s)[0];
+assert.deepEqual(source(),['Dolby Vision P20.0','3840 × 2160 · 24 fps · 3D → 2D · Œil gauche','MV-HEVC']);
+Object.assign(input,{profileDetail:'20.4',eye:'R'});
+assert.equal(source()[0],'Dolby Vision P20.4');
+assert.match(source()[1],/3D → 2D · Œil droit$/);
+input.packedViews=true;
+assert.match(source()[1],/fps · 3D$/);
+Object.assign(input,{packedViews:false,multiview:false});
+assert.match(source()[1],/fps · 2D$/);
+assert.equal(source()[2],'HEVC');
+Object.assign(input,{profile:8,profileDetail:'8.1'});
+assert.equal(source()[0],'Dolby Vision P8.1');
+assert.doesNotMatch(source()[1],/3D|2D|Œil/);
+Object.assign(output,{scanout:'RGB 4:4:4 / 10-bit',linkGamut:'BT.2020'});
+assert.match(draw(),/Scanout container.*RGB 4:4:4 \/ 10-bit.*Colour.*BT\.2020/);
+delete output.scanout;
 Object.assign(output,{format:'Dolby Vision LLDV',preferred:false,requestedFormat:'YCbCr 4:2:2',
   linkSource:'programmed',linkBits:12,linkFormat:'YCbCr 4:2:2',payloadBits:10,fallback:false});
 assert.match(draw(),/Requested.*YCbCr 4:2:2 · 10-bit.*Programmed.*12-bit.*precision.*10-bit/);

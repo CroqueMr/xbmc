@@ -957,7 +957,7 @@ button.graph-key[aria-pressed=false]::before { opacity:.35; }
 #playback-menu h2 { font-size:.9rem; margin:0; padding-block:4px 11px; }
 #playback-menu .playback-field { display:grid; grid-template-columns:66px minmax(0,1fr) 11px; align-items:center; gap:10px; width:100%; min-height:44px; margin:0; padding:5px 0; border:0; border-top:1px solid var(--line); border-radius:0; background:transparent; text-align:start; }
 #playback-menu .playback-field > span:first-child, #playback-profile-reason { color:var(--muted); font-size:.82rem; }
-#playback-menu :is(#playback-profile-value, #playback-profile-reason) { text-align:end; overflow-wrap:anywhere; }
+#playback-menu :is(#playback-profile-value, #playback-profile-reason, #playback-view-value) { text-align:end; overflow-wrap:anywhere; }
 #playback-menu button.playback-field::after { content:""; width:6px; height:6px; border-right:1px solid currentColor; border-bottom:1px solid currentColor; transform:translateY(-2px) rotate(45deg); }
 #playback-menu button.playback-field[aria-expanded=true]::after { color:var(--green); transform:translateY(2px) rotate(225deg); }
 .playback-choices { padding:0 0 5px 76px; }

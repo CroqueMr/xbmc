@@ -379,7 +379,7 @@ bool CLinuxRendererGLES::Configure(const VideoPicture& picture, float fps,
   // frame is loaded after every call to Configure().
   m_bValidated = false;
 #ifdef HAVE_DVBRIDGE
-  if (m_p20IPT)
+  if (m_p20IPT && !DVBRIDGE::WantsNativeOutput(&picture))
     return ConfigureP20Output(picture);
   m_p20Renderer.reset();
 #endif
@@ -636,8 +636,6 @@ void CLinuxRendererGLES::AddVideoPicture(const VideoPicture &picture, int index)
       buf.doviSourcePicture = std::make_shared<VideoPicture>();
     }
     buf.doviSourcePicture->CopyRef(picture);
-    if (m_p20IPT)
-      P20Signal(*buf.doviSourcePicture, m_passthroughHDR);
   }
   else buf.doviSourcePicture.reset();
 #endif
@@ -1782,7 +1780,7 @@ bool CLinuxRendererGLES::BuildDVBridgeLayer(int index, CDVBridgeGLES::Layer& lay
   if (!buffer.doviSourcePicture || m_textureTarget!=GL_TEXTURE_2D || m_renderOrientation!=0)
     return false;
   const auto& source=*buffer.doviSourcePicture;
-  if (source.doviSourceInfo.profile == 20)
+  if (DVBRIDGE::P20CompatibilityOnly(source))
     return false;
   const bool hdr10 = !source.doviSourceInfo.profile && source.doviSourceBinding.Valid() &&
       DVBRIDGE::IsHDR10Family(source.hdrType);
@@ -2430,7 +2428,21 @@ bool CLinuxRendererGLES::Render(unsigned int flags, int index)
     if (SoftwareHDR10AIBufferCount(picture, m_fps, m_renderOrientation) > m_softwareAIBuffers)
       return false;
 #endif
-    if (!window || !window->PrepareRendererFrame(picture, m_dvRequested))
+    if (!window)
+      return false;
+    if (m_p20IPT && !DVBRIDGE::WantsNativeOutput(&picture))
+    {
+      // Quick Switch or import can select compatibility after Configure.
+      // Keep the original IPT picture intact for a subsequent DV request.
+      if (m_dvRequested && !ConfigureP20Output(picture))
+        return false;
+      VideoPicture signal{};
+      signal.CopyRef(picture);
+      P20Signal(signal, m_passthroughHDR);
+      if (!window->PrepareRendererFrame(signal, m_dvRequested) || m_dvRequested)
+        return false;
+    }
+    else if (!window->PrepareRendererFrame(picture, m_dvRequested))
       return false;
     // The ordinary output owner already prepared the signal. Use that result
     // for the first native draw instead of retaining the converted route's state.
@@ -2456,7 +2468,7 @@ bool CLinuxRendererGLES::Render(unsigned int flags, int index)
       return false;
     }
   }
-  if (m_p20IPT)
+  if (m_p20IPT && !m_dvRequested)
   {
     ResetNativePeakLookahead();
     const bool rendered = RenderP20(index);

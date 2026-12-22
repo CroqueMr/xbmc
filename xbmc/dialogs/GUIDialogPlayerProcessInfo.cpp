@@ -283,7 +283,11 @@ OutputReport ReadOutputReport(const VideoProcessingInfo& data)
                                                           : SignalFormat(request.format, request.bits);
   report.connection = sample.connection;
   if (!link.format)
+  {
+    if (output.flags && output.format)
+      report.container = CDVPlaybackInfo::Transport(output.format);
     return report;
+  }
 
   report.readBack = link.readBack;
   report.actual = SignalFormat(link.format, link.bits, sample.Fallback());
@@ -498,7 +502,8 @@ void CGUIDialogPlayerProcessInfo::RefreshInfo()
     SetProperty("DV.DecodedHLG", !data.profile && data.tags.transfer == AVCOL_TRC_ARIB_STD_B67);
     // Profiles 5 and 10.0 carry IPT-PQc2, which their colour tags leave unspecified and Kodi
     // would otherwise present as an assumed BT.709.
-    SetProperty("DV.SourceColour", data.profile == 5 || (data.profile == 10 && !data.compatibility) ?
+    SetProperty("DV.SourceColour", data.profile == 5 ||
+        ((data.profile == 10 || data.profile == 20) && !data.compatibility) ?
         std::string("IPT-PQc2") : DVBRIDGE::SourceColour(data.tags.primaries, data.tags.transfer,
         data.tags.primariesGuessed, data.tags.fullRange, Text(41753), Text(41754), Text(41755)));
     const auto active = data.output.flags;
@@ -548,14 +553,17 @@ void CGUIDialogPlayerProcessInfo::RefreshInfo()
         StringUtils::Format("{} / {} nits", data.sourceCLL, data.sourceFALL) : "N/A");
     SetProperty("DV.Profile", data.profile ? StringUtils::Format("{}", data.profile) : "N/A");
     // Profile 8 is named with its base-layer compatibility: 8.1 HDR10, 8.2 SDR, 8.4 HLG.
-    SetProperty("DV.ProfileDetail", (data.profile == 8 || data.profile == 10) ? StringUtils::Format("{}.{}", data.profile, data.compatibility) :
-        data.profile ? StringUtils::Format("{}", data.profile) : "N/A");
+    SetProperty("DV.ProfileDetail", data.profile ? data.DolbyProfile() : "N/A");
     // Kodi's decoder tells FEL from MEL by the RPU's NLQ parameters (strDVELType).
     const std::string base = data.compatibility == 1 || data.compatibility == 6 ? "HDR10 BL" :
         data.compatibility == 2 ? "SDR BL" : data.compatibility == 4 ? "HLG BL" : "BL";
-    SetProperty("DV.Layers", data.profile && data.bl && data.rpu ? base + (data.el ? " + " +
+    SetProperty("DV.Layers", data.profile == 20 && data.bl && !data.rpu ? base :
+        data.profile && data.bl && data.rpu ? base + (data.el ? " + " +
         (data.tags.enhancement.empty() ? std::string("EL") : data.tags.enhancement) : std::string()) +
         " + RPU" : "");
+    SetProperty("DV.ViewCodec", data.profile == 20 ? (data.multiview ? "MV-HEVC" : "HEVC") : "");
+    SetProperty("DV.View", data.profile != 20 ? "" : !data.multiview ? "2D" :
+        data.packedViews ? "3D" : "3D → 2D · " + Text(data.rightEye ? 41763 : 41762));
     SetProperty("DV.Level", data.profile ? StringUtils::Format("{}", data.level) : "N/A");
     SetProperty("DV.Version", data.profile ? StringUtils::Format("{}.{}", data.major, data.minor) : "N/A");
     SetProperty("DV.CM", metadata ? VideoProcessingInfoGUI::CMVersion(data) : "");
@@ -639,6 +647,7 @@ void CGUIDialogPlayerProcessInfo::RefreshInfo()
       return id ? localizer.Get(id) : std::string{};
     };
     SetProperty("DV.Fallback", active && data.output.fallback ? reasonText(data.output.reason) :
+        data.p20FallbackLabel ? localizer.Get(data.p20FallbackLabel) :
         data.nativeHDR10PlusFallbackLabel ? localizer.Get(data.nativeHDR10PlusFallbackLabel) : "");
     const auto minimumBits = active && data.output.minimumLinkBits ? data.output.minimumLinkBits :
                              report.minimum ? 10 : 0;
@@ -680,7 +689,7 @@ void CGUIDialogPlayerProcessInfo::RefreshInfo()
           data.transaction.effective!=data.output.effective ||
           data.transaction.reason!=data.output.reason) :
           (data.transaction.requested || data.transaction.reason!=VideoProcessingReason::None)));
-    SetProperty("DV.ProcessingVisible", bool(active) || transaction || data.nativeHDR10PlusFallbackLabel);
+    SetProperty("DV.ProcessingVisible", bool(active) || transaction || data.p20FallbackLabel || data.nativeHDR10PlusFallbackLabel);
     SetProperty("DV.RequestedPolicy", transaction ? VideoProcessingInfoGUI::LocalizeMode(CDVPlaybackInfo::RequestedPolicy(data.transaction.requested,
         data.transaction.hdr10AI || data.transaction.sdrExpanded)) :
         active ? VideoProcessingInfoGUI::LocalizeMode(data.output.sdrExpanded ? CDVPlaybackInfo::Policy(data.output) :

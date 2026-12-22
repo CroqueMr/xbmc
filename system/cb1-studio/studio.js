@@ -326,6 +326,16 @@ function studioFormatSummary(format){
   if(format==='Dolby Vision TV-Led')return 'Dolby Vision';
   return ['SDR','Dolby Vision','HDR10','HDR10+','HLG','Dolby Vision LLDV'].includes(format)?format:'';
 }
+function studioSignalOnly(input,receipt){
+  return input?.profile===20&&Boolean(input.packedViews||(input.readOnly&&receipt?.state!=='presented'));
+}
+function studioViewLabel(input,text=value=>value){
+  if(input?.profile!==20)return '';
+  if(!input.multiview)return '2D';
+  if(input.packedViews)return '3D';
+  const eye=input.eye==='R'?text('Right eye'):input.eye==='L'?text('Left eye'):'';
+  return eye?'3D → 2D · '+eye:'3D → 2D';
+}
 function studioSignalLabels(video,locale,text=value=>value){
   const {input,output}=video;
   const unit=(number,label)=>number>0?new Intl.NumberFormat(locale,{maximumFractionDigits:3}).format(number)+' '+label:'';
@@ -333,10 +343,11 @@ function studioSignalLabels(video,locale,text=value=>value){
   const resolution=s=>s.width>0&&s.height>0?`${s.width} \u00d7 ${s.height}`:'';
   const bitDepth=bits=>bits>0?`${bits}-bit`:'';
   const codec=input.codec?.toLowerCase();
-  const codecName=({h264:'H.264',mpeg2video:'MPEG-2'})[codec]||(codec??'').toUpperCase();
+  const view=studioViewLabel(input,text);
+  const codecName=input.multiview?'MV-HEVC':({h264:'H.264',mpeg2video:'MPEG-2'})[codec]||(codec??'').toUpperCase();
   return [
-    [ [input.format,input.profile?'P'+input.profile+([8,10].includes(input.profile)?'.'+(input.compatibility??0):''):'',input.enhancement].filter(Boolean).join(' '),
-      join(resolution(input),unit(input.fps,'fps')),
+    [ [input.format,input.profile?'P'+(input.profileDetail||input.profile):'',input.enhancement].filter(Boolean).join(' '),
+      join(resolution(input),unit(input.fps,'fps'),view),
       join(codecName,bitDepth(input.bits),[input.gamut,input.transfer].filter(Boolean).join(' ')) ],
     [ [output.format?text(output.format):'',output.gamut].filter(Boolean).join(' '),
       join(resolution(output),unit(output.hz,'Hz')),
@@ -414,7 +425,7 @@ function releaseNotesHtml(notes, buildId) {
   return html;
 }
 
-if(typeof module==='object')module.exports={sliderReadout,retainPausedFrameMetrics,releaseNotesHtml,studioFormatSummary,studioSignalLabels,playbackRoute,portable,onscreenCaptureInterval,captureMatches,framePeakMarker,measuredFramePeak,liveCompatibleOption,mergeLog,createApi,readStudioState,nextSequence,canAttachLive,compatibleReference,intentPresented,unavailableReference,referenceSampleKey,currentReferenceSample,graphAxis,curvePointAt,studioFramePeakPoint,stepFilterValue,letterboxCrop,stableLetterbox,playbackSettingValue,playbackDefaultLabel,playbackSettingLabel,studioOutputSummary,assignedProfileLabel,settingHelp,profileRulesPayload,ruleProfileIssue,ruleDraftChanged};
+if(typeof module==='object')module.exports={sliderReadout,retainPausedFrameMetrics,releaseNotesHtml,studioFormatSummary,studioSignalLabels,studioSignalOnly,playbackRoute,portable,onscreenCaptureInterval,captureMatches,framePeakMarker,measuredFramePeak,liveCompatibleOption,mergeLog,createApi,readStudioState,nextSequence,canAttachLive,compatibleReference,intentPresented,unavailableReference,referenceSampleKey,currentReferenceSample,graphAxis,curvePointAt,studioFramePeakPoint,stepFilterValue,letterboxCrop,stableLetterbox,playbackSettingValue,playbackDefaultLabel,playbackSettingLabel,studioOutputSummary,assignedProfileLabel,settingHelp,profileRulesPayload,ruleProfileIssue,ruleDraftChanged};
 if(typeof document!=='undefined')startStudio();
 
 function startStudio() {
@@ -2584,10 +2595,21 @@ function startStudio() {
     renderOnscreenInfo(signal);
     const player=state.player,p=state.playback,observed=state.observation??p;
     const data=circuitChoices,current=presentedChoice(data,player),c=circuit(p?.circuit);
-    const fresh=current&&!circuitPending()&&p?.state!=='pending'&&
+    const input=signal?.input;
+    const readOnly=input?.profile===20&&input.readOnly;
+    const view=studioViewLabel(input,t);
+    $('playback-view').hidden=!view;
+    $('playback-view-value').textContent=view?'P'+input.profileDetail+' · '+view:'';
+    const fresh=!readOnly&&current&&!circuitPending()&&p?.state!=='pending'&&
       (observed?.state==='presented'&&equalId(observed.generation,data.generation)&&
        equalId(observed.revision,data.revision)||data.effectiveId!=null);
     if(!player?.playing||!equalId(presentedPlayback?.serial,player.serial))presentedPlayback=null;
+    if(readOnly){
+      const output=signal.output.format;
+      presentedPlayback={serial:player.serial,route:playbackRoute(input.format,output),
+        label:input.transfer&&input.transfer!==output?input.transfer+' → '+output:output,
+        profile:'',source:input.format,output,readOnly:true};
+    }else if(presentedPlayback?.readOnly)presentedPlayback=null;
     if(fresh){
       const route=playbackRoute(data.source,data.output,current.lldv);
       const id=data.effectiveId??observed?.effectiveId;
@@ -2603,7 +2625,7 @@ function startStudio() {
     const idle=t(player?.playing?(circuitFeedback||'Waiting for Kodi…'):'Nothing playing');
     if($('playback-idle').textContent!==idle)$('playback-idle').textContent=idle;
     $('playback-trigger').hidden=!shown;
-    const liveConfirmed=Boolean(shown&&live?.confirmed&&p?.circuit===editCircuit&&
+    const liveConfirmed=Boolean(shown&&!readOnly&&live?.confirmed&&p?.circuit===editCircuit&&
       equalId(live.receipt.generation,p?.generation));
     $('playback-live').hidden=!liveConfirmed;
     if(!shown){if(playbackOpen())playbackMenu.hidePopover();return;}
@@ -2617,7 +2639,7 @@ function startStudio() {
     $('playback-trigger').title=[shown.source,shown.label,t(liveConfirmed?'Live Edit':shown.profile),shown.output].filter(Boolean).join(' · ');
     $('playback-circuit-value').textContent=shown.label;
     const busy=controlBusy()||!fresh;
-    const choices=current?data.options:[];
+    const choices=current&&!readOnly?data.options:[];
     $('playback-circuit').disabled=busy||!choices.length;
     const editorEligible=page==='editor'&&draft&&state.enabled&&!isLegacy()&&!selectedSlot;
     setPlaybackOptions('circuit',choices.map(o=>{
@@ -2627,7 +2649,7 @@ function startStudio() {
       return playbackOption('circuit',o.value,playbackLabel(o),o===current,
         o!==current&&!o.enabled&&o.reason?o.reason.replaceAll('-',' '):'',busy||!o.enabled,routes[o.route],hint);
     }).join(''));
-    const reason=current?.legacy?'Profiles unavailable for Legacy circuits':
+    const reason=readOnly?'Live Edit unavailable':current?.legacy?'Profiles unavailable for Legacy circuits':
       state.enabled===false?'Profiles are off':
       current?.profileSwitch===false?'Change profiles for this circuit in Kodi.':
       data?.fallback?'Playback is using a fallback circuit. Profile switching is unavailable.':
@@ -2643,13 +2665,17 @@ function startStudio() {
     setPlaybackOptions('profile',reason?'':catalogue.profiles.filter(o=>o.route===c.route)
       .map(o=>playbackOption('profile',o.id,o.name,equalId(o.id,id),'',profileBusy,routes[o.route]))
       .concat(playbackOption('profile',0,t('No profile'),equalId(id,0),'',profileBusy)).join(''));
-    $('circuit-status').hidden=!circuitFeedback;
-    const feedback=t(circuitFeedback);
+    const feedback=readOnly?(signal.output.fallbackLabel?
+      nativeText(signal.output.fallbackLabel,'Compatibility fallback'):''):t(circuitFeedback);
+    $('circuit-status').hidden=!feedback;
     if($('circuit-status').textContent!==feedback)$('circuit-status').textContent=feedback;
   }
   async function refreshCircuits(){
     if(!signedIn||document.hidden||circuitReading||circuitSwitching)return;
     if(!state.player?.playing){
+      circuitChoices=null;circuitFeedback='';circuitReconciling=false;renderCircuits();return;
+    }
+    if(state.videoInfo?.input?.readOnly){
       circuitChoices=null;circuitFeedback='';circuitReconciling=false;renderCircuits();return;
     }
     const serial=state.player.serial,observed=state.observation??state.playback;
@@ -2830,6 +2856,7 @@ function startStudio() {
     const p=state.playback,c=circuit(editCircuit);
     if(selectedSlot)return 'Return to Editable to start Live Edit.';
     if(!state.player?.playing)return 'Start video playback in Kodi before Live Edit.';
+    if(state.videoInfo?.input?.readOnly)return 'Live Edit unavailable';
     if(circuitPending())return 'Wait for Kodi to present the playback circuit or profile.';
     if(!state.enabled)return 'Enable processing profiles in Kodi or Studio.';
     if(isLegacy())return 'Legacy free-point profiles are read only in Studio.';
@@ -3077,8 +3104,10 @@ function startStudio() {
   }
   function expectedFrame(){
     if(circuitPending())return null;
+    const receipt=state.observation??state.playback;
+    if(studioSignalOnly(state.videoInfo?.input,receipt))return null;
     if(live)return livePresented()?live.receipt:null;
-    return state.observation??state.playback;
+    return receipt;
   }
   function analyzerSelection(){
     const receipt=expectedFrame();
@@ -3089,6 +3118,7 @@ function startStudio() {
     const matches=state.player?.playing && receipt?.state==='presented' && (live||matchesSaved)
       ? result=>presentedContextMatches(result,receipt) : null;
     const reason=!state.player?.playing?'Nothing playing':
+      studioSignalOnly(state.videoInfo?.input,receipt)?t('Unavailable'):
       receipt?.state!=='presented'?'Waiting for a presented picture':
       !matches?(selectedSlot?'Return to Editable to start Live Edit.':'Start live edit'):
       live&&!receipt.adjusted?'Original on TV':'';
@@ -3097,7 +3127,13 @@ function startStudio() {
       receipt?.adjusted,Boolean(matches),reason].join(':');
     return {key,matches,reason};
   }
+  function signalOnly(){
+    if(!studioSignalOnly(state.videoInfo?.input,state.observation??state.playback))return false;
+    clearCapture('Unavailable','Onscreen · '+t('Unavailable'));
+    return true;
+  }
   function verifyFrame(){
+    if(signalOnly())return;
     if(captureFrame&&!equalId(captureSerial,state.player?.serial))
       clearCapture('Pending','Waiting for the new title');
     else if(captureFrame&&!captureMatches(captureFrame,expectedFrame()))
@@ -3106,7 +3142,7 @@ function startStudio() {
   async function capture(){
     if(analyzer?.holdsPreview())return;
     const fast = testPreviewPipeline && captureFrame?.gpuPreview && state.playback?.circuit==='dv-dv-master';
-    if(capturePending>=(fast?2:1)||document.hidden||page!=='editor'||circuitPending()||!state.player?.playing)return;
+    if(capturePending>=(fast?2:1)||document.hidden||page!=='editor'||circuitPending()||!state.player?.playing||signalOnly())return;
     const expected=expectedFrame();
     if(!expected||expected.state!=='presented'){waitCapture('Pending','Waiting for a presented picture');return;}
     ++capturePending;
@@ -3506,7 +3542,8 @@ function startStudio() {
         t('Unavailable')),
       field('Dolby Vision precision',signal.payloadBits&&signal.payloadBits!==signal.linkBits?
         signal.payloadBits+'-bit':''),
-      field('Scanout',signal.scanout),
+      field('Scanout container',signal.scanout),
+      field('Fallback',signal.fallbackLabel?nativeText(signal.fallbackLabel,'Compatibility fallback'):''),
       field('Colour',signal.tunnel||[signal.linkGamut,signal.linkEotf,signal.linkRange?
         t(signal.linkRange):''].filter(Boolean).join(' · ')||t('Unavailable')),
       field('Connection',signal.connector)

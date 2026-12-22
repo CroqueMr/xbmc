@@ -33,10 +33,26 @@ public:
   int Drain(AVFrame* output, bool baseOnRight);
   void Reset();
 
+  void SelectView(bool mono, bool right, bool sharedTransform = false)
+  {
+    m_sharedTransform = sharedTransform;
+    m_mono = mono;
+    m_preferRight = right;
+  }
+  bool Mono() const { return m_mono; }
+  static bool BaseOnRight(const AVFrame* base, bool containerRight);
+  bool RightEye() const { return m_rightEye; }
+  unsigned BaseFallbacks() const { return m_baseFallbacks; }
+
 private:
   int Pack(const AVFrame* base, const AVFrame* other, AVFrame* output, bool containerRight);
   int AllocatePackedBuffer(AVFrame* output);
 
+  bool m_mono{};
+  bool m_preferRight{};
+  bool m_rightEye{};
+  bool m_sharedTransform{};
+  unsigned m_baseFallbacks{};
   AVFrame* m_base{};
   int m_firstView{-1};
   AVBufferPool* m_packedPool{};
