@@ -433,7 +433,12 @@ bool CDRMAtomic::DrmAtomicCommit(int fb_id, int flags, bool rendered, bool video
   const bool dvTransport = (flags & DRM_MODE_ATOMIC_ALLOW_MODESET) && strict && !m_dvRestoring &&
       m_req->requestedDV.value_or(
           m_connector->GetPropertyValue("DVBRIDGE_DV_STANDARD_LAB").value_or(0));
-  const auto* mode = dvTransport ? GetDVTransportMode() : m_mode;
+  // A 4:2:2 HDMI guard can require a valid AVI VIC even when the desktop
+  // has an otherwise identical timing with different sync polarities.
+  const auto* mode = dvTransport || m_req->nativeHDR10CTA ? GetDVTransportMode() : m_mode;
+  m_req->nativeHDR10CTA = m_req->nativeHDR10CTA && mode != m_mode;
+  if (m_req->nativeHDR10CTA)
+    flags |= DRM_MODE_ATOMIC_ALLOW_MODESET;
 
   if (flags & DRM_MODE_ATOMIC_ALLOW_MODESET)
   {
@@ -638,7 +643,10 @@ void CDRMAtomic::FinishRequest(bool accepted)
     }
     if (m_req->hdr10plus) AcceptHDR10Plus(*m_req->hdr10plus);
     if (m_req->signalMode)
+    {
       m_committedMode = *m_req->signalMode;
+      m_committedNativeHDR10CTA = m_req->nativeHDR10CTA;
+    }
     if (m_signalDirty && DVBRIDGE::DiagnosticsEnabled())
       ReportSignalState();
 
@@ -668,8 +676,8 @@ void CDRMAtomic::FinishRequest(bool accepted)
 
 bool CDRMAtomic::IsSelectedModeCommitted() const
 {
-  const auto* mode = m_connector &&
-      m_connector->GetPropertyValue("DVBRIDGE_DV_STANDARD_LAB").value_or(0) ?
+  const auto* mode = m_connector && (m_committedNativeHDR10CTA ||
+      m_connector->GetPropertyValue("DVBRIDGE_DV_STANDARD_LAB").value_or(0)) ?
       GetDVTransportMode() : m_mode;
   return mode && m_committedMode.clock == mode->clock &&
       m_committedMode.hdisplay == mode->hdisplay &&
@@ -1141,7 +1149,10 @@ bool CDRMAtomic::CDRMAtomicRequest::AddProperty(CDRMObject* object,
 
   m_atomicRequestItems[object][propertyId] = value;
   if (std::strcmp(name, "DVBRIDGE_HDR10_DEEP_COLOR") == 0)
+  {
     allowNativeHDR10Fallback = false;
+    nativeHDR10CTA = false;
+  }
   if (std::strcmp(name,"DVBRIDGE_DV_STANDARD_LAB") == 0) requestedDV = value;
   return true;
 }
