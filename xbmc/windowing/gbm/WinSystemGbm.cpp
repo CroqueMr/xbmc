@@ -2846,12 +2846,13 @@ OutputSample CWinSystemGbm::ReadOutputSample(const VideoProcessingInfo& data) co
     if (changed)
       DVBRIDGE::DiagnosticEssentialLog(LOGINFO,
           "CB1 output connector={} epoch={} crtc={} stream={} selection={} mode={}x{} hz={:.3f} "
-          "request={} bits={} source={} format={} bpc={} colour={} range={} eotf={} packed={} fallback={}",
+          "request={} bits={} source={} format={} bpc={} colour={} range={} eotf={} packed={} "
+          "fallback={} picture={} revision={}",
           epoch.first, epoch.second, crtc, output.stream, output.selectionRevision, sample.width,
           sample.height, sample.refresh, request.format ? OutputFormatName(request.format) : "Auto",
           request.bits, link.readBack ? "readback" : link.format ? "programmed" : "unavailable",
           OutputFormatName(link.format), link.bits, sample.ColourSpace(), link.range, link.eotf,
-          link.packed, sample.Fallback());
+          link.packed, sample.Fallback(), output.picture, output.revision);
   }
   return sample;
 }
