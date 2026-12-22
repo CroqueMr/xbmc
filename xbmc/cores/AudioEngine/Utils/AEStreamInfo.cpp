@@ -510,44 +510,28 @@ bool NeutralizeDolbyFrame(uint8_t* frame, unsigned int size, bool dependent)
       return false;
   }
 
-  const AVCRC* table = av_crc_get_table(AV_CRC_16_ANSI);
-  if (av_crc(table, 0, frame + 2, size - 2) != 0)
+  const AVCRC* crcContext = av_crc_get_table(AV_CRC_16_ANSI);
+  if (av_crc(crcContext, 0, frame + 2, size - 2) != 0)
     return false;
   if (firstValue == 31 && secondValue == 31)
     return true;
 
-  const uint8_t original[] = {frame[5], frame[6], frame[7]};
   SetHeaderBits(frame, first, 5, 31);
   if (!mode)
     SetHeaderBits(frame, second, 5, 31);
 
-  if (enhanced)
+  // E-AC-3 protects everything after the sync word. AC-3 splits the frame at 5/8.
+  unsigned int crc2Start = 2;
+  if (!enhanced)
   {
-    // Apply the CRC delta to the encoder's stored CRC, as in T4c.
-    const uint8_t delta[] = {static_cast<uint8_t>(original[0] ^ frame[5]),
-                             static_cast<uint8_t>(original[1] ^ frame[6]),
-                             static_cast<uint8_t>(original[2] ^ frame[7])};
-    uint32_t crc = av_crc(table, 0, delta, sizeof(delta));
-    for (unsigned int i = 8; i < size - 2; ++i)
-      crc = table[static_cast<uint8_t>(crc)] ^ (crc >> 8);
-    crc = ((frame[size - 2] << 8) | frame[size - 1]) ^ SwapCrc(crc);
-    if (crc == 0x0b77)
-    {
-      frame[size - 3] ^= 1;
-      crc ^= 0x8005;
-    }
-    frame[size - 2] = crc >> 8;
-    frame[size - 1] = crc & 0xff;
-    return true;
+    crc2Start = ((size >> 2) + (size >> 4)) << 1;
+    const uint16_t crc1 = MultiplyAc3Crc(
+        Ac3CrcInverse(crc2Start * 8 - 16),
+        SwapCrc(av_crc(crcContext, 0, frame + 4, crc2Start - 4)));
+    frame[2] = crc1 >> 8;
+    frame[3] = crc1 & 0xff;
   }
-
-  const unsigned int firstRegion = ((size >> 2) + (size >> 4)) << 1;
-  const uint16_t crc1 = MultiplyAc3Crc(
-      Ac3CrcInverse(firstRegion * 8 - 16),
-      SwapCrc(av_crc(table, 0, frame + 4, firstRegion - 4)));
-  frame[2] = crc1 >> 8;
-  frame[3] = crc1 & 0xff;
-  uint16_t crc2 = SwapCrc(av_crc(table, 0, frame + firstRegion, size - firstRegion - 2));
+  uint16_t crc2 = SwapCrc(av_crc(crcContext, 0, frame + crc2Start, size - crc2Start - 2));
   if (crc2 == 0x0b77)
   {
     frame[size - 3] ^= 1;

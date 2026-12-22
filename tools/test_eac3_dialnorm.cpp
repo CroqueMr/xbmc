@@ -8,6 +8,7 @@
 #include <array>
 #include <cassert>
 #include <cstdint>
+#include <span>
 
 int main()
 {
@@ -33,9 +34,8 @@ int main()
     parser.SetDialnorm(enabled, joc, false, false);
     uint8_t* output = nullptr;
     unsigned int size = 0;
-    for (unsigned int offset = 0; offset < packet.size(); offset += 16)
+    for (unsigned int offset = 0; offset < packet.size() && !size; offset += 16)
     {
-      assert(!size);
       assert(parser.AddData(packet.data() + offset, 16, &output, &size) == 16);
     }
     assert(size == expected.size());
@@ -47,4 +47,16 @@ int main()
   check(true, false, neutral);
   packet.back() ^= 1;
   check(true, false, packet);
+
+  // Standalone 5.1 with a second primary for lookahead. Rewriting the first
+  // would produce the sync word 0x0b77 as CRC without the reserved-bit escape.
+  std::copy_n(packet.begin(), 64, packet.begin() + 64);
+  packet[59] = neutral[59] = 0x3a;
+  packet[60] = neutral[60] = 0x17;
+  packet[62] = 0xb4;
+  packet[63] = 0x8d;
+  neutral[61] = 1;
+  neutral[62] = 0x8b;
+  neutral[63] = 0x72;
+  check(true, false, std::span(neutral).first(64));
 }
