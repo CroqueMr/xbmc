@@ -1157,9 +1157,9 @@ button.graph-key[aria-pressed=false]::before { opacity:.35; }
 .analyzer-gamut-legend {display:grid;gap:7px;color:var(--text);font-size:.82rem;white-space:nowrap}
 .analyzer-gamut-legend b {font-weight:500;color:var(--text)}
 .analyzer-gamut-legend span {display:flex;align-items:center;gap:8px}
-.analyzer-gamut-legend span::before {content:"";width:24px;height:2px;background:repeating-linear-gradient(90deg,#bcffe6 0 2px,transparent 2px 4px)}
-.analyzer-gamut-legend span:nth-of-type(2)::before {background:repeating-linear-gradient(90deg,#ffdbf5 0 6px,transparent 6px 9px)}
-.analyzer-gamut-legend span:nth-of-type(3)::before {background:#cce5ff}
+.analyzer-gamut-legend span::before {content:"";width:24px;height:2px;background:repeating-linear-gradient(90deg,#b7ffda 0 2px,transparent 2px 4px)}
+.analyzer-gamut-legend span:nth-of-type(2)::before {background:repeating-linear-gradient(90deg,#ffe2bb 0 6px,transparent 6px 10px)}
+.analyzer-gamut-legend span:nth-of-type(3)::before {background:#d5ecff}
 
 @media(min-width:1201px) and (min-height:840px) {
   body.editing .shell {grid-template-columns:224px minmax(0,1fr)}

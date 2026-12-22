@@ -15,9 +15,9 @@ const spectralLocus = [
   [0.7346,0.2654],[0.7347,0.2653],
 ];
 const cieGamuts = [
-  ['#bcffe6',[1.7,2.4],[[.64,.33],[.30,.60],[.15,.06]]],
-  ['#ffdbf5',[5.5,3],[[.68,.32],[.265,.69],[.15,.06]]],
-  ['#cce5ff',[],[[.708,.292],[.170,.797],[.131,.046]]]
+  ['#b7ffda',[.2,3.8],[[.64,.33],[.30,.60],[.15,.06]]],
+  ['#ffe2bb',[5,4.5],[[.68,.32],[.265,.69],[.15,.06]]],
+  ['#d5ecff',[],[[.708,.292],[.170,.797],[.131,.046]]]
 ];
 const pqLinear = Float64Array.from({length:1024},(_,code)=>{
   const p=(code/1023)**(32/2523);
@@ -54,7 +54,7 @@ function cieReference() {
     const x=(i/4%ref.width+.5)/320, y=.9-(Math.floor(i/4/ref.width)+.5)/320, z=1-x-y;
     const rgb=[3.2406*x-1.5372*y-.4986*z,-.9689*x+1.8758*y+.0415*z,.0557*x-.204*y+1.057*z];
     const max=Math.max(...rgb,.001);
-    for(let k=0;k<3;k++)img.data[i+k]=246*Math.sqrt(Math.max(0,rgb[k])/max);
+    for(let k=0;k<3;k++)img.data[i+k]=18+200*Math.sqrt(Math.max(0,rgb[k])/max);
     img.data[i+3]=255;
   }
   ctx.putImageData(img,0,0);
@@ -95,11 +95,12 @@ function drawCiePlot({ctx,width,top,bottom},scope,colours,reference) {
     ctx.save();
     if (dash) {
       ctx.lineJoin='round';
-      ctx.lineWidth=3;
-      ctx.strokeStyle='rgba(2,9,15,.86)';
-      ctx.stroke();
+      ctx.lineCap='round';
       ctx.setLineDash(dash);
-      ctx.lineWidth=1.5;
+      ctx.lineWidth=2.4;
+      ctx.strokeStyle='#101517';
+      ctx.stroke();
+      ctx.lineWidth=1.25;
     }
     ctx.strokeStyle=colour;
     ctx.stroke();

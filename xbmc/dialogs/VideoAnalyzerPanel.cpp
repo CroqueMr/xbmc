@@ -74,6 +74,7 @@ struct Panel
 {
   std::vector<uint32_t> pixels = std::vector<uint32_t>(width * height);
   std::vector<uint16_t> exposure;
+  std::vector<Colour> cieBackground;
   std::vector<Label> labels;
   CGUITextLayout heading{g_fontManager.GetFont("CB1.AnalyzerTitle"), false};
 
@@ -412,14 +413,15 @@ void Panel::Signal(const Box& box, const AnalyzerScope& scope, int channel, int 
     }
 }
 
-void Panel::Gamut(int x, int y, int size, const AnalyzerScope& scope, bool mini)
+struct CiePoint
+{
+  double x, y;
+};
+
+std::vector<Colour> MakeCieBackground(int size)
 {
   // CIE 1931 2° locus, sampled from the same CIE 018:2019 table as Studio.
-  struct Point
-  {
-    double x, y;
-  };
-  static constexpr Point locus[] = {
+  static constexpr CiePoint locus[] = {
       {0.1741, 0.0050}, {0.1740, 0.0050}, {0.1738, 0.0049}, {0.1736, 0.0049}, {0.1733, 0.0048},
       {0.1730, 0.0048}, {0.1726, 0.0048}, {0.1721, 0.0048}, {0.1714, 0.0051}, {0.1703, 0.0058},
       {0.1689, 0.0069}, {0.1669, 0.0086}, {0.1644, 0.0109}, {0.1611, 0.0138}, {0.1566, 0.0177},
@@ -433,18 +435,17 @@ void Panel::Gamut(int x, int y, int size, const AnalyzerScope& scope, bool mini)
       {0.7079, 0.2920}, {0.7140, 0.2859}, {0.7190, 0.2809}, {0.7230, 0.2769}, {0.7260, 0.2740},
       {0.7283, 0.2717}, {0.7300, 0.2700}, {0.7311, 0.2689}, {0.7320, 0.2680}, {0.7327, 0.2673},
       {0.7334, 0.2666}, {0.7340, 0.2660}, {0.7344, 0.2656}, {0.7346, 0.2654}, {0.7347, 0.2653}};
-  const auto X = [&](double v) { return x + int(v * size); };
-  const auto Y = [&](double v) { return y + size - int(v * size); };
+  std::vector<Colour> result(size * (size + 1));
   for (int row = 0; row < size; ++row)
   {
     const double v = (row + .5) / size;
-    int lo = x + size, hi = x;
-    Point prev = locus[std::size(locus) - 1];
+    int lo = size, hi = -1;
+    CiePoint prev = locus[std::size(locus) - 1];
     for (auto p : locus)
     {
       if ((prev.y > v) != (p.y > v))
       {
-        const int col = X(prev.x + (p.x - prev.x) * (v - prev.y) / (p.y - prev.y));
+        const int col = int((prev.x + (p.x - prev.x) * (v - prev.y) / (p.y - prev.y)) * size);
         lo = std::min(lo, col);
         hi = std::max(hi, col);
       }
@@ -452,14 +453,29 @@ void Panel::Gamut(int x, int y, int size, const AnalyzerScope& scope, bool mini)
     }
     for (int col = lo; col <= hi; ++col)
     {
-      double u = double(col - x) / size, w = 1 - u - v;
+      double u = (col + .5) / size, w = 1 - u - v;
       const double r = 3.241 * u - 1.537 * v - .499 * w, g = -.969 * u + 1.876 * v + .042 * w,
                    b = .056 * u - .204 * v + 1.057 * w;
       double max = std::max({r, g, b, .001});
-      auto channel = [&](double c) { return unsigned(247 * std::sqrt(std::max(0., c) / max)); };
-      Pixel(col, Y(v), 0xff000000 | (channel(r) << 16) | (channel(g) << 8) | channel(b));
+      auto channel = [&](double c)
+      { return unsigned(18 + 200 * std::sqrt(std::max(0., c) / max)); };
+      result[(size - row) * size + col] =
+          0xff000000 | (channel(r) << 16) | (channel(g) << 8) | channel(b);
     }
   }
+  return result;
+}
+
+void Panel::Gamut(int x, int y, int size, const AnalyzerScope& scope, bool mini)
+{
+  // The spectral locus is independent of the image and changes size only on a tab switch.
+  if (cieBackground.size() != static_cast<size_t>(size * (size + 1)))
+    cieBackground = MakeCieBackground(size);
+  for (int row = 0; row <= size; ++row)
+    std::copy_n(cieBackground.data() + row * size, size, pixels.data() + (y + row) * width + x);
+
+  const auto X = [&](double v) { return x + int(v * size); };
+  const auto Y = [&](double v) { return y + size - int(v * size); };
   const auto& m = scope.rgbToXyz;
   for (uint32_t pixel : scope.pqRgb)
   {
@@ -475,15 +491,15 @@ void Panel::Gamut(int x, int y, int size, const AnalyzerScope& scope, bool mini)
   // Stroke over the samples so a dense cloud cannot erase a gamut boundary.
   struct GamutGuide
   {
-    Point red, green, blue;
+    CiePoint red, green, blue;
     const char* name;
     Colour colour;
-    int dash;
+    int dash, gap;
   };
   static constexpr GamutGuide guides[] = {
-      {{.64, .33}, {.30, .60}, {.15, .06}, "BT.709", 0xffbcffe6, 2},
-      {{.68, .32}, {.265, .69}, {.15, .06}, "P3-D65", 0xffffdbf5, 5},
-      {{.708, .292}, {.170, .797}, {.131, .046}, "BT.2020", 0xffcce5ff, 0}};
+      {{.64, .33}, {.30, .60}, {.15, .06}, "BT.709", 0xffb7ffda, 1, 5},
+      {{.68, .32}, {.265, .69}, {.15, .06}, "P3-D65", 0xffffe2bb, 7, 5},
+      {{.708, .292}, {.170, .797}, {.131, .046}, "BT.2020", 0xffd5ecff, 0, 0}};
   const int lx = mini ? width - 169 : 274;
   const int ly = mini ? 144 : 127;
   const int spacing = mini ? 37 : 34;
@@ -491,22 +507,46 @@ void Panel::Gamut(int x, int y, int size, const AnalyzerScope& scope, bool mini)
   int row = 0;
   for (const auto& guide : guides)
   {
-    const auto edge = [&](Point a, Point b)
+    const auto edge = [&](CiePoint a, CiePoint b)
     {
-      const int x1 = X(a.x), y1 = Y(a.y), x2 = X(b.x), y2 = Y(b.y);
-      const int dx = std::abs(y2 - y1) > std::abs(x2 - x1);
-      const int dy = 1 - dx;
-      for (int d = -1; d <= 2; ++d)
-        Line(x1 + d * dx, y1 + d * dy, x2 + d * dx, y2 + d * dy, rim);
-      for (int d : {0, 1})
-        Line(x1 + d * dx, y1 + d * dy, x2 + d * dx, y2 + d * dy, guide.colour, guide.dash);
+      // Stroke perpendicular to the edge. Equal distances keep dashes uniform on all slopes.
+      const double dx = (b.x - a.x) * size, dy = (a.y - b.y) * size;
+      const bool steep = std::abs(dy) > std::abs(dx);
+      const double len = std::hypot(dx, dy), span = std::max(std::abs(dx), std::abs(dy));
+      const int period = guide.dash + guide.gap;
+      for (int i = 0; i <= std::lround(span); ++i)
+      {
+        const double t = i / span;
+        const double u = x + a.x * size + t * dx, v = y + (1 - a.y) * size + t * dy;
+        for (int offset = -2; offset <= 2; ++offset)
+        {
+          const int px = std::lround(u) + (steep ? offset : 0);
+          const int py = std::lround(v) + (steep ? 0 : offset);
+          double dist = std::abs((px - u) * dy - (py - v) * dx) / len;
+          if (period)
+          {
+            const double along = t * len + ((px - u) * dx + (py - v) * dy) / len;
+            const double centre = std::abs(std::remainder(along, period));
+            dist = std::hypot(dist, std::max(0., centre - guide.dash * .5));
+          }
+          if (dist >= 2.)
+            continue;
+          auto& pixel = pixels[py * width + px];
+          const auto weight = [dist](double radius)
+          { return unsigned(255 * std::clamp(radius + .5 - dist, 0., 1.)); };
+          const auto base = TraceColour(pixel ? pixel : rim, rim, weight(1.48));
+          pixel = TraceColour(base, guide.colour, weight(.78));
+        }
+      }
     };
     edge(guide.red, guide.green);
     edge(guide.green, guide.blue);
     edge(guide.blue, guide.red);
     const int pos = ly + spacing * row++;
-    for (int d : {0, 1})
-      Line(lx, pos + d, lx + 38, pos + d, guide.colour, guide.dash);
+    for (int i = 0; i < 38; ++i)
+      if (!guide.dash || i % (guide.dash + guide.gap) <= guide.dash)
+        for (int d : {0, 1})
+          Pixel(lx + i, pos + d, guide.colour);
     LabelAt(lx + 48, pos, guide.name, white);
   }
   const int cx = X(.3127), cy = Y(.329);
