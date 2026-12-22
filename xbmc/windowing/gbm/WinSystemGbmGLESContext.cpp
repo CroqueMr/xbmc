@@ -452,6 +452,7 @@ bool CWinSystemGbmGLESContext::Show(bool raise)
 bool CWinSystemGbmGLESContext::BeginRender()
 {
   m_videoFrameRendered = false;
+  m_nativePairReady = false;
   TickGuiOutput();
   m_nativeStudioPeak.reset();
   m_nativeCurveDraw.reset();
@@ -4643,10 +4644,31 @@ void CWinSystemGbmGLESContext::BindNativePascalHDRFramebuffer()
     glBindFramebuffer(GL_FRAMEBUFFER, m_pascalHDRScanout->Framebuffer());
 }
 
+bool CWinSystemGbmGLESContext::DrawNativeHDR10Pair(int width, int height, const float* matrix,
+                                                   float center)
+{
+  m_nativePairReady = false;
+  if (!NativePacked422() || !NativeVideoRoute() || !m_guiCompositing ||
+      !m_guiCacheValid || m_guiCachedElementCount || m_dvOverlays || m_dvPQSubtitleDraws ||
+      (!m_guiWillRender && !m_guiFboClean) ||
+      !GetGfxContext().IsFullScreenVideo() || GetGfxContext().GetStereoMode() != RenderStereoMode::OFF)
+    return false;
+  const auto player = CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
+  if (player && player->HasVisibleOverlay())
+    return false;
+  const auto capture = CServiceBroker::GetCaptureService();
+  using KODI::RENDERING::CAPTURE::CaptureContent;
+  if (capture && (!capture->TakeActive(CaptureContent::COMPOSITE).empty() ||
+                  !capture->TakeActive(CaptureContent::VIDEO).empty()))
+    return false;
+  m_nativePairReady = m_packedHDR->DrawDirect(width, height, matrix, center);
+  return m_nativePairReady;
+}
+
 std::shared_ptr<gbm_bo> CWinSystemGbmGLESContext::BlitNativePascalHDRFrame()
 {
   if (NativePacked422())
-    return m_packedHDR->Blit();
+    return m_packedHDR->Blit(m_nativePairReady);
   return m_pascalHDRMode == PascalHDRMode::Native ? m_pascalHDRScanout->Blit() : nullptr;
 }
 

@@ -57,6 +57,12 @@ class BaseYUV2RGBGLSLShader : public CGLSLShaderProgram
                             AVContentLightMetadata lightMetadata);
     void SetToneMapParam(float param) { m_toneMappingParam = param; }
 
+    bool PlainNV12() const
+    {
+      return m_format == SHADER_NV12_RRG && !m_colorConversion && !m_sdrOutputConversion &&
+             !m_toneMapping && !m_ditherEnabled && m_alpha == 1.0f;
+    }
+    auto CenteredMatrix(float& center) { return m_convMatrix.GetCenteredYuvMat(center); }
     GLint GetVertexLoc() { return m_hVertex; }
     GLint GetYcoordLoc() { return m_hYcoord; }
     GLint GetUcoordLoc() { return m_hUcoord; }
