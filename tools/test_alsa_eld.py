@@ -33,7 +33,8 @@ struct SinkInfo {
   SinkMode mode = SinkMode::PCM;
 };
 }
-struct CServiceBroker {
+class IAE {
+public:
   int changes = 0;
   AE::SinkInfo sink;
   bool GetCurrentSinkInfo(AE::SinkInfo& result) {
@@ -41,8 +42,12 @@ struct CServiceBroker {
     return result.mode != AE::SinkMode::Unknown;
   }
   void DeviceChange() { ++changes; }
-  static CServiceBroker* GetActiveAE() { static CServiceBroker ae; return &ae; }
-  static CServiceBroker& GetPlatform() { return *GetActiveAE(); }
+};
+struct CServiceBroker {
+  inline static IAE ae;
+  inline static IAE* active = &ae;
+  static IAE* GetActiveAE() { return active; }
+  static CServiceBroker& GetPlatform() { static CServiceBroker platform; return platform; }
   template<class T> T* GetService() { static T service; return &service; }
 };
 """)
@@ -247,6 +252,16 @@ int main() {
   a.event(0);
   monitor.Clear();
   assert(poller->entries.empty() && changes == 0);
+  // Application unregisters AE before sink disposal clears the monitor.
+  a.size = ELD_SIZE;
+  start();
+  a.event(0);
+  b.event(0);
+  CServiceBroker::active = nullptr;
+  a.event(ELD_SIZE);
+  assert(poller->dispatch(1000));
+  monitor.Clear();
+  assert(changes == 0);
 }
 ''')
             binary = root / 'test'
