@@ -60,7 +60,9 @@
 #include "cores/VideoPlayer/Interface/InputStreamConstants.h"
 #include "cores/VideoPlayer/Process/ProcessInfo.h"
 #include "cores/VideoPlayer/VideoRenderers/RenderManager.h"
+#include "GUIUserMessages.h"
 #include "guilib/GUIComponent.h"
+#include "guilib/GUIWindowManager.h"
 #include "guilib/StereoscopicsManager.h"
 #include "input/actions/Action.h"
 #include "input/actions/ActionIDs.h"
@@ -1731,6 +1733,8 @@ void CVideoPlayer::Prepare()
   m_cb1UpscalerToken.store(upscalerToken);
   m_renderManager.BindUpscalerPlayback(upscalerToken);
   m_dvStartupPlaybackPending = true;
+  const auto appPlayer = CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
+  m_dvPlaybackOpen = appPlayer ? appPlayer->PlaybackOpenSerial() : 0;
   SelectDVStartupOutput(dynamic_cast<KODI::WINDOWING::GBM::CWinSystemGbmDVContext*>(
       CServiceBroker::GetWinSystem()));
 #endif
@@ -3623,6 +3627,27 @@ void CVideoPlayer::OnExit()
   // set event to inform openfile something went wrong in case openfile is still waiting for this event
   SetCaching(CACHESTATE_DONE);
 
+#ifdef HAVE_DVBRIDGE
+  std::shared_ptr<CFileItem> retry;
+  const auto retryOpen = m_dvPlaybackOpen;
+  if (m_errorDetail == DVBRIDGE::FEL_BASE_RETRY)
+  {
+    m_errorDetail = 0;
+    auto* window = dynamic_cast<KODI::WINDOWING::GBM::CWinSystemGbmDVContext*>(
+        CServiceBroker::GetWinSystem());
+    const auto caps = window ? window->GetDVOutputCapabilities(nullptr, true) :
+                               DVBRIDGE::OutputCapabilities{};
+    if (caps.hdr10 && !caps.HDR10DepthLimited() && retryOpen &&
+        m_activeOpen == m_requestedOpen.load() && !m_bCloseRequest &&
+        !m_isTestImage && m_pInputStream && !m_pInputStream->IsRealtime() && !IsInMenu() &&
+        CanSeek() && !m_item.HasProperty(DVBRIDGE::FEL_RETRY_OPEN))
+    {
+      retry = std::make_shared<CFileItem>(m_item);
+      retry->SetStartOffset(std::max<int64_t>(0, GetTime()));
+    }
+  }
+#endif
+
   // close each stream
   if (!m_bAbortRequest)
     CLog::Log(LOGINFO, "VideoPlayer: eof, waiting for queues to empty");
@@ -3731,6 +3756,15 @@ void CVideoPlayer::OnExit()
   m_outboundEvents->Submit([=]() {
     if (close)
       cb->OnPlayBackStopped();
+#ifdef HAVE_DVBRIDGE
+    else if (retry)
+    {
+      // Finish the old decoder and restore the GUI before asking to replay.
+      cb->OnPlayBackStopped();
+      CGUIMessage msg(GUI_MSG_PLAYBACK_ERROR, 0, 0, DVBRIDGE::FEL_BASE_RETRY, retryOpen, retry);
+      CServiceBroker::GetGUI()->GetWindowManager().SendThreadMessage(msg);
+    }
+#endif
     else if (error)
       cb->OnPlayBackError(errorDetail);
     else
@@ -5449,6 +5483,12 @@ bool CVideoPlayer::OpenVideoStream(CDVDStreamInfo& hint, bool reset)
   const auto settings = CServiceBroker::GetSettingsComponent()->GetSettings();
   hint.preferHybridHDR10Plus = hint.HasHDR10PlusCompatibleDolbyVisionBase() &&
       settings->GetInt("dvbridge.hybridsource") == 1;
+  if (m_dvStartupPlaybackPending && m_dvPlaybackOpen && !pMenus &&
+      m_item.GetProperty(DVBRIDGE::FEL_RETRY_OPEN).asUnsignedInteger() == m_dvPlaybackOpen)
+  {
+    if (!DVBRIDGE::CanRetryFELBase(hint) || !DVBRIDGE::SelectFELBaseForPlayback())
+      return false;
+  }
   bool lldvRateFallback = false;
   const bool p20 = hint.dovi.dv_profile == 20;
   const bool p20Configured = p20 && hint.codec == AV_CODEC_ID_HEVC &&

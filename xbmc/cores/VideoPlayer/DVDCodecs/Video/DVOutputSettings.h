@@ -1273,6 +1273,20 @@ inline void SelectOutputSettings(bool nativeDV = true,
   FrameOutputSettings();
 }
 
+inline bool SelectFELBaseForPlayback()
+{
+  {
+    std::lock_guard lock(OutputSettingsMutex());
+    if (!activeOutputSelectors || pendingCurveSwitch || studioEdit.Active())
+      return false;
+    activeOutputSelectors->output = OutputMode::Disabled;
+    activeOutputSelectors->hdr10TransportFallback = false;
+    activeOutputSelectors->playerLedStartup = false;
+  }
+  FrameOutputSettings();
+  return true;
+}
+
 // The fixed mapper keeps the source range over scene changes, seeks and profile switches.
 inline void CaptureFixedTonePeak(uint64_t token, double maxCLL, double mastering)
 {

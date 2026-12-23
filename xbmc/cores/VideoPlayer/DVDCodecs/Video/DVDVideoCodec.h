@@ -167,7 +167,8 @@ public:
     VC_FLUSHED,         //< the decoder lost it's state, we need to restart decoding again
     VC_NOBUFFER,        //< last FFmpeg GetBuffer failed
     VC_REOPEN,          //< decoder request to re-open
-    VC_EOF              //< EOF
+    VC_EOF,             //< EOF
+    VC_FEL_BASE_RETRY   //< packed EL lost, compatible HDR10 base available
   };
 
   explicit CDVDVideoCodec(CProcessInfo &processInfo) : m_processInfo(processInfo) {}

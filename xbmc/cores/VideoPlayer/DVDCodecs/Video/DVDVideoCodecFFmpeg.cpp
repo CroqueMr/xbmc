@@ -1027,6 +1027,17 @@ CDVDVideoCodec::VCReturn CDVDVideoCodecFFmpeg::GetPicture(VideoPicture* pVideoPi
           }
           if (result < 0)
           {
+#ifdef DVBRIDGE_FEL_RETIRED
+            if (result == DVBRIDGE_FEL_RETIRED && ownRpu && !m_dvLayerEpoch &&
+                !(m_hints.codecOptions & CODEC_BLURAY_NAVIGATION) &&
+                DVBRIDGE::CanRetryFELBase(m_hints) && base->colorBits == 10 &&
+                base->color_transfer == AVCOL_TRC_SMPTE2084 && !base->colorPrimariesGuessed &&
+                base->color_primaries == AVCOL_PRI_BT2020 && base->color_space == AVCOL_SPC_BT2020_NCL)
+            {
+              reportFailure("repeated enhancement picture, HDR10 base available");
+              return VC_FEL_BASE_RETRY;
+            }
+#endif
             CLog::Log(LOGERROR, "DV FEL: cannot pair {} pending base pictures; stopping without substitution",
                       m_dvPending.size());
             return VC_FATAL;
