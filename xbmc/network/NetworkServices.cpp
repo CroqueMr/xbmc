@@ -208,6 +208,36 @@ bool SetConfirmedStudioBool(CSettings& settings, const char* id, bool value)
   return settings.SetBool(id, value);
 }
 
+int MissingStudioRequirement(const CSettings& settings)
+{
+  if (!settings.GetBool(CSettings::SETTING_SERVICES_WEBSERVER))
+    return 263; // Allow remote control via HTTP
+  if (!settings.GetBool(CSettings::SETTING_SERVICES_WEBSERVERAUTHENTICATION))
+    return 1052; // Require authentication
+  if (settings.GetString(CSettings::SETTING_SERVICES_WEBSERVERPASSWORD).empty())
+    return 42708; // Set a password
+  return 0;
+}
+
+void SyncStudioSettings(CSettings& settings)
+{
+  if (!settings.GetBool("dvbridge.studio"))
+    return;
+
+  // A stopped listener can be temporary. Only revoke Studio for incompatible preferences.
+  const int missing = MissingStudioRequirement(settings);
+  if (!missing || !settings.SetBool("dvbridge.studio", false))
+    return;
+
+  const auto& strings = CServiceBroker::GetResourcesComponent().GetLocalizeStrings();
+  auto reason = strings.Get(missing);
+  if (missing != 42708)
+    reason += " – " + strings.Get(351);
+  CLog::Log(LOGINFO, "CB1 Studio disabled ({})", reason);
+  CGUIDialogKaiToast::QueueNotification(CGUIDialogKaiToast::Info,
+                                        "CB1 Studio – " + strings.Get(1223), reason);
+}
+
 bool ReadStudioPassword(std::string& password)
 {
   std::string first, second;
@@ -227,7 +257,7 @@ bool ReadStudioPassword(std::string& password)
 bool CNetworkServices::ActivateStudio()
 {
   if (m_settings->GetBool("dvbridge.studio"))
-    return true;
+    return m_webserver.HasAuthenticatedListener();
   const bool oldServer = m_settings->GetBool(CSettings::SETTING_SERVICES_WEBSERVER);
   const bool oldAuth = m_settings->GetBool(CSettings::SETTING_SERVICES_WEBSERVERAUTHENTICATION);
   const std::string oldPassword = m_settings->GetString(CSettings::SETTING_SERVICES_WEBSERVERPASSWORD);
@@ -406,6 +436,8 @@ void CNetworkServices::OnSettingAction(const std::shared_ptr<const CSetting>& se
   else if (setting->GetId() == "dvbridge.studiourl")
   {
     const auto& strings = CServiceBroker::GetResourcesComponent().GetLocalizeStrings();
+    if (!IsWebserverRunning() && !MissingStudioRequirement(*m_settings))
+      StartWebserver();
     auto url = StudioConnectionLabel();
     if (url.starts_with("http://") || url.starts_with("https://"))
       url += StringUtils::Format("\n{}: {}", strings.Get(1048),
@@ -431,10 +463,7 @@ bool CNetworkServices::OnSettingChanging(const std::shared_ptr<const CSetting>& 
       CDVPlaybackModes::SetStudioLiveAccess(false);
       return true;
     }
-    if (!m_settings->GetBool(CSettings::SETTING_SERVICES_WEBSERVER) ||
-        !m_settings->GetBool(CSettings::SETTING_SERVICES_WEBSERVERAUTHENTICATION) ||
-        m_settings->GetString(CSettings::SETTING_SERVICES_WEBSERVERPASSWORD).empty() ||
-        !m_webserver.HasAuthenticatedListener())
+    if (MissingStudioRequirement(*m_settings) || !m_webserver.HasAuthenticatedListener())
       return false;
     CHTTPStudioHandler::SetOwnerAccess(true);
     CDVPlaybackModes::SetStudioLiveAccess(true);
@@ -762,6 +791,13 @@ void CNetworkServices::OnSettingChanged(const std::shared_ptr<const CSetting>& s
     return;
 
   const std::string& settingId = setting->GetId();
+#if defined(HAVE_DVBRIDGE) && defined(HAS_WEB_SERVER)
+  if (settingId == CSettings::SETTING_SERVICES_WEBSERVER ||
+      settingId == CSettings::SETTING_SERVICES_WEBSERVERAUTHENTICATION ||
+      settingId == CSettings::SETTING_SERVICES_WEBSERVERPASSWORD)
+    SyncStudioSettings(*m_settings);
+#endif
+
   if (settingId == CSettings::SETTING_SMB_WINSSERVER ||
       settingId == CSettings::SETTING_SMB_WORKGROUP ||
       settingId == CSettings::SETTING_SMB_MINPROTOCOL ||
@@ -822,6 +858,9 @@ void CNetworkServices::Start()
         CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(33100));
 
 #ifdef HAS_WEB_SERVER
+#ifdef HAVE_DVBRIDGE
+  SyncStudioSettings(*m_settings);
+#endif
   // Start web server after eventserver and JSON-RPC server, so users can use these interfaces
   // to confirm the warning message below if it is shown
   if (m_settings->GetBool(CSettings::SETTING_SERVICES_WEBSERVER))
@@ -974,7 +1013,10 @@ bool CNetworkServices::StartWebserver()
     return false;
 
 #if defined(HAVE_DVBRIDGE)
-  const bool studioAllowed = m_settings->GetBool("dvbridge.studio") && !password.empty();
+  const bool studioEnabled = m_settings->GetBool("dvbridge.studio");
+  const bool studioAllowed = studioEnabled && m_webserver.HasAuthenticatedListener();
+  if (studioEnabled && !studioAllowed && !password.empty())
+    CLog::Log(LOGWARNING, "CB1 Studio could not confirm the HTTP listener on port {}", webPort);
   CDVPlaybackModes::SetStudioLiveAccess(studioAllowed);
   CHTTPStudioHandler::SetOwnerAccess(studioAllowed);
 #endif

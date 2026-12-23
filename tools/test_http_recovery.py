@@ -229,3 +229,69 @@ int main() {
 }
 '''
         run_driver(driver.replace('@WAIT@', wait))
+
+
+class StudioAccess(unittest.TestCase):
+    def test_studio_follows_confirmed_http_preferences(self):
+        path = 'network/NetworkServices.cpp'
+        changed = function(path, 'void CNetworkServices::OnSettingChanged(')
+        start = function(path, 'void CNetworkServices::Start()')
+        self.assertIn('SyncStudioSettings(*m_settings)', start)
+        self.assertIn('SyncStudioSettings(*m_settings)', changed)
+        self.assertNotIn('SyncStudioSettings(', function(path, 'bool CNetworkServices::OnSettingChanging('))
+        self.assertNotIn('SyncStudioSettings(', function(path, 'bool CNetworkServices::StopWebserver('))
+        run_driver(r'''
+#include <cassert>
+#include <string>
+struct CSettings {
+  static constexpr auto SETTING_SERVICES_WEBSERVER="server";
+  static constexpr auto SETTING_SERVICES_WEBSERVERAUTHENTICATION="auth";
+  static constexpr auto SETTING_SERVICES_WEBSERVERPASSWORD="password";
+  bool server=true, auth=true, studio=true;
+  std::string password="saved";
+  int writes=0;
+  bool GetBool(std::string id) const {
+    if (id=="server") return server;
+    if (id=="auth") return auth;
+    assert(id=="dvbridge.studio"); return studio;
+  }
+  std::string GetString(std::string id) const { assert(id=="password"); return password; }
+  bool SetBool(std::string id, bool value) {
+    assert(id=="dvbridge.studio" && !value); ++writes; studio=value; return true;
+  }
+};
+struct CServiceBroker {
+  static CServiceBroker GetResourcesComponent() { return {}; }
+  CServiceBroker GetLocalizeStrings() const { return {}; }
+  std::string Get(int id) const { return std::to_string(id); }
+};
+enum { LOGINFO };
+struct CLog { static void Log(int, const char*, const std::string&) {} };
+struct CGUIDialogKaiToast {
+  enum { Info };
+  static inline std::string last;
+  static void QueueNotification(int, std::string, std::string reason) { last=reason; }
+};
+''' + function(path, 'int MissingStudioRequirement(') + '\n' +
+            function(path, 'void SyncStudioSettings(') + r'''
+int main() {
+  CSettings s;
+  SyncStudioSettings(s);
+  assert(s.studio && !s.writes && CGUIDialogKaiToast::last.empty());
+  for (int missing : {1052, 263, 42708}) {
+    s={};
+    if (missing==1052) s.auth=false;
+    if (missing==263) s.server=false;
+    if (missing==42708) s.password.clear();
+    const auto before=s;
+    SyncStudioSettings(s);
+    assert(!s.studio && s.writes==1);
+    assert(s.auth==before.auth && s.server==before.server && s.password==before.password);
+    assert(CGUIDialogKaiToast::last.starts_with(std::to_string(missing)));
+    SyncStudioSettings(s);
+    s.server=s.auth=true; s.password="new";
+    SyncStudioSettings(s);
+    assert(!s.studio && s.writes==1);
+  }
+}
+''')
