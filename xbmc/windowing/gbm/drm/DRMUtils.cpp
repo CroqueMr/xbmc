@@ -84,7 +84,7 @@ void ReportDisplayRoute(int fd, CDRMConnector* connector)
   free(device);
   const auto snapshot = DVBRIDGE::ReadDisplayRoute("/sys", card, connector->GetName(),
       connector->GetType(), connector->GetId()) +
-      " edid_blob=" + std::to_string(connector->GetPropertyValue("EDID").value_or(0));
+      " edid_blob=" + std::to_string(connector->EdidBlob());
   static std::mutex mutex;
   static DVBRIDGE::DisplayRouteChanges changes;
   std::lock_guard<std::mutex> lock(mutex);

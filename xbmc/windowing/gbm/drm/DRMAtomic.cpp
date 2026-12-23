@@ -82,8 +82,7 @@ void CDRMAtomic::ReportDVFailure(const char* stage, int error) noexcept try
   if (!changed) return;
   // One bounded snapshot per connection identity. Never dump each frame's
   // framebuffer or synchronization objects; they obscure the actual rejection.
-  const auto blobId = m_dvLinkKnown ? m_dvLinkBlob :
-      (m_connector ? m_connector->GetPropertyValue("EDID").value_or(0) : 0);
+  const auto blobId = m_connector ? m_connector->EdidBlob() : 0;
   const auto connectorId = m_connector ? m_connector->GetId() : 0;
   if (!m_dvSnapshot || m_dvSnapshotBlob != blobId || m_dvSnapshotConnector != connectorId)
   {
@@ -109,27 +108,6 @@ void CDRMAtomic::ReportDVFailure(const char* stage, int error) noexcept try
 }
 catch (...) {}
 
-void CDRMAtomic::RefreshDVLink()
-{
-  if (!m_connector)
-    return;
-  // Current is a cached DRM query, not a blocking forced EDID probe. It is
-  // used only during failed output, at most once per second.
-  auto* current = drmModeGetConnectorCurrent(m_fd, m_connector->GetId());
-  if (!current)
-    return;
-  const auto property = m_connector->GetPropertyId("EDID");
-  uint32_t blob = 0;
-  for (int i = 0; i < current->count_props; ++i)
-    if (current->props[i] == property)
-      blob = current->prop_values[i];
-  m_dvLinkKnown = true;
-  m_dvLinkConnector = current->connector_id;
-  m_dvLinkBlob = blob;
-  m_dvLinkStatus = current->connection;
-  drmModeFreeConnector(current);
-}
-
 void CDRMAtomic::ReportDVCommit(const char* stage) noexcept try
 {
   if (std::string_view(stage) != "atomic-commit" && !DVBRIDGE::DetailedDiagnosticsEnabled())
@@ -144,7 +122,7 @@ void CDRMAtomic::StageHDR10Plus(std::optional<std::array<uint8_t, 31>> packet, u
 {
   if (m_req) m_req->hdr10plusRequired = required;
   m_hdr10plusGeneration = generation;
-  const uint64_t edid = m_connector ? m_connector->GetPropertyValue("EDID").value_or(0) : 0;
+  const uint64_t edid = m_connector ? m_connector->VideoEpoch() : 0;
   m_hdr10plusPacket = generation == m_hdr10plusRejectedGeneration &&
       edid == m_hdr10plusRejectedEdid ? std::nullopt : std::move(packet);
 }
@@ -184,7 +162,7 @@ void CDRMAtomic::AcceptHDR10Plus(bool enabled)
               enabled ? "enable" : "clear", status ? std::to_string(*status) : "unavailable",
               depth ? std::to_string(*depth) : "unavailable", m_hdr10plusGeneration);
   m_hdr10plusRejectedGeneration = m_hdr10plusGeneration;
-  m_hdr10plusRejectedEdid = m_connector->GetPropertyValue("EDID").value_or(0);
+  m_hdr10plusRejectedEdid = m_connector->VideoEpoch();
 }
 
 bool CDRMAtomic::PrepareHDR10Plus(int& flags, bool& frameMetadata)
@@ -225,7 +203,7 @@ bool CDRMAtomic::RemoveRejectedHDR10Plus(int& flags)
   m_req->hdr10plus = false;
   m_req->hdr10plusBlob.Reset();
   m_hdr10plusRejectedGeneration = m_hdr10plusGeneration;
-  m_hdr10plusRejectedEdid = m_connector->GetPropertyValue("EDID").value_or(0);
+  m_hdr10plusRejectedEdid = m_connector->VideoEpoch();
   flags |= DRM_MODE_ATOMIC_ALLOW_MODESET;
   CLog::Log(LOGWARNING, "HDR10+ output rejected by driver; using HDR10 for this playback");
   return true;

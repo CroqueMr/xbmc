@@ -395,6 +395,19 @@ void CWinSystemGbmEGLContext::TraceHDMI(bool afterFlip)
     m_hdmiTrace = {};
 }
 
+bool CWinSystemGbmEGLContext::RefreshVideoSink(bool canCheckStop, bool startupEdid, bool playerLed)
+{
+  using namespace std::chrono_literals;
+  if (canCheckStop && CheckStoppedTVLedLink())
+    m_lldvEdidRefresh.Set(0ms);
+  if (!m_lldvEdidRefresh.IsTimePast())
+    return false;
+
+  const bool recovering = m_tvLedEdidRecovery.Polling(DVBRIDGE::DiagnosticNowMs());
+  m_lldvEdidRefresh.Set(startupEdid || recovering ? 100ms : playerLed ? 1000ms : 3000ms);
+  return RefreshDisplayInfoForVideo() || (startupEdid && GetDisplayInfo());
+}
+
 bool CWinSystemGbmEGLContext::CheckStoppedTVLedLink()
 {
   if (!m_tvLedEdidRecovery.StopCheckPending())

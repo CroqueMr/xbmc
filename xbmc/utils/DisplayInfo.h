@@ -79,11 +79,13 @@ public:
   bool SupportsYCbCr422() const { return m_ycbcr422; }
   bool HDMIWithoutRGBDeepColor() const { return m_hdmiVendorBlock && !m_rgbDeepColor; }
   const dvbridge_sink_caps& GetDolbyVisionCaps() const { return m_dvCaps; }
+  int MaxFrlRate() const { return m_maxFrlRate.value_or(0); }
   const std::string& Model() const { return m_model; }
 
   bool SupportsColorimetry(Colorimetry colorimetry) const;
 
 private:
+  std::optional<int> m_maxFrlRate;
   explicit CDisplayInfo(const std::vector<uint8_t>& edid);
 
   bool IsValid() const;

@@ -157,9 +157,6 @@ private:
   DVBRIDGE::OutputRetry m_dvRetry;
   unsigned m_dpHDR10Failures{};
   void RecordDPHDR10Rejection(int error);
-  bool m_dvLinkKnown{false};
-  uint32_t m_dvLinkConnector{0}, m_dvLinkBlob{0}, m_dvLinkStatus{0};
-  void RefreshDVLink();
   void ReportDVFailure(const char* stage, int error) noexcept;
   void ReportDVCommit(const char* stage) noexcept;
   void ReportSignalState() noexcept;

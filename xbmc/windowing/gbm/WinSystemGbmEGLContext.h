@@ -123,6 +123,8 @@ protected:
   CHDMITrace m_hdmiTrace;
   void TraceHDMI(bool afterFlip);
   bool CheckStoppedTVLedLink();
+  XbmcThreads::EndTime<> m_lldvEdidRefresh;
+  bool RefreshVideoSink(bool canCheckStop, bool startupEdid, bool playerLed);
   bool StageNativeHDR10(bool force = false) override;
   void CompleteNativeHDR10(bool accepted, bool retryable = false) override;
   bool NativeHDR10Yuv() const override { return m_nativeLink >= NativeLink::Y444; }

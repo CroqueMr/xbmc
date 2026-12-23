@@ -10,6 +10,7 @@
 
 #include "DRMObject.h"
 
+#include <atomic>
 #include <string>
 
 namespace KODI
@@ -54,16 +55,18 @@ public:
             ReadPropertyValue("CB1_NATIVE_TMDS") == 1);
   }
 
-  std::vector<uint8_t> GetEDID(bool refresh = false, uint64_t* publishedBlob = nullptr) const;
+  std::vector<uint8_t> GetEDID(uint64_t* publishedBlob = nullptr,
+                               uint32_t* maxClock = nullptr) const;
 
-  /*!
-   * \brief Max_FRL_Rate of the sink from the HDMI Forum block of the EDID, 0 if it does no FRL.
-   *        1 is 3 Gbit/s x 3 lanes, 2 is 6x3, 3 is 6x4, 4 is 8x4, 5 is 10x4 and 6 is 12x4
-   */
-  int GetMaxFrlRate() const;
-
-  //! True if the connector has a mode with a pixel clock above the given one, in kHz
-  bool HasModeAboveClock(uint32_t clockKHz) const;
+  // Blob IDs guard DRM readback. Video decisions survive a republication of
+  // the same sink, but must never cross a disconnect or a connector change.
+  void PublishEdid(uint64_t blob, uint64_t generation)
+  {
+    m_videoEpoch = generation;
+    m_edidBlob = blob;
+  }
+  uint64_t EdidBlob() const { return m_edidBlob; }
+  uint64_t VideoEpoch() const { return m_videoEpoch; }
 
 private:
   struct DrmModeConnectorDeleter
@@ -72,6 +75,8 @@ private:
   };
 
   std::unique_ptr<drmModeConnector, DrmModeConnectorDeleter> m_connector;
+  std::atomic<uint64_t> m_edidBlob{};
+  std::atomic<uint64_t> m_videoEpoch{};
 };
 
 } // namespace GBM

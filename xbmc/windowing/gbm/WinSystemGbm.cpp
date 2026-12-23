@@ -111,7 +111,7 @@ std::string ExternalDepthSink(int fd, CDRMConnector* connector)
     return {};
 
   // The DRM object ID alone is not stable across GPUs or connector replacement.
-  const auto edid = connector->GetEDID(true);
+  const auto edid = connector->GetEDID();
   if (edid.size() < 128 || edid.size() % 128 != 0)
     return {};
 
@@ -310,24 +310,14 @@ bool CWinSystemGbm::InitWindowSystem()
   if (connector)
   {
 #ifdef HAVE_DVBRIDGE
-    std::vector<uint8_t> edid = connector->GetEDID(false, &m_publishedEdidBlob);
-    std::lock_guard lock(m_lldvEdidMutex);
-    m_lldvEdid = edid;
-    m_lldvDisplay = DVBRIDGE::ReadLldvDisplay(edid.data(), edid.size());
-    m_lldvEdidConnector = *connector->GetConnectorId();
-    ++m_lldvEdidGeneration;
-    m_lldvRejectedTimings = {};
+    RefreshDisplayInfoForVideo();
 #else
-    std::vector<uint8_t> edid = connector->GetEDID();
+    uint64_t blob{};
+    m_displayEdid = connector->GetEDID(&blob, &m_maxModeClock);
+    if (!m_displayEdid.empty())
+      m_info = UTILS::CDisplayInfo::Create(m_displayEdid);
+    connector->PublishEdid(m_info ? blob : 0, m_info ? 1 : 0);
 #endif
-    if (!edid.empty())
-    {
-      m_info = UTILS::CDisplayInfo::Create(edid);
-      if (m_info) m_displayEdid = edid;
-#ifdef HAVE_DVBRIDGE
-      if (m_info) m_lldvModel = m_info->Model();
-#endif
-    }
   }
 
   if (!m_GBM->CreateDevice(m_DRM->GetFileDescriptor()))
@@ -371,8 +361,8 @@ bool CWinSystemGbm::InitWindowSystem()
     if (connector && connector->GetType().rfind("HDMI", 0) == 0)
     {
       CLog::LogF(LOGINFO, "HDMI sink max FRL rate code {}, a mode above {} kHz is listed: {}",
-                 connector->GetMaxFrlRate(), HDMI_FRL_PROOF_CLOCK_KHZ,
-                 connector->HasModeAboveClock(HDMI_FRL_PROOF_CLOCK_KHZ));
+                 m_info ? m_info->MaxFrlRate() : 0, HDMI_FRL_PROOF_CLOCK_KHZ,
+                 m_maxModeClock > HDMI_FRL_PROOF_CLOCK_KHZ);
     }
   }
 
@@ -878,8 +868,8 @@ bool CWinSystemGbm::IsHdmiFrlLink() const
 
   // no property tells: the sink has to do FRL, and a mode above the proof clock shows that the
   // source does too
-  return connector->GetMaxFrlRate() >= HDMI_FRL_MIN_RATE_RGB_10BIT &&
-         connector->HasModeAboveClock(HDMI_FRL_PROOF_CLOCK_KHZ);
+  return m_info && m_info->MaxFrlRate() >= HDMI_FRL_MIN_RATE_RGB_10BIT &&
+         m_maxModeClock > HDMI_FRL_PROOF_CLOCK_KHZ;
 }
 
 bool CWinSystemGbm::ContentNeedsSubsampling() const
@@ -1366,41 +1356,43 @@ bool CWinSystemGbm::RefreshDisplayInfoForVideo()
   const auto id = connector && connector->IsConnected() ? *connector->GetConnectorId() : 0;
   const uint64_t observationStart = DVBRIDGE::DiagnosticNowMs();
   uint64_t publishedBlob = UINT64_MAX;
-  auto edid = id ? connector->GetEDID(true, &publishedBlob) : std::vector<uint8_t>{};
+  uint32_t maxClock{};
+  auto edid = id ? connector->GetEDID(&publishedBlob, &maxClock) : std::vector<uint8_t>{};
+  // Retry one torn or failed cached observation, never a confirmed withdrawal.
+  if (id && publishedBlob == UINT64_MAX)
+    edid = connector->GetEDID(&publishedBlob, &maxClock);
+  if (edid.empty())
+    maxClock = 0;
   if (connector && m_publishedEdidBlob && m_publishedEdidBlob != UINT64_MAX && !publishedBlob &&
       m_currentModeId == m_tvLedEdidMode &&
       m_tvLedEdidRecovery.PublishedLoss(connector->GetId(), m_displayEdid, observationStart))
     DVBRIDGE::DiagnosticLog(LOGDEBUG, "CB1 TV-led recovery: published EDID withdrawn");
   m_publishedEdidBlob = publishedBlob;
-  bool lldvChanged;
+  std::lock_guard lock(m_lldvEdidMutex);
+  const bool bytesChanged = edid != m_displayEdid;
+  const bool videoChanged = id != m_lldvEdidConnector || maxClock != m_maxModeClock ||
+                            (bytesChanged && !SameVideoSink(edid, m_displayEdid));
+  if (bytesChanged || videoChanged)
   {
-    std::lock_guard lock(m_lldvEdidMutex);
-    lldvChanged = id != m_lldvEdidConnector || edid != m_lldvEdid;
-    if (lldvChanged)
+    // Publish the parser, Studio model and timing decisions as one snapshot.
+    auto information = edid.empty() ? nullptr : UTILS::CDisplayInfo::Create(edid);
+    m_displayEdid = std::move(edid);
+    m_info = std::move(information);
+    m_maxModeClock = maxClock;
+    m_lldvDisplay = DVBRIDGE::ReadLldvDisplay(m_displayEdid.data(), m_displayEdid.size());
+    m_lldvModel = m_info ? m_info->Model() : std::string{};
+    m_lldvEdidConnector = id;
+    if (videoChanged)
     {
-      m_lldvEdid = edid;
-      m_lldvDisplay = DVBRIDGE::ReadLldvDisplay(edid.data(), edid.size());
-      m_lldvModel = m_info && edid == m_displayEdid ? m_info->Model() : std::string{};
-      m_lldvEdidConnector = id;
       ++m_lldvEdidGeneration;
       m_lldvRejectedTimings = {};
     }
+    DVBRIDGE::DiagnosticLog(LOGINFO, "DVBridge display refresh: connector={} video_changed={}",
+                            id, videoChanged);
   }
-  if (edid == m_displayEdid)
-    return lldvChanged;
-  // An absent or invalid EDID withdraws the previous sink's capabilities.
-  auto information = edid.empty() ? nullptr : UTILS::CDisplayInfo::Create(edid);
-  if (!information && !m_info)
-    return lldvChanged;
-  m_displayEdid = information ? std::move(edid) : std::vector<uint8_t>{};
-  m_info = std::move(information);
-  {
-    std::lock_guard lock(m_lldvEdidMutex);
-    if (m_info && id == m_lldvEdidConnector && m_lldvEdid == m_displayEdid)
-      m_lldvModel = m_info->Model();
-  }
-  DVBRIDGE::DiagnosticLog(LOGINFO,"DVBridge display refresh: connector={} changed=true",id);
-  return true;
+  if (connector)
+    connector->PublishEdid(m_info ? publishedBlob : 0, m_info ? m_lldvEdidGeneration : 0);
+  return videoChanged;
 }
 
 namespace
@@ -2878,7 +2870,7 @@ std::optional<CWinSystemGbm::StudioDisplayEdid> CWinSystemGbm::GetStudioDisplayE
 {
   std::lock_guard lock(m_lldvEdidMutex);
   if (!m_info || !connector || connector != m_lldvEdidConnector ||
-      generation != m_lldvEdidGeneration || m_lldvEdid != m_displayEdid)
+      generation != m_lldvEdidGeneration)
     return std::nullopt;
   return StudioDisplayEdid{GetDisplayHDRCapabilities(), m_info->Chromaticity()};
 }

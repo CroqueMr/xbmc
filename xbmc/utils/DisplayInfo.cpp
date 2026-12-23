@@ -94,6 +94,10 @@ void CDisplayInfo::Parse()
   free(str);
 
   const di_edid* edid = di_info_get_edid(m_info.get());
+  const auto recordFrl = [this](int rate) {
+    // Conflicting blocks do not establish link capability.
+    m_maxFrlRate = (!m_maxFrlRate || *m_maxFrlRate == rate) && rate >= 1 && rate <= 6 ? rate : 0;
+  };
 
   const di_edid_ext* const* extensions = di_edid_get_extensions(edid);
   for (const di_edid_ext* extension = *extensions; extension != nullptr;
@@ -130,6 +134,18 @@ void CDisplayInfo::Parse()
                 m_rgbDeepColor |= hdmi->supports_dc_30bit || hdmi->supports_dc_36bit ||
                                  hdmi->supports_dc_48bit;
               }
+              break;
+            }
+            case DI_CTA_DATA_BLOCK_VENDOR_HDMI_FORUM:
+            {
+              const auto* forum = di_cta_data_block_get_vendor_hdmi_forum(block);
+              recordFrl(forum ? forum->scds.max_frl_rate : 0);
+              break;
+            }
+            case DI_CTA_DATA_BLOCK_HDMI_SINK_CAP:
+            {
+              const auto* cap = di_cta_data_block_get_hdmi_sink_cap(block);
+              recordFrl(cap ? cap->scds.max_frl_rate : 0);
               break;
             }
             case DI_CTA_DATA_BLOCK_HDR10PLUS:

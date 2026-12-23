@@ -67,7 +67,8 @@ std::optional<CDRMConnector::OutputProperties> CDRMConnector::ReadOutputProperti
           return values->prop_values[i];
     return {};
   };
-  if (find("CRTC_ID") != crtcId || find("EDID") != GetPropertyValue("EDID"))
+  const auto blob = EdidBlob();
+  if (!blob || find("CRTC_ID") != crtcId || find("EDID") != blob)
     return {};
 
   OutputProperties props;
@@ -165,89 +166,41 @@ std::string CDRMConnector::GetName()
   return GetType() + "-" + std::to_string(m_connector->connector_type_id);
 }
 
-namespace
-{
-constexpr size_t EDID_BLOCK_SIZE = 128;
-constexpr uint8_t CTA_EXTENSION_TAG = 0x02;
-constexpr uint8_t CTA_DB_VENDOR_SPECIFIC = 3;
-constexpr uint8_t CTA_DB_EXTENDED = 7;
-constexpr uint8_t CTA_EXT_DB_HF_SCDB = 0x79;
-
-int ParseMaxFrlRate(const std::vector<uint8_t>& edid)
-{
-  for (size_t block = EDID_BLOCK_SIZE; block + EDID_BLOCK_SIZE <= edid.size();
-       block += EDID_BLOCK_SIZE)
-  {
-    const uint8_t* ext = &edid[block];
-    if (ext[0] != CTA_EXTENSION_TAG)
-      continue;
-
-    // the data blocks run from byte 4 up to the first detailed timing descriptor, 0 means none
-    const size_t end = std::min<size_t>(ext[2], EDID_BLOCK_SIZE);
-    for (size_t pos = 4; pos < end;)
-    {
-      const uint8_t tag = ext[pos] >> 5;
-      const size_t length = ext[pos] & 0x1f;
-      if (pos + 1 + length > end)
-        break;
-
-      const uint8_t* db = &ext[pos];
-
-      // The HDMI Forum vendor block (OUI C4-5D-D8) and the HF-SCDB extended block share their
-      // layout: Max_FRL_Rate is the upper four bits of byte 7, as in the kernel.
-      const bool forumVendor = tag == CTA_DB_VENDOR_SPECIFIC && length >= 7 && db[1] == 0xd8 &&
-                               db[2] == 0x5d && db[3] == 0xc4;
-      const bool forumExtended =
-          tag == CTA_DB_EXTENDED && length >= 7 && db[1] == CTA_EXT_DB_HF_SCDB;
-
-      if (forumVendor || forumExtended)
-        return (db[7] & 0xf0) >> 4;
-
-      pos += 1 + length;
-    }
-  }
-
-  return 0;
-}
-} // namespace
-
-std::vector<uint8_t> CDRMConnector::GetEDID(bool refresh, uint64_t* publishedBlob) const
+std::vector<uint8_t> CDRMConnector::GetEDID(uint64_t* publishedBlob,
+                                             uint32_t* maxClock) const
 {
   if (publishedBlob)
-    *publishedBlob = 0;
+    *publishedBlob = UINT64_MAX;
+  if (maxClock)
+    *maxClock = 0;
 
-  uint64_t blob_id = GetPropertyValue("EDID").value_or(0);
-  if (refresh)
+  // Refresh the published properties, not the physical link. Video startup
+  // must not force a new DDC probe while HDMI is changing modes.
+  auto* current = drmModeGetConnectorCurrent(m_fd, m_connector->connector_id);
+  if (!current)
+    return {};
+  const auto property = GetPropertyId("EDID");
+  uint64_t blob_id = current->connection == DRM_MODE_DISCONNECTED ? 0 : UINT64_MAX;
+  if (property && current->connection == DRM_MODE_CONNECTED && current->props && current->prop_values)
   {
-    // Refresh the published properties, not the physical link. Video startup
-    // must not force a new DDC probe while HDMI is changing modes.
-    auto* current = drmModeGetConnectorCurrent(m_fd,m_connector->connector_id);
-    if (!current)
+    if (maxClock && current->modes)
+      for (int i = 0; i < current->count_modes; ++i)
+        *maxClock = std::max(*maxClock, current->modes[i].clock);
+    for (int i = 0; i < current->count_props; ++i)
     {
-      if (publishedBlob)
-        *publishedBlob = UINT64_MAX;
-      return {};
-    }
-    const auto property = GetPropertyId("EDID");
-    blob_id = current->connection == DRM_MODE_DISCONNECTED ? 0 : UINT64_MAX;
-    if (property && current->connection == DRM_MODE_CONNECTED)
-    {
-      for (int i = 0; i < current->count_props; ++i)
+      if (current->props[i] == property)
       {
-        if (current->props[i] == property)
-        {
-          blob_id = current->prop_values[i];
-          break;
-        }
+        blob_id = current->prop_values[i];
+        break;
       }
     }
-    drmModeFreeConnector(current);
   }
+  drmModeFreeConnector(current);
 
-  if (publishedBlob)
-    *publishedBlob = blob_id;
-  if (!blob_id || blob_id == UINT64_MAX)
+  if (!blob_id || blob_id > UINT32_MAX)
   {
+    if (!blob_id && publishedBlob)
+      *publishedBlob = 0;
     CLog::LogF(LOGDEBUG, "failed to find EDID property for connector: {}",
                m_connector->connector_id);
     return {};
@@ -266,6 +219,11 @@ std::vector<uint8_t> CDRMConnector::GetEDID(bool refresh, uint64_t* publishedBlo
   auto edid = std::vector<uint8_t>(data, data + blob->length);
 
   drmModeFreePropertyBlob(blob);
+  // A hotplug can replace the property while we resolve the blob.
+  if (ReadPropertyValue("EDID") != blob_id)
+    return {};
+  if (publishedBlob)
+    *publishedBlob = blob_id;
   return edid;
 }
 
@@ -281,20 +239,4 @@ bool CDRMConnector::ReprobeIfDisconnected() const
   CLog::Log(LOGINFO, "CB1 TV-led recovery: post-stop probe connector={} connected={}",
             GetId(), connected);
   return connected;
-}
-
-int CDRMConnector::GetMaxFrlRate() const
-{
-  return ParseMaxFrlRate(GetEDID());
-}
-
-bool CDRMConnector::HasModeAboveClock(uint32_t clockKHz) const
-{
-  for (int i = 0; i < m_connector->count_modes; i++)
-  {
-    if (m_connector->modes[i].clock > clockKHz)
-      return true;
-  }
-
-  return false;
 }
