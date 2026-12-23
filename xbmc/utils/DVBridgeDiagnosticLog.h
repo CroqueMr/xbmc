@@ -13,6 +13,8 @@ inline bool diagnosticPaused{};
 inline uint64_t diagnosticGeneration{};
 // Render threads can observe the file lifetime without taking the log mutex on every frame.
 inline std::atomic<uint64_t> diagnosticPlayback{};
+// ALSA signals the application thread. The audio thread never reads KMS.
+inline std::atomic<bool> diagnosticAudioPrepared{};
 
 inline void DiagnosticOpen() noexcept
 {

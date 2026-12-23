@@ -484,13 +484,38 @@ bool CWinSystemGbmEGLContext::MessagePump()
   auto* port = m_DRM ? m_DRM->GetConnector() : nullptr;
   if (!port)
     return false;
+  bool hotplug = false;
 #ifdef HAVE_LIBUDEV
   if (m_drmEvents && m_drmEvents->Take(port->GetId()))
   {
+    hotplug = true;
     m_videoSinkChanged |= RefreshDisplayInfoForVideo();
     m_checkLink = true;
   }
 #endif
+  if (DVBRIDGE::DetailedDiagnosticsEnabled())
+  {
+    // Capture idle GUI incidents too. Coalesce bursts and take one settled
+    // snapshot after the last event without touching the playback observer.
+    const bool audio = DVBRIDGE::diagnosticAudioPrepared.load() &&
+                       DVBRIDGE::diagnosticAudioPrepared.exchange(false);
+    if (hotplug || audio || m_settledTraceAt)
+    {
+      const auto now = DVBRIDGE::DiagnosticNowMs();
+      const bool event = hotplug || audio;
+      if (event)
+        m_settledTraceAt = now + 1000;
+      if ((event && now >= m_lastLinkTrace + 100) || now >= m_settledTraceAt)
+      {
+        const auto phase = hotplug ? CHDMITrace::Phase::Hotplug :
+                           audio ? CHDMITrace::Phase::Audio : CHDMITrace::Phase::Settled;
+        m_hdmiTrace.Report(m_DRM.get(), phase, now, m_guiOutput.format, GuiOutputPreference().format);
+        m_lastLinkTrace = now;
+        if (!event)
+          m_settledTraceAt = 0;
+      }
+    }
+  }
   if (std::exchange(m_checkLink, false))
   {
     if (auto drm = std::dynamic_pointer_cast<CDRMAtomic>(m_DRM))
@@ -1619,6 +1644,7 @@ bool CWinSystemGbmEGLContext::DestroyWindowSystem()
   m_drmEvents.reset();
 #endif
   m_checkLink = m_videoSinkChanged = false;
+  m_lastLinkTrace = m_settledTraceAt = 0;
   if (m_guiDolbyState.Captured() && !LeaveGuiOutputForModeset())
     CLog::Log(LOGWARNING, "CB1 GUI Dolby transport could not be retired before DRM shutdown");
   m_guiDolbyState.Restored();

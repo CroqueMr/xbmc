@@ -17,6 +17,9 @@
 #include "cores/AudioEngine/Utils/AEELDParser.h"
 #include "cores/AudioEngine/Utils/AEUtil.h"
 #include "platform/Platform.h"
+#ifdef HAVE_DVBRIDGE
+#include "utils/DVBridgeDiagnosticLog.h"
+#endif
 #include "utils/XTimeUtils.h"
 #include "utils/log.h"
 
@@ -584,7 +587,19 @@ bool CAESinkALSA::Initialize(AEAudioFormat &format, std::string &device)
 
   // we want it blocking
   snd_pcm_nonblock(m_pcm, 0);
-  snd_pcm_prepare (m_pcm);
+  const int prepared = snd_pcm_prepare(m_pcm);
+#ifdef HAVE_DVBRIDGE
+  if (DVBRIDGE::DetailedDiagnosticsEnabled())
+  {
+    DVBRIDGE::diagnosticAudioPrepared = true;
+    DVBRIDGE::DiagnosticLog(LOGINFO,
+        "CB1 ALSA prepare: time_ms={} hdmi={} passthrough={} rate={} channels={} result={}",
+        DVBRIDGE::DiagnosticNowMs(), devType == AE_DEVTYPE_HDMI, m_passthrough,
+        outconfig.sampleRate, outconfig.channels, prepared);
+  }
+#else
+  (void)prepared;
+#endif
 
   if (m_passthrough && inconfig.channels != outconfig.channels)
   {
@@ -871,6 +886,11 @@ void CAESinkALSA::Deinitialize()
   if (m_pcm)
   {
     Stop();
+#ifdef HAVE_DVBRIDGE
+    if (DVBRIDGE::DetailedDiagnosticsEnabled())
+      DVBRIDGE::DiagnosticLog(LOGINFO, "CB1 ALSA close: time_ms={} passthrough={}",
+                              DVBRIDGE::DiagnosticNowMs(), m_passthrough);
+#endif
     snd_pcm_close(m_pcm);
     m_pcm = NULL;
   }
