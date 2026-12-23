@@ -91,6 +91,10 @@ public:
   void DestroyDrm() override;
   bool SupportsFencing() override { return true; }
   bool AddProperty(CDRMObject* object, const char* name, uint64_t value);
+  bool RestoreHDR10Guard(uint64_t value)
+  {
+    return m_connector && AddProperty(m_connector, m_connector->HDR10Property(value), value);
+  }
   bool FlipPageTransactional(struct gbm_bo* bo, bool restore = false, bool async = false,
                              bool* lldvTestRejected = nullptr);
   bool FlipPageWithHDR10Metadata(struct gbm_bo* bo, uint32_t blob);

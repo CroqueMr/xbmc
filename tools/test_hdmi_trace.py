@@ -62,6 +62,7 @@ struct CDRMUtils {
   static float ModeRefreshRate(const Mode&) { return 59.94f; }
   std::optional<uint64_t> ReadPropertyValue(const char*) const { return 1; }
   std::optional<uint64_t> GetPropertyValue(const char*) const { return 31; }
+  const char* HDR10Property() const { return "DVBRIDGE_HDR10_DEEP_COLOR"; }
   uint32_t GetPropertyId(std::string_view name) const {
     const char* keys[]{"EDID","CRTC_ID","NV_HDMI_VSIF_METADATA","CB1_OUTPUT_STATE",
                        "DVBRIDGE_DV_STANDARD_LAB","CB1_LLDV_FORMAT","HDR_OUTPUT_METADATA","link-status","CB1_NATIVE_LLDV_ACTIVE"};

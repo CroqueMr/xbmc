@@ -34,6 +34,7 @@ struct OutputCapabilities
   unsigned lldvRgbScanoutBits{8};
   int lldvUnavailableLabel{41280};
   uint64_t hdr10MaxBpc{}; // Zero means the HDMI ceiling is unknown.
+  bool hdr10Manual422{}; // Explicit HDR10 Reference only, never automatic conversion.
 
   bool isSDR{};
   std::array<ModeAdmission,2> sdrExpansion{}; // HDR10, TV-led DV

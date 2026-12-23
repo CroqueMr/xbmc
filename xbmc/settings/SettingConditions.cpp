@@ -564,7 +564,8 @@ void CSettingConditions::DVOutputOptions(const std::shared_ptr<const CSetting>& 
     caps=available;
   // A failed frame or disabled import does not remove reusable output capabilities.
   caps.nativeDV=available.nativeDV;
-  caps.hdr10=available.hdr10;
+  caps.hdr10Manual422=available.hdr10Manual422;
+  caps.hdr10=available.hdr10 && !caps.hdr10Manual422;
   caps.hdr10MaxBpc=available.hdr10MaxBpc;
   caps.hdr10plus=available.hdr10plus;
   caps.playerLed = available.playerLed;
@@ -692,6 +693,7 @@ void CSettingConditions::DVOutputOptions(const std::shared_ptr<const CSetting>& 
     {
       const bool dv=mode==DVBRIDGE_MODE_STANDARD || mode==DVBRIDGE_MODE_ENHANCED_DV ||
           dvbridge_mode_native_reference(mode);
+      const bool hdr10 = caps.hdr10 || (mode == DVBRIDGE_MODE_HDR10_EXPERT && caps.hdr10Manual422);
       if (caps.hdr10AIMemoryLimited && (hdr10Source || hlgSource) && dv)
         reason=DVBRIDGE::OutputReason::InsufficientAIMemory;
       else if (guided && hdr10Menu && !(pendingHDR10Plus || (caps.sourceKnown && caps.isHDR10Plus)))
@@ -701,7 +703,7 @@ void CSettingConditions::DVOutputOptions(const std::shared_ptr<const CSetting>& 
       else if ((mode==2 || mode==3) && caps.HDR10DepthLimited())
         reason=DVBRIDGE::OutputReason::HDR10LinkDepthTooLow;
       else if (mode==8 && !caps.playerLed) reason=DVBRIDGE::OutputReason::NoPlayerLedTransport;
-      else if (mode!=7 && mode!=8 && !(dv ? caps.nativeDV : caps.hdr10))
+      else if (mode!=7 && mode!=8 && !(dv ? caps.nativeDV : hdr10))
         reason=dv ? DVBRIDGE::OutputReason::NoDVTransport : DVBRIDGE::OutputReason::NoHDR10Transport;
       else if (mode==6 && !caps.hdr10plus) reason=DVBRIDGE::OutputReason::NoHDR10PlusTransport;
       else if (!caps.processingKnown) reason=DVBRIDGE::OutputReason::ProcessingPending;

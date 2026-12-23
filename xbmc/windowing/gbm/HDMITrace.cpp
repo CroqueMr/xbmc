@@ -184,7 +184,7 @@ void CHDMITrace::Report(CDRMUtils* drm,
       output.format ? OutputFormatName(output.format) : "unknown",
       output.bits ? std::to_string(output.bits) : "unknown",
       output.range ? std::to_string(output.range) : "unknown", value("Colorspace"),
-      value("DVBRIDGE_HDR10_DEEP_COLOR"), value("CB1_SDR_HDMI_FORMAT"));
+      value(connector->HDR10Property()), value("CB1_SDR_HDMI_FORMAT"));
 }
 catch (...)
 {
