@@ -169,11 +169,12 @@ void CALSAHControlMonitor::ELDTimeout(int, int fd, short, void* data)
   {
     watch.pending = false;
     CLog::Log(LOGDEBUG, "CALSAHControlMonitor - HDMI ELD remains unavailable");
-    CServiceBroker::GetActiveAE()->DeviceChange();
+    if (auto* engine = CServiceBroker::GetActiveAE())
+      engine->DeviceChange();
   }
 }
 
-bool CALSAHControlMonitor::ELDWatch::IsTransient(snd_hctl_elem_t* elem)
+bool CALSAHControlMonitor::ELDWatch::IsTransient(snd_hctl_elem_t* elem, IAE& engine)
 {
   if (timer < 0)
     return false;
@@ -203,7 +204,7 @@ bool CALSAHControlMonitor::ELDWatch::IsTransient(snd_hctl_elem_t* elem)
   // HDA can clear a custom PCM channel map when the pin detaches. Reopen
   // once the sink is back so ALSA can restore the original channel order.
   AE::SinkInfo sink;
-  if (!CServiceBroker::GetActiveAE()->GetCurrentSinkInfo(sink) ||
+  if (!engine.GetCurrentSinkInfo(sink) ||
       (sink.mode == AE::SinkMode::PCM &&
        sink.format.m_channelLayout != CAEChannelInfo(AE_CH_LAYOUT_2_0)))
     return false;
@@ -230,8 +231,10 @@ int CALSAHControlMonitor::HCTLCallback(snd_hctl_elem_t *elem, unsigned int mask)
   {
     CLog::Log(LOGDEBUG, "CALSAHControlMonitor - Monitored ALSA hctl value changed");
 
-    if (!watch || !watch->IsTransient(elem))
-      CServiceBroker::GetActiveAE()->DeviceChange();
+    // Kodi unregisters AudioEngine before the sink removes its monitors.
+    if (auto* engine = CServiceBroker::GetActiveAE();
+        engine && (!watch || !watch->IsTransient(elem, *engine)))
+      engine->DeviceChange();
   }
 
   return 0;

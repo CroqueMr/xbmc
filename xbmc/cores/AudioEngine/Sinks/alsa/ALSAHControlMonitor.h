@@ -17,6 +17,8 @@
 
 #include <alsa/asoundlib.h>
 
+class IAE;
+
 class CALSAHControlMonitor : public IPlatformService
 {
 public:
@@ -36,7 +38,7 @@ public:
 private:
   struct ELDWatch
   {
-    bool IsTransient(snd_hctl_elem_t* elem);
+    bool IsTransient(snd_hctl_elem_t* elem, IAE& engine);
 
     std::vector<uint8_t> bytes;
     int timer{-1};
