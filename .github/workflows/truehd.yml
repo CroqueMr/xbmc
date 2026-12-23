@@ -5,6 +5,8 @@ on:
       - '.github/workflows/truehd.yml'
       - 'tools/test_truehd_*.py'
       - 'tools/test_eac3_dialnorm.cpp'
+      - 'tools/test_alsa_eld.py'
+      - 'xbmc/cores/AudioEngine/Sinks/alsa/ALSAHControlMonitor.*'
       - 'xbmc/cores/AudioEngine/Utils/AEStreamInfo.*'
       - 'xbmc/cores/AudioEngine/Utils/PackerMAT.*'
       - 'xbmc/cores/AudioEngine/Engines/ActiveAE/ActiveAE*.cpp'
@@ -19,7 +21,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y libavutil-dev
+      - run: sudo apt-get update && sudo apt-get install -y libavutil-dev libasound2-dev
+      - run: python3 tools/test_alsa_eld.py -v
       - run: python3 -m unittest discover -v -s tools -p 'test_truehd_*.py'
       - name: Test E-AC-3 passthrough
         run: |

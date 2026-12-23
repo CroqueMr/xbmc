@@ -10,6 +10,7 @@
 
 #include "platform/Platform.h"
 
+#include <cstdint>
 #include <map>
 #include <string>
 #include <vector>
@@ -33,6 +34,15 @@ public:
   void Stop();
 
 private:
+  struct ELDWatch
+  {
+    bool IsTransient(snd_hctl_elem_t* elem);
+
+    std::vector<uint8_t> bytes;
+    int timer{-1};
+    bool pending{false};
+  };
+  static void ELDTimeout(int id, int fd, short revents, void* data);
   static int HCTLCallback(snd_hctl_elem_t *elem, unsigned int mask);
   static void FDEventCallback(int id, int fd, short revents, void *data);
 
@@ -50,5 +60,6 @@ private:
 
   std::map<std::string, CTLHandle> m_ctlHandles;
 
+  std::map<snd_hctl_elem_t*, ELDWatch> m_eld;
   std::vector<int> m_fdMonitorIds;
 };
