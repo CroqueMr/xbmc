@@ -22,6 +22,27 @@ const char* MenuName(GuiOutputFormat format)
   return format == GuiOutputFormat::HDR10 ? "hdr10" : "sdr";
 }
 
+// These are the KMS metadata requested by userspace, not a wire capture.
+std::string HdrMetadata(int fd, const DVBRIDGE::DiagnosticProperty& property)
+{
+  if (!property.value)
+    return std::string(property.Presence());
+  if (!*property.value)
+    return "none";
+
+  std::unique_ptr<drmModePropertyBlobRes, decltype(&drmModeFreePropertyBlob)> blob(
+      drmModeGetPropertyBlob(fd, *property.value), drmModeFreePropertyBlob);
+  if (!blob || !blob->data || blob->length != sizeof(hdr_output_metadata))
+    return "unreadable";
+  hdr_output_metadata metadata{};
+  std::memcpy(&metadata, blob->data, sizeof(metadata));
+  if (metadata.metadata_type != 0)
+    return "other";
+  const auto& hdr = metadata.hdmi_metadata_type1;
+  return fmt::format("{} mastering_max={} maxcll={}", hdr.eotf, hdr.max_display_mastering_luminance,
+                     hdr.max_cll);
+}
+
 const char* VendorPacket(int fd, const DVBRIDGE::DiagnosticProperty& property)
 {
   if (!property.value)
@@ -61,7 +82,11 @@ void CHDMITrace::Report(CDRMUtils* drm,
   const auto* connector = drm ? drm->GetConnector() : nullptr;
   const auto id = connector ? connector->GetId() : 0;
 
-  const char* stage = phase == Phase::Before ? "before" : phase == Phase::Video ? "video" :
+  const bool event = phase == Phase::Audio || phase == Phase::Hotplug || phase == Phase::Settled;
+  const auto generation = event ? DVBRIDGE::DiagnosticGeneration() : m_generation;
+  const char* stage = phase == Phase::Audio ? "alsa" : phase == Phase::Settled ? "settled" :
+                      phase == Phase::Hotplug ? "hotplug" :
+                      phase == Phase::Before ? "before" : phase == Phase::Video ? "video" :
                       phase == Phase::Stop ? "stop" : timeout ? "restore-timeout" :
                       phase == Phase::Home1 ? "menu-1s" : "menu-5s";
   const int fd = drm ? drm->GetFileDescriptor() : -1;
@@ -71,9 +96,9 @@ void CHDMITrace::Report(CDRMUtils* drm,
       id ? drmModeGetConnectorCurrent(fd, id) : nullptr, drmModeFreeConnector);
   if (!current || !connector->HasPropertyInventory())
   {
-    DVBRIDGE::DiagnosticConnectionLog(m_generation, LOGWARNING,
+    DVBRIDGE::DiagnosticConnectionLog(generation, LOGWARNING,
         "CB1 HDMI transition: session={} phase={} connector={} state=unavailable",
-        m_generation, stage, id);
+        generation, stage, id);
     return;
   }
   const auto get = [&](const char* name) {
@@ -88,7 +113,7 @@ void CHDMITrace::Report(CDRMUtils* drm,
     return prop.value ? prop.Value() : std::string(prop.Presence());
   };
   const auto edid = get("EDID");
-  if (!m_connector)
+  if (!event && !m_connector)
   {
     m_connector = id;
     m_edid = edid.value.value_or(0);
@@ -139,20 +164,20 @@ void CHDMITrace::Report(CDRMUtils* drm,
   const bool warn = std::string_view(result) != "observed";
   if (!warn && phase == Phase::Home1 && !detailed)
     return;
-  if (!warn && m_edid && edid.value && *edid.value != m_edid)
+  if (!event && !warn && m_edid && edid.value && *edid.value != m_edid)
     result = "edid-blob-changed";
 
-  DVBRIDGE::DiagnosticConnectionLog(m_generation, warn ? LOGWARNING : LOGINFO,
-      "CB1 HDMI transition: session={} phase={} elapsed_ms={} result={} gui={} requested_gui={} connector={} edid_blob={} "
-      "status={} link={} crtc={} active={} mode={} dv={} lldv={} active_lldv={} hdr_blob={} "
+  DVBRIDGE::DiagnosticConnectionLog(generation, warn ? LOGWARNING : LOGINFO,
+      "CB1 HDMI transition: session={} phase={} elapsed_ms={} at_ms={} result={} gui={} requested_gui={} connector={} edid_blob={} "
+      "status={} link={} crtc={} active={} mode={} dv={} lldv={} active_lldv={} hdr_blob={} hdr_eotf={} "
       "nv_vsif={} nv_vsif_kind={} max_bpc={} dither={} nv_format={} nv_bpc={} output_bpc={} "
       "source={} format={} bpc={} range={} colorspace={} hdr_guard={} sdr_guard={}",
-      m_generation, stage, home || timeout ? Elapsed(now) : 0, result, MenuName(menu), MenuName(requested),
+      generation, stage, home || timeout ? Elapsed(now) : 0, now, result, MenuName(menu), MenuName(requested),
       id, value("EDID"),
       status == DRM_MODE_CONNECTED ? "connected" : status == DRM_MODE_DISCONNECTED ? "disconnected" : "unknown",
       value("link-status"), value("CRTC_ID"), active ? std::to_string(*active) : "unknown", timing,
       value("DVBRIDGE_DV_STANDARD_LAB"), value("CB1_LLDV_FORMAT"), value("CB1_NATIVE_LLDV_ACTIVE"),
-      value("HDR_OUTPUT_METADATA"),
+      value("HDR_OUTPUT_METADATA"), HdrMetadata(fd, hdr),
       value("NV_HDMI_VSIF_METADATA"), packet, value("max bpc"), value("dithering mode"),
       value("NV_CONNECTOR_COLOR_FORMAT"), value("NV_CONNECTOR_OUTPUT_BPC"), value("CB1_OUTPUT_BPC"),
       output.readBack ? "readback" : output.format ? "programmed" : "unavailable",

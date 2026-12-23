@@ -38,12 +38,16 @@ struct drmModeConnector {
 struct Mode { int hdisplay{3840}, vdisplay{2160}; };
 struct drmModeCrtc { bool mode_valid{true}; Mode mode; } pipeState;
 uint8_t payload[27]{0x46, 0xd0, 0, 2};
-struct drmModePropertyBlobRes { unsigned length; void* data; } blob{27,payload};
+struct hdr_output_metadata {
+  uint32_t metadata_type;
+  struct { uint8_t eotf; uint16_t max_display_mastering_luminance,max_cll; } hdmi_metadata_type1;
+} hdr{0,{2,4000,1000}};
+struct drmModePropertyBlobRes { unsigned length; void* data; } blob{27,payload}, hdrBlob{sizeof(hdr),&hdr};
 unsigned reads{};
 bool gone{};
 auto drmModeGetConnectorCurrent(int, uint32_t) { ++reads; return gone ? nullptr : &conn; }
 auto drmModeGetCrtc(int, uint32_t) { return &pipeState; }
-auto drmModeGetPropertyBlob(int, uint32_t n) { return n == 7 ? &blob : nullptr; }
+auto drmModeGetPropertyBlob(int, uint32_t n) { return n == 7 ? &blob : n == 4 ? &hdrBlob : nullptr; }
 void drmModeFreeConnector(drmModeConnector*) {}
 void drmModeFreeCrtc(drmModeCrtc*) {}
 void drmModeFreePropertyBlob(drmModePropertyBlobRes*) {}
@@ -147,6 +151,19 @@ int main() {
   gone=false; v[7]=0;
 
   DiagnosticOpen();
+  CLog::lines.clear();
+  // HDMI audio can reopen on a static HDR menu with no active movie.
+  CHDMITrace idle;
+  v[6]=4;
+  idle.Report(&drm,Phase::Audio,6300,Menu::HDR10,Menu::HDR10);
+  assert(!CLog::lines.empty() && has("phase=alsa") && has("hdr_eotf=2") && has("maxcll=1000"));
+  hdrBlob.length=2;
+  idle.Report(&drm,Phase::Hotplug,6927,Menu::HDR10,Menu::HDR10);
+  assert(has("phase=hotplug") && has("at_ms=6927") && has("hdr_eotf=unreadable"));
+  v[6]=0;
+  idle.Report(&drm,Phase::Settled,7927,Menu::HDR10,Menu::HDR10);
+  assert(has("phase=settled") && has("hdr_eotf=none"));
+  assert(!idle.Pending(0));
   CLog::lines.clear();
   t.Report(&drm,Phase::Home5,6200,Menu::SDR,Menu::SDR);
   assert(CLog::lines.empty());

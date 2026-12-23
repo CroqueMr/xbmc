@@ -12,7 +12,7 @@ enum class GuiOutputFormat;
 class CHDMITrace
 {
 public:
-  enum class Phase { None, Before, Video, Stop, Home1, Home5, Timeout };
+  enum class Phase { None, Before, Video, Stop, Home1, Home5, Timeout, Hotplug, Audio, Settled };
 
   void Presented() { m_presented = true; }
   void Report(CDRMUtils* drm, Phase phase, uint64_t now, GuiOutputFormat menu,

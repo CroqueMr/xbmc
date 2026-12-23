@@ -128,6 +128,8 @@ protected:
   class DrmEvents;
   std::unique_ptr<DrmEvents> m_drmEvents;
 #endif
+  uint64_t m_lastLinkTrace{};
+  uint64_t m_settledTraceAt{};
   bool m_checkLink{false};
   bool m_videoSinkChanged{false};
   XbmcThreads::EndTime<> m_lldvEdidRefresh;
