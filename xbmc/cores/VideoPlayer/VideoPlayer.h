@@ -632,6 +632,7 @@ protected:
   std::atomic<uint64_t> m_cb1UpscalerToken{0};
   uint64_t m_activeOpen{};
   bool m_dvStartupPlaybackPending{false};
+  uint64_t m_dvPlaybackOpen{};
 #endif
   std::atomic<bool> m_bAbortRequest{false};
   bool m_error;

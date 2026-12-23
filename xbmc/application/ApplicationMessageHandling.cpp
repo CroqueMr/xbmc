@@ -43,6 +43,10 @@
 #include "messaging/ApplicationMessenger.h"
 #include "messaging/ThreadMessage.h"
 #include "messaging/helpers/DialogOKHelper.h"
+#ifdef HAVE_DVBRIDGE
+#include "cores/VideoPlayer/DVDCodecs/Video/DVPlaybackPolicy.h"
+#include "messaging/helpers/DialogHelper.h"
+#endif
 #include "music/MusicFileItemClassify.h"
 #include "network/Network.h"
 #include "pictures/SlideShowDelegator.h"
@@ -834,6 +838,27 @@ bool CApplicationMessageHandling::OnMessage(const CGUIMessage& message)
       if (!CServiceBroker::GetGUI()->GetWindowManager().IsWindowActive(WINDOW_SLIDESHOW))
       {
         const int detail = message.GetParam1();
+#ifdef HAVE_DVBRIDGE
+        if (detail == DVBRIDGE::FEL_BASE_RETRY)
+        {
+          const auto item = std::dynamic_pointer_cast<CFileItem>(message.GetItem());
+          const auto player = m_app.GetComponent<CApplicationPlayer>();
+          const uint64_t serial = message.GetParam2AsI64();
+          auto current = [&] {
+            return player && DVBRIDGE::FELRetryCurrent(serial, player->PlaybackOpenSerial(),
+                                                       player->IsPlaying());
+          };
+          if (item && current() &&
+              MESSAGING::HELPERS::ShowYesNoDialogText(CVariant{16026},
+                  CVariant{"Dolby Vision FEL → HDR10"}, CVariant{222}, CVariant{40814}) ==
+                  MESSAGING::HELPERS::DialogResponse::CHOICE_YES && current())
+          {
+            item->SetProperty(DVBRIDGE::FEL_RETRY_OPEN, serial + 1);
+            m_app.PlayFile(*item, "");
+          }
+          return true;
+        }
+#endif
         MESSAGING::HELPERS::ShowOKDialogText(CVariant{16026}, CVariant{detail != 0 ? detail : 16027});
       }
       return true;

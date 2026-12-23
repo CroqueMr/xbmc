@@ -9,6 +9,7 @@
 #include "VideoPlayerVideo.h"
 #ifdef HAVE_DVBRIDGE
 #include "DVDCodecs/Video/DVOutputSettings.h"
+#include "DVDCodecs/Video/DVPlaybackPolicy.h"
 #include "DVDCodecs/Video/DVStreamTelemetry.h"
 #include "DVDCodecs/Video/DVPlaybackInfo.h"
 #include "DVDCodecs/Video/DVPlaybackNotification.h"
@@ -834,6 +835,18 @@ bool CVideoPlayerVideo::ProcessDecoderOutput(double &frametime, double &pts)
   {
     return false;
   }
+
+#ifdef HAVE_DVBRIDGE
+  if (decoderState == CDVDVideoCodec::VC_FEL_BASE_RETRY)
+  {
+    if (!m_messageQueue.ReceivedAbortRequest())
+    {
+      m_messageParent.Put(std::make_shared<CDVDMsgInt>(CDVDMsg::PLAYER_ABORT, DVBRIDGE::FEL_BASE_RETRY));
+      m_messageQueue.Abort();
+    }
+    return false;
+  }
+#endif
 
   if (decoderState == CDVDVideoCodec::VC_FATAL)
   {

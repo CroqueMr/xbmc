@@ -2,6 +2,7 @@
 #pragma once
 #include "DVProfile20.h"
 #include <atomic>
+#include <cstdint>
 #include <optional>
 
 class CDVDStreamInfo;
@@ -22,6 +23,21 @@ bool DolbyStream(const Stream& stream)
 {
   return stream.dovi.dv_profile && (stream.dovi.dv_profile != 20 ||
          (P20Configuration(stream.dovi) && !StereoStream(stream)));
+}
+
+inline constexpr int FEL_BASE_RETRY = -1;
+inline constexpr char FEL_RETRY_OPEN[] = "cb1.fel.retry.open";
+
+template<typename Stream>
+bool CanRetryFELBase(const Stream& stream)
+{
+  return stream.dovi.dv_profile == 7 && stream.HasHDR10PlusCompatibleDolbyVisionBase() &&
+         !stream.doviDeclaredEL && !stream.preferHybridHDR10Plus;
+}
+
+constexpr bool FELRetryCurrent(uint64_t failedOpen, uint64_t currentOpen, bool playing)
+{
+  return failedOpen && failedOpen == currentOpen && !playing;
 }
 
 enum class NativeHDRSignal { None, HDR10, HLG, Unknown };
