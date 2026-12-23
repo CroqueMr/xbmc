@@ -462,17 +462,9 @@ void CWinSystemGbmGLContext::PresentRender(bool rendered, bool videoLayer)
   TraceHDMI(true);
   RefreshHDR10LinkDepth();
   RefreshNativeDVCapability();
-  if (!m_dvStopPending && !m_dvOrdinaryFrame && !m_dvState.Captured() && CheckStoppedTVLedLink())
-    m_lldvEdidRefresh.Set(0ms);
-  if (m_lldvEdidRefresh.IsTimePast())
-  {
-    const bool startupEdid = PendingDVStartupEdid();
-    const bool recovering = m_tvLedEdidRecovery.Polling(DVBRIDGE::DiagnosticNowMs());
-    m_lldvEdidRefresh.Set(startupEdid || recovering ? 100ms :
-        m_dvSelection.route == DVBRIDGE::OutputRoute::PlayerLed ? 1000ms : 3000ms);
-    if (RefreshDisplayInfoForVideo() || (startupEdid && GetDisplayInfo()))
-      RefreshDVOutputCapabilities();
-  }
+  if (RefreshVideoSink(!m_dvStopPending && !m_dvOrdinaryFrame && !m_dvState.Captured(),
+                       PendingDVStartupEdid(), m_dvSelection.route == DVBRIDGE::OutputRoute::PlayerLed))
+    RefreshDVOutputCapabilities();
 #endif
   if (m_dispReset && m_dispResetTimer.IsTimePast()
 #ifdef HAVE_DVBRIDGE

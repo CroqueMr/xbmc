@@ -17,6 +17,47 @@ int main()
   const Recovery::Owner film{3, 5, 7};
   const Recovery::Owner first{4, 5, 8};
   const Recovery::Owner last{9, 5, 13};
+  // Same route and video capability data, with a different audio receiver mode.
+  std::vector<uint8_t> sink(256);
+  for (int i = 1; i < 7; ++i)
+    sink[i] = 0xff;
+  sink[126] = 1;
+  sink[127] = 5;
+  sink[128] = 2;
+  sink[129] = 3;
+  sink[130] = 14;
+  sink[132] = 0x23;
+  sink[133] = 0x09;
+  sink[134] = 7;
+  sink[135] = 1;
+  sink[136] = 0x83;
+  sink[137] = 1;
+  sink[140] = 0x41;
+  sink[141] = 16;
+  const auto checksum = [](auto& data) {
+    data[255] = 0;
+    for (int i = 128; i < 255; ++i)
+      data[255] -= data[i];
+  };
+  checksum(sink);
+  auto audio = sink;
+  audio[134] = 4;
+  audio[137] = 7;
+  checksum(audio);
+  Recovery receiver;
+  receiver.Track(film, 534, 30, sink, 1000);
+  assert(receiver.Begin(Recovery::Cause::RejectedTest, film, 1010));
+  assert(receiver.Inspect(534, 31, audio, true, 1020) == Result::Ready);
+  assert(receiver.Inspect(535, 31, audio, true, 1020) == Result::Failed);
+  ++audio.back();
+  assert(receiver.Inspect(534, 31, audio, true, 1020) == Result::Failed);
+  for (int pos : {129, 130, 131, 132, 136, 141, 200})
+  {
+    auto other = audio;
+    ++other[pos];
+    checksum(other);
+    assert(receiver.Inspect(534, 31, other, true, 1020) == Result::Failed);
+  }
   Recovery link;
   link.Track(film, 534, 30, edid, 1000);
   link.FirstPresented(film, 1100);

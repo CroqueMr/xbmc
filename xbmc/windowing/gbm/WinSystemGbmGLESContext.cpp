@@ -488,17 +488,9 @@ void CWinSystemGbmGLESContext::PresentRender(bool rendered, bool videoLayer)
   TraceHDMI(true);
   RefreshHDR10LinkDepth();
   RefreshNativeDVCapability();
-  if (!m_dvStopPending && !m_dvOrdinaryFrame && !m_dvState.Captured() && CheckStoppedTVLedLink())
-    m_lldvEdidRefresh.Set(0ms);
-  if (m_lldvEdidRefresh.IsTimePast())
-  {
-    const bool startupEdid = PendingDVStartupEdid();
-    const bool recovering = m_tvLedEdidRecovery.Polling(DVBRIDGE::DiagnosticNowMs());
-    m_lldvEdidRefresh.Set(startupEdid || recovering ? 100ms :
-        m_dvSelection.route == DVBRIDGE::OutputRoute::PlayerLed ? 1000ms : 3000ms);
-    if (RefreshDisplayInfoForVideo() || (startupEdid && GetDisplayInfo()))
-      RefreshDVOutputCapabilities();
-  }
+  if (RefreshVideoSink(!m_dvStopPending && !m_dvOrdinaryFrame && !m_dvState.Captured(),
+                       PendingDVStartupEdid(), m_dvSelection.route == DVBRIDGE::OutputRoute::PlayerLed))
+    RefreshDVOutputCapabilities();
 #endif
   if (m_dispReset && m_dispResetTimer.IsTimePast()
 #ifdef HAVE_DVBRIDGE
@@ -607,7 +599,7 @@ int CWinSystemGbmGLESContext::HDR10PlusCurveReason(int version)
   if (!HDR10PlusCurveLab() || !ToneCurveGPUAvailable()) return 42660;
   if (!GetDisplayInfo() || GetDisplayInfo()->HDR10PlusVersion()<std::max(0,version)) return 41336;
   auto* port=m_DRM ? m_DRM->GetConnector() : nullptr;
-  if (!port || !port->GetPropertyValue("EDID").value_or(0) || !port->SupportsHDR10PlusOutput() ||
+  if (!port || !port->VideoEpoch() || !port->SupportsHDR10PlusOutput() ||
       !port->SupportsProperty("CB1_HDR10PLUS_STATUS") || !port->ReadPropertyValue("CB1_HDR10PLUS_STATUS") ||
       !port->SupportsProperty("CB1_OUTPUT_BPC"))
     return 41335;
@@ -704,7 +696,7 @@ bool CWinSystemGbmGLESContext::CaptureNativePlus(const std::shared_ptr<const Vid
   if (!ok || glGetError()!=GL_NO_ERROR) return false;
   auto* connector=m_DRM->GetConnector();
   tap.source=source;tap.pts=pts;tap.selection=selection;tap.curve=curve;tap.profile=profile;
-  tap.port=connector->GetId();tap.edid=connector->GetPropertyValue("EDID").value_or(0);
+  tap.port=connector->GetId();tap.edid=connector->VideoEpoch();
   tap.identity={source->Generation(),source->Serial(),++m_plusDraw};
   return cb1_hdr10plus_analysis_submit_rgb10(m_plusAnalysis,m_plusScratch.Texture(),m_nWidth,m_nHeight,
             limited,tap.identity,0)==CB1_HDR10PLUS_ANALYSIS_PENDING;
@@ -721,7 +713,7 @@ bool CWinSystemGbmGLESContext::NativePlusReady()
       tap.identity.picture!=f.serial || tap.pts!=m_nativeSourcePts || tap.identity.revision!=f.drawSerial ||
       tap.selection!=f.selectionRevision || tap.curve!=f.curveId ||
       tap.profile!=f.profileRevision || !port || port->GetId()!=tap.port ||
-      port->GetPropertyValue("EDID").value_or(0)!=tap.edid ||
+      port->VideoEpoch()!=tap.edid ||
       NativePlusAdmission(tap.source,tap.selection,tap.pts,true)) return false;
   if(tap.packet)return true;
   cb1_hdr10plus_statistics stats{};
@@ -819,7 +811,7 @@ bool CWinSystemGbmGLESContext::NativeKodiPQReady(uint64_t generation,
   const auto* connector = drm ? drm->GetConnector() : nullptr;
   return connector && drm->StaticHDR10PlusIdle() && m_nativeKodiPQ.generation == generation && m_nativeKodiPQ.circuit == circuit &&
          !m_nativeKodiPQ.reason && m_nativeKodiPQ.connector == *connector->GetConnectorId() &&
-         m_nativeKodiPQ.edid == connector->GetPropertyValue("EDID").value_or(0) &&
+         m_nativeKodiPQ.edid == connector->VideoEpoch() &&
          GetEotf() == KODI::UTILS::Eotf::PQ && GetOutputBitDepth() >= 10 &&
          !m_dvOrdinaryFrame && !m_dvState.Captured() && !m_hdrConversion && !m_dvActivating;
 }
@@ -860,7 +852,7 @@ void CWinSystemGbmGLESContext::RecordNativeKodiPQ(NativeCurveFrame& frame)
   else
   {
     const uint32_t id = *connector->GetConnectorId();
-    const auto edid = connector->GetPropertyValue("EDID").value_or(0);
+    const auto edid = connector->VideoEpoch();
     const auto now = std::chrono::steady_clock::now();
     if (!frame.profileRevision && (m_nativeKodiPQ.generation != frame.generation ||
         m_nativeKodiPQ.circuit != frame.circuit || m_nativeKodiPQ.connector != id ||
@@ -1312,7 +1304,7 @@ void CWinSystemGbmGLESContext::PresentFrame(bool rendered, bool videoLayer)
           auto* connector = drm ? drm->GetConnector() : nullptr;
           valid = valid && connector && submitted.hdr10plus && m_hdr10plusCurvePort && m_hdr10plusCurveEdid &&
               connector->GetId() == m_hdr10plusCurvePort &&
-              connector->GetPropertyValue("EDID").value_or(0) == m_hdr10plusCurveEdid &&
+              connector->VideoEpoch() == m_hdr10plusCurveEdid &&
               m_hdr10plusCurveBinding == m_preparedSource &&
               submitted.identity.stream == m_preparedSource.stream && submitted.identity.picture == m_preparedSource.picture &&
               submitted.hdr10plusSourcePts == m_preparedSourcePts;
@@ -6045,7 +6037,7 @@ bool CWinSystemGbmGLESContext::RenderDVBridge(const CDVBridgeGLES::Layer& layer,
     m_plusUIReason=HDR10PlusCurveReason(0);
     auto* connector = m_DRM ? m_DRM->GetConnector() : nullptr;
     const uint32_t port = connector ? connector->GetId() : 0;
-    const uint64_t edid = connector ? connector->GetPropertyValue("EDID").value_or(0) : 0;
+    const uint64_t edid = connector ? connector->VideoEpoch() : 0;
     if (m_hdr10plusCurveBinding != layer.binding)
     {
       m_hdr10plusCurveBinding = layer.binding;

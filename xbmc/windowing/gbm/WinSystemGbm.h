@@ -380,10 +380,10 @@ private:
 
   std::unique_ptr<UTILS::CDisplayInfo> m_info;
   std::vector<uint8_t> m_displayEdid;
+  uint32_t m_maxModeClock{};
 #ifdef HAVE_DVBRIDGE
   mutable std::mutex m_lldvEdidMutex;
   mutable std::array<uint64_t, 9> m_lastOutputLog{};
-  std::vector<uint8_t> m_lldvEdid;
   std::string m_lldvModel;
   DVBRIDGE::LldvDisplay m_lldvDisplay;
   uint32_t m_lldvEdidConnector{};

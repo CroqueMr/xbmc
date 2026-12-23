@@ -6,11 +6,60 @@
 
 #pragma once
 
+#include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
 namespace KODI::WINDOWING::GBM
 {
+// Only ignore payloads of equally sized CTA audio and speaker blocks.
+// A new route, timing, unknown extension or ambiguous layout is a video change.
+inline bool SameVideoSink(const std::vector<uint8_t>& a, const std::vector<uint8_t>& b)
+{
+  if (a == b)
+    return true;
+  if (a.size() != b.size() || a.size() < 256 || a.size() != 128u * (1u + a[126]) ||
+      !std::equal(a.begin(), a.begin() + 128, b.begin()))
+    return false;
+
+  const auto valid = [](const uint8_t* block) {
+    uint8_t sum = 0;
+    for (size_t i = 0; i < 128; ++i)
+      sum += block[i];
+    return sum == 0;
+  };
+  if (!valid(a.data()))
+    return false;
+  for (size_t i = 128; i < a.size(); i += 128)
+  {
+    const auto* left = a.data() + i;
+    const auto* right = b.data() + i;
+    if (std::equal(left, left + 128, right))
+      continue;
+    const size_t end = left[2];
+    if (left[0] != 2 || left[1] != 3 || end < 4 || end > 127 ||
+        !std::equal(left, left + 4, right) || !valid(left) || !valid(right) ||
+        !std::equal(left + end, left + 127, right + end))
+      return false;
+    for (size_t pos = 4; pos < end;)
+    {
+      if (left[pos] != right[pos])
+        return false;
+      const uint8_t tag = left[pos] >> 5;
+      const size_t length = left[pos] & 31;
+      ++pos;
+      if (pos + length > end)
+        return false;
+      const bool audio = (tag == 1 && length && length % 3 == 0) || (tag == 4 && length == 3);
+      if (!audio && !std::equal(left + pos, left + pos + length, right + pos))
+        return false;
+      pos += length;
+    }
+  }
+  return true;
+}
+
 class CTVLedEdidRecovery
 {
 public:
@@ -31,7 +80,7 @@ public:
     if (Matches(owner) || !owner.stream || !connector || !blob || edid.empty())
       return;
 
-    if (m_connector != connector || m_edid != edid)
+    if (m_connector != connector || !SameVideoSink(m_edid, edid))
     {
       m_handoffUntil = 0;
       m_lastPresentedGeneration = 0;
@@ -107,7 +156,7 @@ public:
   {
     if (m_deadline || m_handoffUsed || now < m_handoffUntil || !m_lastPresentedGeneration ||
         connector != m_connector ||
-        previousEdid != m_edid)
+        !SameVideoSink(previousEdid, m_edid))
       return false;
 
     m_handoffUntil = now + WINDOW_MS;
@@ -205,7 +254,7 @@ public:
       return Result::Waiting;
     }
 
-    return supportsTVLed && edid == m_edid && (m_sawAbsence || blob != m_blob)
+    return supportsTVLed && SameVideoSink(edid, m_edid) && (m_sawAbsence || blob != m_blob)
                ? Result::Ready
                : Result::Failed;
   }
