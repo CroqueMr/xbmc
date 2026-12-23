@@ -2387,12 +2387,14 @@ bool CLinuxRendererGLES::RenderShaderUpscaler(int index, int preset, bool rule, 
 bool CLinuxRendererGLES::Render(unsigned int flags, int index)
 {
 #ifdef HAVE_DVBRIDGE
-  // A decoder flush can leave the previous picture selected until new video arrives.
+  // Keep the last scanout during a seek instead of presenting the cleared backbuffer.
   if (const auto& picture = m_buffers[index].doviSourcePicture;
       picture && picture->doviSourceInfo.informationGeneration &&
       picture->doviSourceInfo.informationGeneration !=
           CServiceBroker::GetDataCacheCore().GetVideoProcessingGeneration())
   {
+    if (CServiceBroker::GetWinSystem()->GetGfxContext().IsFullScreenVideo())
+      AbandonNativeCurveFrame();
     return false;
   }
 #endif
