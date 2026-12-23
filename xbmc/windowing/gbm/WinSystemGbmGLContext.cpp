@@ -581,8 +581,7 @@ void CWinSystemGbmGLContext::PresentFrame(bool rendered, bool videoLayer)
     // Rejection discards the atomic request. Reassemble the complete native
     // intent for both live handoffs and stops before every real attempt.
     if (!drm || (m_dvState.Captured() && !m_dvState.Stage(*drm,true)) ||
-        (m_hdrDeepColorPrevious && !drm->AddProperty(drm->GetConnector(),
-            "DVBRIDGE_HDR10_DEEP_COLOR",*m_hdrDeepColorPrevious)) ||
+        (m_hdrDeepColorPrevious && !drm->RestoreHDR10Guard(*m_hdrDeepColorPrevious)) ||
         !StageCB1ConnectorPreferences(true) || !RequeueOutputProperties() ||
         (carrier && !NativePacked422() && !StageNativePascalHDR10()) ||
         !StageNativeHDR10(true)) return;
@@ -731,10 +730,12 @@ void CWinSystemGbmGLContext::PresentFrame(bool rendered, bool videoLayer)
         if (valid && !m_sdrConversion)
         {
           auto* connector = drm->GetConnector();
-          const bool hasGuard = connector && connector->SupportsProperty("DVBRIDGE_HDR10_DEEP_COLOR");
-          const bool guarded = hasGuard && drm->AddProperty(connector, "DVBRIDGE_HDR10_DEEP_COLOR", hdrGuard);
+          const auto* property = connector ? connector->HDR10Property(hdrGuard) : nullptr;
+          const bool hasGuard = property && connector->SupportsProperty(property);
+          const bool guarded = hasGuard && drm->AddProperty(connector, property, hdrGuard);
           exactHDR10Guard = guarded && m_dvSelection.hdr10Reference42212;
-          if (guarded && m_dvSelection.hdr10Reference42210)
+          if (exactHDR10Guard && (m_dvSelection.hdr10Reference42210 ||
+                                  connector->GetPropertyId("CB1_HDR10_422")))
             drm->RequireNativeHDR10CTAMode();
           valid = hasGuard ? guarded : FloatOutputUsable();
         }
@@ -843,8 +844,8 @@ void CWinSystemGbmGLContext::PresentFrame(bool rendered, bool videoLayer)
       auto drm = std::dynamic_pointer_cast<CDRMAtomic>(m_DRM);
       if (m_eglContext.TrySwapBuffers())
       {
-        const bool link = !m_hdrDeepColorPrevious || (drm && drm->AddProperty(
-            drm->GetConnector(),"DVBRIDGE_HDR10_DEEP_COLOR",*m_hdrDeepColorPrevious));
+        const bool link = !m_hdrDeepColorPrevious ||
+                          (drm && drm->RestoreHDR10Guard(*m_hdrDeepColorPrevious));
         if (link)
         {
           const bool plain = !asynchronous && !m_dvActivating && !drm->HasPendingRequest();
@@ -2256,6 +2257,7 @@ void CWinSystemGbmGLContext::RefreshDVOutputCapabilities()
   }
   const bool availableNativeDV = SupportsNativeDVOutput(false);
   const bool availableHDR10 = SupportsHDR10Conversion(false);
+  const auto manual422 = ReadManualHDR10Formats();
   auto timings = GetDVOutputTimings();
   std::lock_guard lock(m_dvCapabilityMutex);
   if (lldvStatus.edidGeneration != previous.edidGeneration ||
@@ -2283,6 +2285,7 @@ void CWinSystemGbmGLContext::RefreshDVOutputCapabilities()
   ++m_nativeSDRCapabilityRevision;
   m_dvAvailableNativeDV = availableNativeDV;
   m_dvAvailableHDR10 = availableHDR10;
+  m_manualHDR10Formats = manual422;
   m_dvOutputTimings = std::move(timings);
   if (PendingDVStartupEdid() &&
       ((GetDisplayInfo() && lldvStatus.display.received >= lldvStatus.display.expected) ||
@@ -2538,6 +2541,12 @@ DVBRIDGE::OutputCapabilities CWinSystemGbmGLContext::GetDVOutputCapabilities(
     caps.nativeDV = m_dvAvailableNativeDV;
     caps.hdr10 = m_dvAvailableHDR10;
   }
+  caps.hdr10Manual422 = !caps.hdr10 && m_manualHDR10Formats.Accepts(
+      preferences.hdr10Reference42210, preferences.hdr10Reference42212, allowModeSwitch);
+  if (caps.hdr10Manual422 && preferences.output == DVBRIDGE::OutputMode::HDR10 &&
+      preferences.method == 1 && !preferences.hdr10TransportFallback &&
+      (!picture || picture->doviSourceInfo.profile))
+    caps.hdr10 = true;
   if (!picture) return caps;
   caps.sourceKnown = true;
   caps.sourceBT2020 = picture->color_primaries == AVCOL_PRI_BT2020;
@@ -3170,8 +3179,7 @@ bool CWinSystemGbmGLContext::ConfigureSDRConversion(const VideoPicture& picture)
   if (!drm || (m_dvState.Captured() && !m_dvState.Stage(*drm, true))) return false;
   if (!CaptureCB1ConnectorPreferences()) return false;
   m_failedHDR10SetupRestore = true;
-  if (m_hdrDeepColorPrevious && !drm->AddProperty(drm->GetConnector(),
-      "DVBRIDGE_HDR10_DEEP_COLOR", *m_hdrDeepColorPrevious)) return false;
+  if (m_hdrDeepColorPrevious && !drm->RestoreHDR10Guard(*m_hdrDeepColorPrevious)) return false;
   m_sdrSignal.reset(); // The first rendered frame supplies the actual gamut.
   SetHDR(nullptr); // The native method returns false for SDR, including SDR-only displays.
   if (drm->GetConnector()->SupportsProperty("HDR_OUTPUT_METADATA") &&
@@ -3351,10 +3359,11 @@ bool CWinSystemGbmGLContext::ConfigureHDR10Conversion(const VideoPicture& pictur
   auto* connector = drm ? drm->GetConnector() : nullptr;
   if (!connector)
     return false;
-  const auto previous = connector->GetPropertyValue("DVBRIDGE_HDR10_DEEP_COLOR");
   const unsigned guard = HdrReferenceGuard(m_dvSelection.hdr10Reference42212,
                                            m_dvSelection.hdr10Reference44412);
-  if (previous ? !drm->AddProperty(connector, "DVBRIDGE_HDR10_DEEP_COLOR", guard) : !FloatOutputUsable())
+  const auto* property = connector->HDR10Property(guard);
+  const auto previous = connector->GetPropertyValue(property);
+  if (previous ? !drm->AddProperty(connector, property, guard) : !FloatOutputUsable())
     return false;
   // A replacement source still belongs to the original converted transport.
   if (!m_hdrDeepColorPrevious)
@@ -3408,8 +3417,7 @@ bool CWinSystemGbmGLContext::RestoreFailedHDR10Setup()
   if (!drm)
     return false;
   if (!StageCB1ConnectorPreferences(true) || !StageOrdinaryHDR10Recovery() ||
-      (m_hdrDeepColorPrevious && !drm->AddProperty(drm->GetConnector(),
-          "DVBRIDGE_HDR10_DEEP_COLOR", *m_hdrDeepColorPrevious)))
+      (m_hdrDeepColorPrevious && !drm->RestoreHDR10Guard(*m_hdrDeepColorPrevious)))
   {
     drm->FlipPageTransactional(nullptr, true);
     return false;
@@ -5016,8 +5024,7 @@ bool CWinSystemGbmGLContext::EndDVBridge()
     if (!drm)
       return false;
     if (!StageCB1ConnectorPreferences(true) ||
-        (m_hdrDeepColorPrevious && !drm->AddProperty(drm->GetConnector(),
-            "DVBRIDGE_HDR10_DEEP_COLOR", *m_hdrDeepColorPrevious)))
+        (m_hdrDeepColorPrevious && !drm->RestoreHDR10Guard(*m_hdrDeepColorPrevious)))
     {
       drm->FlipPageTransactional(nullptr, true);
       return false;
@@ -5121,6 +5128,7 @@ bool CWinSystemGbmGLContext::DestroyWindowSystem()
   const auto generation = m_dvCapabilities.generation + 1;
   m_dvCapabilities = {};
   m_dvAvailableNativeDV = m_dvAvailableHDR10 = false;
+  m_manualHDR10Formats = {};
   m_dvLldvStatus = {};
   m_dvCapabilities.generation = generation;
   m_dvImportBinding = {};
@@ -5203,6 +5211,7 @@ bool CWinSystemGbmGLContext::CreateContext()
     const auto generation = m_dvCapabilities.generation + 1;
     m_dvCapabilities = {};
     m_dvAvailableNativeDV = m_dvAvailableHDR10 = false;
+    m_manualHDR10Formats = {};
     m_dvOutputTimings.clear();
     m_dvLldvStatus = {};
     m_dvCapabilities.generation = generation;

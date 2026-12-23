@@ -1715,7 +1715,7 @@ static void SelectDVStartupOutput(const KODI::WINDOWING::GBM::CWinSystemGbmDVCon
 {
   const auto caps = window ? window->GetDVOutputCapabilities(nullptr, true) :
                              DVBRIDGE::OutputCapabilities{};
-  const bool canFallback = caps.hdr10 && !caps.HDR10DepthLimited();
+  const bool canFallback = caps.hdr10 && !caps.HDR10DepthLimited() && !caps.hdr10Manual422;
   const auto profile = CB1::ToneCurves::RunningCurves::Get().ProfileDefaults();
   DVBRIDGE::SelectOutputSettings(!canFallback || caps.nativeDV, !canFallback || caps.playerLed,
                                  profile.ids, profile.authored, profile.generated,
@@ -3637,7 +3637,7 @@ void CVideoPlayer::OnExit()
         CServiceBroker::GetWinSystem());
     const auto caps = window ? window->GetDVOutputCapabilities(nullptr, true) :
                                DVBRIDGE::OutputCapabilities{};
-    if (caps.hdr10 && !caps.HDR10DepthLimited() && retryOpen &&
+    if (caps.hdr10 && !caps.HDR10DepthLimited() && !caps.hdr10Manual422 && retryOpen &&
         m_activeOpen == m_requestedOpen.load() && !m_bCloseRequest &&
         !m_isTestImage && m_pInputStream && !m_pInputStream->IsRealtime() && !IsInMenu() &&
         CanSeek() && !m_item.HasProperty(DVBRIDGE::FEL_RETRY_OPEN))

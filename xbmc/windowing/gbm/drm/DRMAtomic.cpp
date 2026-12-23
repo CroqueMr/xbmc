@@ -260,8 +260,10 @@ bool CDRMAtomic::PrepareSDRRestore(int& flags)
       m_connector->GetPropertyValue("CB1_SDR_HDMI_FORMAT").value_or(0);
   const auto inheritedDPHDR10 = !m_committedMode.clock && m_connector->GetType() == "DP" &&
       m_connector->GetPropertyValue("DVBRIDGE_HDR10_DEEP_COLOR").value_or(0);
+  const bool inherited422 = !m_committedMode.clock &&
+      m_connector->GetPropertyValue("CB1_HDR10_422").value_or(0);
   const bool inheritedTransport = inheritedStandard || inheritedPlayerLed || inheritedWideSDR ||
-                                  inheritedSdrFormat || inheritedDPHDR10 || inheritedTvLed;
+                                  inheritedSdrFormat || inheritedDPHDR10 || inheritedTvLed || inherited422;
   if (!m_sdrRestorePending && !inheritedTransport) return true;
   const bool hasHDRMetadata = m_connector->SupportsProperty("HDR_OUTPUT_METADATA");
   if (!hasHDRMetadata && !inheritedTransport)
@@ -278,8 +280,8 @@ bool CDRMAtomic::PrepareSDRRestore(int& flags)
       (inheritedWideSDR && !AddProperty(m_connector, "CB1_SDR_BT2020_DEEP_COLOR", 0)) ||
       (inheritedSdrFormat && !AddProperty(m_connector, "CB1_SDR_HDMI_FORMAT", 0)) ||
       (hasHDRMetadata && !AddProperty(m_connector, "HDR_OUTPUT_METADATA", 0))) return false;
-  if (m_connector->SupportsProperty("DVBRIDGE_HDR10_DEEP_COLOR") &&
-      !AddProperty(m_connector, "DVBRIDGE_HDR10_DEEP_COLOR", 0)) return false;
+  const auto* guard = m_connector->HDR10Property();
+  if (m_connector->SupportsProperty(guard) && !AddProperty(m_connector, guard, 0)) return false;
   if (m_connector->SupportsProperty("Colorspace"))
   {
     const auto value = m_sdrRestoreColorspace ? m_sdrRestoreColorspace :
@@ -1184,7 +1186,7 @@ bool CDRMAtomic::CDRMAtomicRequest::AddProperty(CDRMObject* object,
     return false;
 
   m_atomicRequestItems[object][propertyId] = value;
-  if (std::strcmp(name, "DVBRIDGE_HDR10_DEEP_COLOR") == 0)
+  if (std::strcmp(name, "DVBRIDGE_HDR10_DEEP_COLOR") == 0 || std::strcmp(name, "CB1_HDR10_422") == 0)
   {
     allowNativeHDR10Fallback = false;
     nativeHDR10CTA = false;

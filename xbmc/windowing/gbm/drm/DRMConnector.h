@@ -32,6 +32,8 @@ public:
   std::string GetStatus();
   std::string GetName();
 
+  const char* HDR10Property(uint64_t guard = 0) const;
+
   struct OutputProperties
   {
     uint64_t signal{}, hdr{}, sdr{}, wideSDR{};

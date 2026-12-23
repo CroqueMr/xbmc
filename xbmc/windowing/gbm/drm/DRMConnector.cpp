@@ -50,6 +50,14 @@ std::map<drmModeConnection, std::string> connectorStatusNames = {
 
 } // namespace
 
+const char* CDRMConnector::HDR10Property(uint64_t guard) const
+{
+  // A 4:2:2-only connector can set and clear explicit modes without opting into Auto.
+  if ((guard == 0 || guard == 2 || guard == 4) && GetPropertyId("CB1_HDR10_422"))
+    return "CB1_HDR10_422";
+  return "DVBRIDGE_HDR10_DEEP_COLOR";
+}
+
 std::optional<CDRMConnector::OutputProperties> CDRMConnector::ReadOutputProperties(
     uint32_t crtcId) const
 {
@@ -73,7 +81,7 @@ std::optional<CDRMConnector::OutputProperties> CDRMConnector::ReadOutputProperti
 
   OutputProperties props;
   props.signal = find("CB1_OUTPUT_STATE").value_or(0);
-  props.hdr = find("DVBRIDGE_HDR10_DEEP_COLOR").value_or(0);
+  props.hdr = find(HDR10Property()).value_or(0);
   props.sdr = find("CB1_SDR_HDMI_FORMAT").value_or(0);
   props.wideSDR = find("CB1_SDR_BT2020_DEEP_COLOR").value_or(0);
   if (const auto preference = find("color format"))

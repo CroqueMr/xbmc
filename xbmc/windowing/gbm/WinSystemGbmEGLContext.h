@@ -89,6 +89,10 @@ protected:
    */
   bool InitWindowSystemEGL(EGLint renderableType, EGLint apiType);
   bool ChooseEGLConfig(EGLint renderableType, int bitDepth = 8);
+#ifdef HAVE_DVBRIDGE
+  ManualHDR10Formats ReadManualHDR10Formats();
+  ManualHDR10Formats m_manualHDR10Formats;
+#endif
   bool FloatOutputUsable() const;
   bool GuiHDRFloatUsable() const;
   HDR10Packing HDR10Y444Packing(bool expand) const;

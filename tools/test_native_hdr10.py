@@ -85,6 +85,161 @@ int main()
         self.assertEqual([(o.text, o.get("label")) for o in reference.findall("constraints/options/option")],
                          [("0", "16316"), ("3", "41203"), ("1", "43851"), ("2", "41208")])
 
+    def test_explicit_422_does_not_change_auto_or_other_transfers(self):
+        gbm = ROOT / "xbmc/windowing/gbm"
+        egl = (gbm / "WinSystemGbmEGLContext.cpp").read_text()
+        connector = (gbm / "drm/DRMConnector.cpp").read_text()
+
+        def body(source, method):
+            start = source.index("{", source.index("::" + method + "("))
+            return source[start:source.index("\n}", start) + 2]
+
+        program = r"""
+#include "xbmc/windowing/gbm/OutputSignal.h"
+using KODI::WINDOWING::GBM::ManualHDR10Formats;
+#include <cassert>
+#include <cstdint>
+#include <optional>
+#include <string_view>
+#include <utility>
+namespace KODI::UTILS { enum class Colorimetry { BT2020_YCC }; }
+enum { SETTING_WINSYSTEM_IS_HDR_DISPLAY, AVCOL_TRC_SMPTE2084, DRM_FORMAT_XRGB8888,
+       DRM_FORMAT_ABGR16161616, DRM_FORMAT_XVYU12_16161616 };
+enum class StreamHdrType { HDR_TYPE_HDR10, HLG, HDR10PLUS };
+enum class HDR10Packing { Y422, Y444, Expand422, Y444AB48, Expand422AB48 };
+struct VideoPicture {
+  StreamHdrType hdrType=StreamHdrType::HDR_TYPE_HDR10;
+  struct { int profile{}; } doviSourceInfo;
+  int color_transfer=AVCOL_TRC_SMPTE2084;
+};
+#define HAVE_DVBRIDGE
+enum { LOGWARNING, TMSG_MEDIA_STOP };
+struct CLog { static void Log(int,const char*){} };
+struct CGUIDialogKaiToast {
+  enum { Warning };
+  static void QueueNotification(int,int,int){}
+};
+struct CServiceBroker {
+  static inline int stopped{};
+  static CServiceBroker& GetResourcesComponent(){return *GetSettingsComponent();}
+  static CServiceBroker* GetAppMessenger(){return GetSettingsComponent();}
+  auto& GetLocalizeStrings(){return *this;}
+  int Get(int id)const{return id;}
+  void PostMsg(int msg){assert(msg==TMSG_MEDIA_STOP);++stopped;}
+  static inline unsigned selection{};
+  static CServiceBroker* GetSettingsComponent(){static CServiceBroker s;return &s;}
+  CServiceBroker* GetSettings(){return this;}
+  bool GetBool(int) const {return true;}
+  unsigned GetInt(const char*) const {return selection;}
+};
+struct Window {
+  enum class NativeLink {Off,Auto,Unavailable,Y444,Y444_12,Y422_10,Y422,Packed422,Packed422_10};
+  const Window* m_DRM=this;
+  bool manual=true, packed=false, sink=true, rgb10=true, rgb16=true, hdmi=true;
+  bool mode=true, anyMode=true, metadata=true;
+  bool IsHDRDisplay()const{return true;}
+  bool SupportsDVOutputMode(bool current=true)const{return current?mode:anyMode;}
+  int limit=12, m_hdr10Reference42212Rejected=0;
+  bool NativeVideoRoute()const{return true;}
+  bool IsConnected()const{return true;}
+  std::string_view GetType()const{return hdmi?"HDMI-A":"DP";}
+  auto GetConnector()const{return this;}
+  auto GetDisplayInfo()const{return this;}
+  auto GetVideoPlane()const{return this;}
+  auto GetGuiPlane()const{return this;}
+  const Window& GetDisplayHDRCapabilities()const{return *this;}
+  bool SupportsHDR10()const{return true;}
+  bool SupportsYCbCr444()const{return true;}
+  bool SupportsYCbCr422()const{return sink;}
+  bool SupportsHDMI10Bit(bool)const{return true;}
+  bool SupportsHDMI44412Bit()const{return true;}
+  bool SupportsColorimetry(KODI::UTILS::Colorimetry)const{return true;}
+  bool SupportsFormat(int)const{return true;}
+  bool HasLldvRgb16Scanout()const{return rgb16;}
+  bool HasLldvRgb10Scanout()const{return rgb10;}
+  int SDRBT2020OutputKey()const{return 7;}
+  int GetEffectiveMaxBpc(int)const{return limit;}
+  std::optional<bool> IsPropertyImmutable(const char*)const{return false;}
+  std::optional<std::pair<unsigned,unsigned>> GetRangePropertyLimits(const char*)const
+  {return std::pair{8u,static_cast<unsigned>(limit)};}
+  unsigned GetPropertyId(std::string_view key)const{
+    if(key=="HDR_OUTPUT_METADATA") return metadata;
+    return key=="CB1_HDR10_422" ? manual : !manual;
+  }
+  bool SupportsProperty(std::string_view key)const{return GetPropertyId(key);}
+  unsigned GetPropertyEnumValue(std::string_view key,std::string_view name)const{
+    if(key=="Colorspace" || key=="color format") return 1;
+    if(!GetPropertyId(key)) return 0;
+    if(packed) return name=="YCbCr 4:2:2 12 bits packed"?2:0;
+    if(name=="YCbCr 4:2:2 10 bits") return 4;
+    if(name=="YCbCr 4:2:2 12 bits") return 2;
+    return 0;
+  }
+  const char* HDR10Property(uint64_t guard=0) const @HDR10Property@
+  unsigned HDR10Y422ScanoutDepth() const @HDR10Y422ScanoutDepth@
+  HDR10Packing HDR10Y444Packing(bool expand) const @HDR10Y444Packing@
+  bool SupportsNativeHDR10Format(unsigned selection) const @SupportsNativeHDR10Format@
+  unsigned HDR10Reference42210Depth() const @HDR10Reference42210Depth@
+  unsigned HDR10Reference42212Depth() const @HDR10Reference42212Depth@
+  bool RejectHDR10Reference42212(bool requested, bool y44412) @RejectHDR10Reference42212@
+  ManualHDR10Formats ReadManualHDR10Formats() @ReadManualHDR10Formats@
+  NativeLink NativeHDR10Link(const VideoPicture* picture) const @NativeHDR10Link@
+};
+int main(){
+  using Link=Window::NativeLink;
+  Window w;
+  VideoPicture p;
+  auto link=[&](unsigned selection){
+    CServiceBroker::selection=selection;
+    return w.NativeHDR10Link(&p);
+  };
+  assert(link(0)==Link::Off && link(1)==Link::Unavailable && link(4)==Link::Unavailable);
+  assert(link(3)==Link::Y422_10 && link(2)==Link::Y422);
+  assert(w.HDR10Reference42210Depth()==10 && w.HDR10Reference42212Depth()==16);
+  auto admitted=[&](bool ten, bool twelve, bool change=false) {
+    return w.ReadManualHDR10Formats().Accepts(ten,twelve,change);
+  };
+  assert(admitted(true,false) && admitted(false,true) && !admitted(false,false));
+  w.mode=false; assert(!admitted(true,false) && admitted(true,false,true));
+  w.anyMode=false; assert(!admitted(false,true,true)); w.mode=w.anyMode=true;
+  w.metadata=false; assert(!admitted(true,false)); w.metadata=true;
+  assert(!w.RejectHDR10Reference42212(true,false));
+  assert(CServiceBroker::stopped==1 && !w.m_hdr10Reference42212Rejected);
+  w.m_hdr10Reference42212Rejected=7;
+  assert(!admitted(true,false) && !admitted(false,true));
+  w.m_hdr10Reference42212Rejected=0;
+  w.rgb16=false; assert(link(2)==Link::Unavailable && link(3)==Link::Y422_10);
+  assert(!admitted(false,true) && admitted(true,false));
+  w.rgb10=false; assert(link(3)==Link::Unavailable);
+  w.rgb10=w.rgb16=true;
+  w.limit=10; assert(link(2)==Link::Unavailable && !w.HDR10Reference42212Depth());
+  w.limit=12;
+  w.sink=false; assert(link(2)==Link::Unavailable && link(3)==Link::Unavailable);
+  w.sink=true;w.hdmi=false;assert(link(2)==Link::Unavailable && link(3)==Link::Unavailable);
+  w.hdmi=true;
+  p.doviSourceInfo.profile=7; assert(link(3)==Link::Off);
+  p.doviSourceInfo.profile=0;
+  for(auto type : {StreamHdrType::HLG,StreamHdrType::HDR10PLUS}){
+    p.hdrType=type;assert(link(3)==Link::Off);
+  }
+  p.hdrType=StreamHdrType::HDR_TYPE_HDR10;
+  w.manual=false;assert(link(0)==Link::Auto && link(3)==Link::Y422_10 && link(2)==Link::Y422);
+  assert(!admitted(true,false) && !admitted(false,true));
+  w.packed=true;w.limit=8;w.rgb10=w.rgb16=false;
+  assert(link(0)==Link::Auto && link(3)==Link::Packed422_10 && link(2)==Link::Packed422);
+  assert(w.HDR10Reference42210Depth()==8 && w.HDR10Reference42212Depth()==8);
+  assert(w.RejectHDR10Reference42212(true,false));
+  assert(CServiceBroker::stopped==1 && w.m_hdr10Reference42212Rejected==7);
+}
+"""
+        for name in re.findall(r"@(\w+)@", program):
+            program = program.replace(f"@{name}@", body(connector if name == "HDR10Property" else egl, name))
+        with tempfile.TemporaryDirectory() as work:
+            exe = Path(work) / "routes"
+            subprocess.run(["c++", "-I", str(ROOT), "-std=c++20", "-Wall", "-Wextra", "-Werror", "-x", "c++",
+                            "-", "-o", exe], input=program, text=True, check=True)
+            subprocess.run([exe], check=True)
+
     def test_reference_42210_uses_the_native_route_and_respects_rejection(self):
         egl = (ROOT / 'xbmc/windowing/gbm/WinSystemGbmEGLContext.cpp').read_text()
         start = egl.index('unsigned CWinSystemGbmEGLContext::HDR10Reference42210Depth() const')
@@ -396,7 +551,11 @@ struct CDRMAtomic
   Request req, *m_req=&req;
   enum class Guard {Boolean, Enum, Unknown, WrongOff, WrongAuto, WrongRange};
   Guard guard=Guard::Boolean;
-  bool intel=true, connected=true, inventory=true, tmds=false;
+  bool intel=true, connected=true, inventory=true, tmds=false, manual=false;
+  unsigned GetPropertyId(std::string_view key) const {
+    return key=="CB1_HDR10_422" ? manual : !manual;
+  }
+  const char* HDR10Property(uint64_t guard=0) const @GUARD_NAME@
   std::string_view type="HDMI-A";
   CDRMAtomic* m_connector=this;
   auto* GetConnector(){return m_connector;}
@@ -426,7 +585,10 @@ struct CDRMAtomic
   void RequireNativeHDR10CTAMode(){nativeCTA=true;}
   void AllowNativeHDR10Fallback(){req.allowNativeHDR10Fallback=true;}
   bool AddProperty(CDRMAtomic*,std::string_view name,int value){
-    if (name=="DVBRIDGE_HDR10_DEEP_COLOR") req.guard=value;
+    if (name=="DVBRIDGE_HDR10_DEEP_COLOR" || name=="CB1_HDR10_422") {
+      if (!GetPropertyId(name)) return false;
+      req.guard=value;
+    }
     return true;
   }
   bool RemoveRejectedHDR10Plus(int&){return false;}
@@ -456,6 +618,20 @@ struct Window
 int main(){
   using Link=Window::NativeLink;
   using Guard=CDRMAtomic::Guard;
+  for(auto link : {Link::Auto,Link::Y444,Link::Y444_12,Link::Y422,Link::Y422_10}){
+    Window w;
+    w.m_nativeLink=link;
+    auto& drm=*w.m_DRM;
+    drm.manual=true;
+    const bool y422=link==Link::Y422 || link==Link::Y422_10;
+    assert(w.StageNativeHDR10(false)==y422);
+    assert(drm.nativeCTA==y422 && !drm.req.allowNativeHDR10Fallback);
+    if (!y422) continue;
+    assert(drm.req.guard==(link==Link::Y422_10 ? 4 : 2));
+    int flags=4;
+    assert(drm.TestAtomicFrame(flags,false)==-EINVAL && drm.req.attempts.size()==1);
+    assert(drm.AddProperty(&drm,drm.HDR10Property(),0) && drm.req.guard==0);
+  }
   for(bool intel : {false,true})
   for(auto guard : {Guard::Boolean,Guard::Enum})
   for(auto link : {Link::Auto,Link::Y444,Link::Y444_12,Link::Y422,Link::Y422_10,
@@ -522,7 +698,8 @@ int main(){
     }
   }
 }
-""".replace("STAGE", stage).replace("@ATOMIC@", test)
+""".replace("STAGE", stage).replace("@ATOMIC@", test).replace(
+            "@GUARD_NAME@", method("drm/DRMConnector.cpp", "::HDR10Property("))
         with tempfile.TemporaryDirectory() as tmp:
             binary = Path(tmp) / "native-auto"
             subprocess.run(["c++", "-std=c++20", "-Wall", "-Wextra", "-Werror", "-x", "c++",

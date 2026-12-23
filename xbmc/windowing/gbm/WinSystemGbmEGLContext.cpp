@@ -325,7 +325,9 @@ bool CWinSystemGbmEGLContext::HasLldvRgb10Scanout() const
 
 unsigned CWinSystemGbmEGLContext::HDR10Reference42212Depth() const
 {
-  return m_hdr10Reference42212Rejected == SDRBT2020OutputKey() ? 0 : HDR10Y422ScanoutDepth();
+  if (m_hdr10Reference42212Rejected == SDRBT2020OutputKey() || !SupportsNativeHDR10Format(2))
+    return 0;
+  return HDR10Y422ScanoutDepth();
 }
 
 unsigned CWinSystemGbmEGLContext::HDR10Reference42210Depth() const
@@ -345,7 +347,7 @@ unsigned CWinSystemGbmEGLContext::HDR10Y422ScanoutDepth() const
       !display->SupportsColorimetry(KODI::UTILS::Colorimetry::BT2020_YCC))
     return 0;
 
-  constexpr auto guard = "DVBRIDGE_HDR10_DEEP_COLOR";
+  const auto* guard = connector->HDR10Property(2);
   if (connector->GetPropertyEnumValue(guard, "YCbCr 4:2:2 12 bits") == 2 &&
       HasLldvRgb16Scanout())
     return 16;
@@ -395,8 +397,12 @@ bool CWinSystemGbmEGLContext::SupportsNativeHDR10Format(unsigned selection) cons
                 : plane->SupportsFormat(DRM_FORMAT_XVYU12_16161616) &&
                   connector->GetPropertyEnumValue("DVBRIDGE_HDR10_DEEP_COLOR", "YCbCr 4:4:4 12 bits XV36") == 5);
   }
+  if (connector->GetPropertyId("CB1_HDR10_422") &&
+      (!connector->GetPropertyEnumValue("color format", "YUV 4:2:2") ||
+       (selection == 3 && !HasLldvRgb10Scanout())))
+    return false;
   if (selection == 3 && display->SupportsYCbCr422() &&
-      connector->GetPropertyEnumValue("DVBRIDGE_HDR10_DEEP_COLOR", "YCbCr 4:2:2 10 bits") == 4)
+      connector->GetPropertyEnumValue(connector->HDR10Property(4), "YCbCr 4:2:2 10 bits") == 4)
     return limits->first <= 10 && limits->second >= 10;
   const unsigned depth = HDR10Y422ScanoutDepth();
   const unsigned carrier = depth == 8 ? 8 : 12;
@@ -406,6 +412,16 @@ bool CWinSystemGbmEGLContext::SupportsNativeHDR10Format(unsigned selection) cons
 }
 
 #ifdef HAVE_DVBRIDGE
+ManualHDR10Formats CWinSystemGbmEGLContext::ReadManualHDR10Formats()
+{
+  auto* connector = m_DRM ? m_DRM->GetConnector() : nullptr;
+  if (!connector || !connector->GetPropertyId("CB1_HDR10_422") ||
+      !connector->SupportsProperty("HDR_OUTPUT_METADATA") || !IsHDRDisplay() ||
+      !SupportsDVOutputMode(false))
+    return {};
+  return {HDR10Reference42210Depth() != 0, HDR10Reference42212Depth() != 0, SupportsDVOutputMode()};
+}
+
 bool CWinSystemGbmEGLContext::PrepareReference444()
 {
   if (!SupportsNativeHDR10Format(4))
@@ -580,9 +596,9 @@ bool CWinSystemGbmEGLContext::StageNativeHDR10(bool force)
         !drm->AddProperty(connector, "Colorspace", *ycc))
       return false;
   }
-  constexpr auto guard = "DVBRIDGE_HDR10_DEEP_COLOR";
-  if (!drm->AddProperty(connector, guard,
-                        y44412 ? 5 : y422Ten ? 4 : y444 ? 3 : NativeHDR10Yuv() ? 2 : 1))
+  const unsigned value = y44412 ? 5 : y422Ten ? 4 : y444 ? 3 : NativeHDR10Yuv() ? 2 : 1;
+  const auto* guard = connector->HDR10Property(value);
+  if (!drm->AddProperty(connector, guard, value))
     return false;
 
   if (NativeHDR10Yuv() && !y444)
@@ -644,7 +660,9 @@ bool CWinSystemGbmEGLContext::RejectHDR10Reference42212(bool requested, bool y44
 {
   if (!requested) return false;
 #ifdef HAVE_DVBRIDGE
-  if (y44412)
+  const auto* connector = m_DRM ? m_DRM->GetConnector() : nullptr;
+  // A 4:2:2-only link has no guarded Auto transport to retry.
+  if (y44412 || (connector && connector->GetPropertyId("CB1_HDR10_422")))
   {
     // Capture mode must not silently retry with a different wire format.
     const auto& strings = CServiceBroker::GetResourcesComponent().GetLocalizeStrings();
@@ -1386,7 +1404,7 @@ bool CWinSystemGbmEGLContext::SetVideoOutput(const VideoPicture* videoPicture)
   {
     auto drm = std::dynamic_pointer_cast<CDRMAtomic>(m_DRM);
     if (!drm || (m_nativeHDMIState.Captured() && !m_nativeHDMIState.Stage(*drm, true)) ||
-        !drm->AddProperty(drm->GetConnector(), "DVBRIDGE_HDR10_DEEP_COLOR", 0))
+        !drm->RestoreHDR10Guard(0))
       return false;
     m_nativeHDMIState.Restored();
     drm->SetColorRangeTransition();

@@ -19,6 +19,17 @@ struct OutputRequest
   bool preferred{};
 };
 
+// Only populated on HDMI connectors exposing manual HDR10 without Auto.
+struct ManualHDR10Formats
+{
+  bool tenBit{}, twelveBit{}, currentTiming{};
+
+  bool Accepts(bool ten, bool twelve, bool allowModeSwitch) const
+  {
+    return (currentTiming || allowModeSwitch) && ((ten && tenBit) || (twelve && twelveBit));
+  }
+};
+
 // Packed 4:2:2 keeps the 12-bit HDMI carrier even for 10 significant bits.
 constexpr unsigned HdrReferenceGuard(unsigned scanout, bool y444)
 {
