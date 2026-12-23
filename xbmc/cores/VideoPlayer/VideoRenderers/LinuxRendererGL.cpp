@@ -2991,7 +2991,8 @@ bool CLinuxRendererGL::RenderShaderUpscaler(int index, int preset, bool rule)
       const bool prepared = !needsAdapter ||
           AdaptExternalInput(gpu, scaler.renderer, scaler.adaptedInput, image, externalSignal, adapted);
       drawn = prepared &&
-          pl_render_image(scaler.renderer, needsAdapter ? &adapted : &image, &output, &params);
+          pl_render_image_rgb_headroom(scaler.renderer, needsAdapter ? &adapted : &image,
+                                       &output, &params);
       const auto errors = pl_renderer_get_errors(scaler.renderer);
       return drawn && !errors.errors && !errors.num_disabled_hooks &&
                  (!compute || scaler.externalPasses.AllExecuted());
