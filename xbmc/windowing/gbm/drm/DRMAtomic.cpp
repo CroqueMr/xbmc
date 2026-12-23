@@ -652,6 +652,64 @@ void CDRMAtomic::FinishRequest(bool accepted)
   m_signalDirty = false;
 }
 
+void CDRMAtomic::CheckLinkStatus()
+{
+  if (!m_connector || !m_crtc || !m_active ||
+      (m_connector->GetType() != "HDMI-A" && m_connector->GetType() != "DP"))
+    return;
+
+  const auto status = m_connector->ReadPropertyValue("link-status");
+  if (status == DRM_MODE_LINK_STATUS_GOOD || !m_connector->EdidBlob())
+    m_linkRecoveryUsed = false;
+  if (status != DRM_MODE_LINK_STATUS_BAD || m_linkRecoveryUsed || m_cb1Pending ||
+      m_cb1Uncertain || HasPendingRequest() || !IsSelectedModeCommitted())
+    return;
+
+  const auto id = m_connector->GetId();
+  const auto edid = m_connector->EdidBlob();
+  const auto crtc = m_crtc->GetCrtcId();
+  const auto property = m_connector->GetPropertyId("link-status");
+  if (!property || !edid || !crtc)
+    return;
+
+  // A hotplug alone never authorizes a modeset. Only one physical probe and
+  // one transaction are allowed until the driver reports GOOD again.
+  m_linkRecoveryUsed = true;
+  std::unique_ptr<drmModeConnector, decltype(&drmModeFreeConnector)> current(
+      drmModeGetConnector(m_fd, id), drmModeFreeConnector);
+  if (!CDRMConnector::HasMode(current.get(), m_committedMode))
+  {
+    CLog::Log(LOGWARNING, "HDMI connector {} lost the active mode, skipping link reset", id);
+    return;
+  }
+  const auto stillBad = [&] {
+    return m_connector->GetId() == id && m_connector->ReadPropertyValue("EDID") == edid &&
+           m_connector->ReadPropertyValue("CRTC_ID") == crtc &&
+           m_connector->ReadPropertyValue("link-status") == DRM_MODE_LINK_STATUS_BAD;
+  };
+  if (!stillBad())
+    return;
+
+  // The KMS link-status transition itself requests a modeset. Keep the
+  // current CRTC, planes, depth and metadata out of the request.
+  std::unique_ptr<drmModeAtomicReq, decltype(&drmModeAtomicFree)> request(
+      drmModeAtomicAlloc(), drmModeAtomicFree);
+  constexpr int flags = DRM_MODE_ATOMIC_ALLOW_MODESET;
+  if (!request ||
+      drmModeAtomicAddProperty(request.get(), id, property, DRM_MODE_LINK_STATUS_GOOD) < 0 ||
+      drmModeAtomicCommit(m_fd, request.get(), flags | DRM_MODE_ATOMIC_TEST_ONLY, nullptr) < 0)
+  {
+    CLog::Log(LOGWARNING, "HDMI connector {} link test failed, errno={}", id, errno);
+    return;
+  }
+  if (!stillBad())
+    return;
+  if (drmModeAtomicCommit(m_fd, request.get(), flags, nullptr) < 0)
+    CLog::Log(LOGWARNING, "HDMI connector {} link reset failed, errno={}", id, errno);
+  else
+    CLog::Log(LOGINFO, "HDMI connector {} accepted link reset on CRTC {}", id, crtc);
+}
+
 bool CDRMAtomic::IsSelectedModeCommitted() const
 {
   const auto* mode = m_connector && (m_committedNativeHDR10CTA ||

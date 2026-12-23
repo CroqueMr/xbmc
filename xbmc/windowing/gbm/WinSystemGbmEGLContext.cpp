@@ -32,6 +32,13 @@
 #include "utils/DisplayInfo.h"
 #include "utils/DVBridgeLldv.h"
 #include <thread>
+#include <utility>
+#ifdef HAVE_LIBUDEV
+#include "platform/linux/FDEventMonitor.h"
+#include <libudev.h>
+#include <poll.h>
+#include <sys/stat.h>
+#endif
 #include <linux/sync_file.h>
 #include <sys/ioctl.h>
 #endif
@@ -42,6 +49,77 @@
 
 using namespace KODI::WINDOWING::GBM;
 using namespace KODI::WINDOWING::LINUX;
+
+#if defined(HAVE_DVBRIDGE) && defined(HAVE_LIBUDEV)
+namespace
+{
+bool MatchesHotplug(bool sameCard, const char* hotplug, const char* connector, std::string_view id)
+{
+  return sameCard && hotplug && std::string_view(hotplug) == "1" &&
+         (!connector || connector == id);
+}
+} // namespace
+
+// The FD callback only queues work. It never dereferences a Kodi window or
+// touches KMS. RemoveFD waits for callbacks before releasing the monitor.
+class CWinSystemGbmEGLContext::DrmEvents
+{
+public:
+  DrmEvents(int fd, uint32_t connector) : m_connector(std::to_string(connector))
+  {
+    struct stat status{};
+    if (fstat(fd, &status) != 0 || !S_ISCHR(status.st_mode))
+      return;
+    m_card = status.st_rdev;
+    m_events = CServiceBroker::GetPlatform().GetService<CFDEventMonitor>();
+    if (!m_events || !m_context)
+      return;
+    m_monitor.reset(udev_monitor_new_from_netlink(m_context.get(), "udev"));
+    if (!m_monitor ||
+        udev_monitor_filter_add_match_subsystem_devtype(m_monitor.get(), "drm", nullptr) < 0 ||
+        udev_monitor_enable_receiving(m_monitor.get()) < 0)
+      return;
+    const auto socket = udev_monitor_get_fd(m_monitor.get());
+    if (socket >= 0)
+      m_events->AddFD({socket, POLLIN, OnEvent, this}, m_watch);
+  }
+
+  ~DrmEvents()
+  {
+    if (m_watch >= 0)
+      m_events->RemoveFD(m_watch);
+  }
+
+  bool Take(uint32_t connector)
+  {
+    return m_pending.load() && m_pending.exchange(false) && std::to_string(connector) == m_connector;
+  }
+
+private:
+  static void OnEvent(int, int, short flags, void* context)
+  {
+    if (!(flags & POLLIN))
+      return;
+    auto& self = *static_cast<DrmEvents*>(context);
+    while (auto* event = udev_monitor_receive_device(self.m_monitor.get()))
+    {
+      if (MatchesHotplug(udev_device_get_devnum(event) == self.m_card,
+                         udev_device_get_property_value(event, "HOTPLUG"),
+                         udev_device_get_property_value(event, "CONNECTOR"), self.m_connector))
+        self.m_pending = true;
+      udev_device_unref(event);
+    }
+  }
+
+  std::unique_ptr<udev, decltype(&udev_unref)> m_context{udev_new(), udev_unref};
+  std::unique_ptr<udev_monitor, decltype(&udev_monitor_unref)> m_monitor{nullptr, udev_monitor_unref};
+  std::shared_ptr<CFDEventMonitor> m_events;
+  const std::string m_connector;
+  dev_t m_card{};
+  int m_watch{-1};
+  std::atomic<bool> m_pending{};
+};
+#endif
 
 CWinSystemGbmEGLContext::CWinSystemGbmEGLContext(EGLenum platform,
                                              const std::string& platformExtension)
@@ -128,6 +206,10 @@ bool CWinSystemGbmEGLContext::InitWindowSystemEGL(EGLint renderableType, EGLint 
     return false;
   }
 
+#if defined(HAVE_DVBRIDGE) && defined(HAVE_LIBUDEV)
+  if (auto* port = m_DRM->GetConnector())
+    m_drmEvents = std::make_unique<DrmEvents>(m_DRM->GetFileDescriptor(), port->GetId());
+#endif
   m_renderableType = renderableType;
   m_lldvRgb10Visuals.clear();
   // The DV bridge draws on GLES 3 and desktop GL
@@ -395,17 +477,41 @@ void CWinSystemGbmEGLContext::TraceHDMI(bool afterFlip)
     m_hdmiTrace = {};
 }
 
+bool CWinSystemGbmEGLContext::MessagePump()
+{
+  // Serialize all KMS access on the application thread between frames. The
+  // existing timed EDID checks cover drivers without hotplug notification.
+  auto* port = m_DRM ? m_DRM->GetConnector() : nullptr;
+  if (!port)
+    return false;
+#ifdef HAVE_LIBUDEV
+  if (m_drmEvents && m_drmEvents->Take(port->GetId()))
+  {
+    m_videoSinkChanged |= RefreshDisplayInfoForVideo();
+    m_checkLink = true;
+  }
+#endif
+  if (std::exchange(m_checkLink, false))
+  {
+    if (auto drm = std::dynamic_pointer_cast<CDRMAtomic>(m_DRM))
+      drm->CheckLinkStatus();
+  }
+  return false;
+}
+
 bool CWinSystemGbmEGLContext::RefreshVideoSink(bool canCheckStop, bool startupEdid, bool playerLed)
 {
   using namespace std::chrono_literals;
   if (canCheckStop && CheckStoppedTVLedLink())
     m_lldvEdidRefresh.Set(0ms);
+  const bool changed = std::exchange(m_videoSinkChanged, false);
   if (!m_lldvEdidRefresh.IsTimePast())
-    return false;
+    return changed;
 
   const bool recovering = m_tvLedEdidRecovery.Polling(DVBRIDGE::DiagnosticNowMs());
   m_lldvEdidRefresh.Set(startupEdid || recovering ? 100ms : playerLed ? 1000ms : 3000ms);
-  return RefreshDisplayInfoForVideo() || (startupEdid && GetDisplayInfo());
+  m_checkLink = true;
+  return RefreshDisplayInfoForVideo() || changed || (startupEdid && GetDisplayInfo());
 }
 
 bool CWinSystemGbmEGLContext::CheckStoppedTVLedLink()
@@ -1509,6 +1615,10 @@ bool CWinSystemGbmEGLContext::CompleteDVOutputSurface(bool submitted)
 bool CWinSystemGbmEGLContext::DestroyWindowSystem()
 {
 #ifdef HAVE_DVBRIDGE
+#ifdef HAVE_LIBUDEV
+  m_drmEvents.reset();
+#endif
+  m_checkLink = m_videoSinkChanged = false;
   if (m_guiDolbyState.Captured() && !LeaveGuiOutputForModeset())
     CLog::Log(LOGWARNING, "CB1 GUI Dolby transport could not be retired before DRM shutdown");
   m_guiDolbyState.Restored();

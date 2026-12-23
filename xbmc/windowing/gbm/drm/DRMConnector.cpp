@@ -97,6 +97,24 @@ CDRMConnector::CDRMConnector(int fd, uint32_t connector)
                              std::to_string(m_connector->connector_id));
 }
 
+bool CDRMConnector::HasMode(const drmModeConnector* connector, const drmModeModeInfo& mode)
+{
+  if (!connector || connector->connection != DRM_MODE_CONNECTED || connector->count_modes <= 0 ||
+      !connector->modes)
+    return false;
+
+  return std::any_of(connector->modes, connector->modes + connector->count_modes,
+                     [&mode](const drmModeModeInfo& candidate) {
+                       return candidate.clock == mode.clock && candidate.hdisplay == mode.hdisplay &&
+                              candidate.hsync_start == mode.hsync_start &&
+                              candidate.hsync_end == mode.hsync_end && candidate.htotal == mode.htotal &&
+                              candidate.hskew == mode.hskew && candidate.vdisplay == mode.vdisplay &&
+                              candidate.vsync_start == mode.vsync_start &&
+                              candidate.vsync_end == mode.vsync_end && candidate.vtotal == mode.vtotal &&
+                              candidate.vscan == mode.vscan && candidate.flags == mode.flags;
+                     });
+}
+
 bool CDRMConnector::CheckConnector(const drmModeModeInfo& mode)
 {
   const uint32_t id = m_connector->connector_id;
@@ -118,29 +136,13 @@ bool CDRMConnector::CheckConnector(const drmModeModeInfo& mode)
       current.reset(drmModeGetConnector(m_fd, id));
   }
 
-  const auto hasMode = [&mode](const drmModeConnector* connector) {
-    if (!connector || connector->connection != DRM_MODE_CONNECTED || connector->count_modes <= 0 ||
-        !connector->modes)
-      return false;
-
-    return std::any_of(connector->modes, connector->modes + connector->count_modes,
-                       [&mode](const drmModeModeInfo& candidate) {
-                         return candidate.clock == mode.clock && candidate.hdisplay == mode.hdisplay &&
-                                candidate.hsync_start == mode.hsync_start &&
-                                candidate.hsync_end == mode.hsync_end && candidate.htotal == mode.htotal &&
-                                candidate.hskew == mode.hskew && candidate.vdisplay == mode.vdisplay &&
-                                candidate.vsync_start == mode.vsync_start &&
-                                candidate.vsync_end == mode.vsync_end && candidate.vtotal == mode.vtotal &&
-                                candidate.vscan == mode.vscan && candidate.flags == mode.flags;
-                       });
-  };
-  if (hasMode(current.get()))
+  if (HasMode(current.get(), mode))
     return true;
 
   // HPD may restore connected status before a prior failed probe's mode list.
   if (!probed && current && current->connection == DRM_MODE_CONNECTED)
     current.reset(drmModeGetConnector(m_fd, id));
-  return hasMode(current.get());
+  return HasMode(current.get(), mode);
 }
 
 std::string CDRMConnector::GetType()
