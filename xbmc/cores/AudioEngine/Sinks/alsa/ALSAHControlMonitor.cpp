@@ -14,6 +14,44 @@
 
 #include "platform/linux/FDEventMonitor.h"
 
+#include <optional>
+#include <utility>
+
+#include <sys/timerfd.h>
+#include <unistd.h>
+
+namespace
+{
+std::optional<std::vector<uint8_t>> ReadELD(snd_hctl_elem_t* elem)
+{
+  snd_ctl_elem_info_t* info;
+  snd_ctl_elem_info_alloca(&info);
+  if (snd_hctl_elem_info(elem, info) < 0 ||
+      snd_ctl_elem_info_get_type(info) != SND_CTL_ELEM_TYPE_BYTES)
+    return std::nullopt;
+
+  const unsigned size = snd_ctl_elem_info_get_count(info);
+  if (size == 0)
+    return std::vector<uint8_t>{};
+
+  // ALSA byte controls carry at most 512 bytes. Require a complete ELD header.
+  snd_ctl_elem_value_t* value;
+  snd_ctl_elem_value_alloca(&value);
+  if (size < 20 || size > 512 || snd_hctl_elem_read(elem, value) < 0)
+    return std::nullopt;
+
+  const auto* bytes = static_cast<const uint8_t*>(snd_ctl_elem_value_get_bytes(value));
+  // Only fold a complete HDMI ELD. DisplayPort has its own hotplug sequence.
+  const unsigned length = 4u + 4u * bytes[2];
+  const unsigned sadCount = bytes[5] >> 4;
+  const unsigned required = 20u + (bytes[4] & 0x1f) + 3u * sadCount;
+  if ((bytes[0] >> 3) != 2 || (bytes[5] & 0x0c) || !sadCount || length < required || length > size)
+    return std::nullopt;
+
+  return std::vector<uint8_t>(bytes, bytes + size);
+}
+} // namespace
+
 CALSAHControlMonitor::CALSAHControlMonitor() = default;
 
 CALSAHControlMonitor::~CALSAHControlMonitor()
@@ -49,6 +87,16 @@ bool CALSAHControlMonitor::Add(const std::string& ctlHandleName,
     return false;
   }
 
+  snd_hctl_elem_set_callback_private(elem, nullptr);
+  if (interface == SND_CTL_ELEM_IFACE_PCM && name == "ELD")
+  {
+    if (auto bytes = ReadELD(elem); bytes && !bytes->empty())
+    {
+      auto& watch = m_eld[elem];
+      watch.bytes = std::move(*bytes);
+      snd_hctl_elem_set_callback_private(elem, &watch);
+    }
+  }
   snd_hctl_elem_set_callback(elem, HCTLCallback);
 
   return true;
@@ -64,6 +112,7 @@ void CALSAHControlMonitor::Clear()
     snd_hctl_close(it->second.handle);
   }
   m_ctlHandles.clear();
+  m_eld.clear();
 }
 
 void CALSAHControlMonitor::Start()
@@ -85,6 +134,13 @@ void CALSAHControlMonitor::Start()
     }
   }
 
+  for (auto& [elem, watch] : m_eld)
+  {
+    watch.timer = timerfd_create(CLOCK_MONOTONIC, TFD_CLOEXEC | TFD_NONBLOCK);
+    if (watch.timer >= 0)
+      monitoredFDs.emplace_back(watch.timer, POLLIN, ELDTimeout, &watch);
+  }
+
   const auto eventMonitor = CServiceBroker::GetPlatform().GetService<CFDEventMonitor>();
   eventMonitor->AddFDs(monitoredFDs, m_fdMonitorIds);
 }
@@ -96,15 +152,69 @@ void CALSAHControlMonitor::Stop()
   eventMonitor->RemoveFDs(m_fdMonitorIds);
 
   m_fdMonitorIds.clear();
+  for (auto& [elem, watch] : m_eld)
+  {
+    if (watch.timer >= 0)
+      close(watch.timer);
+    watch.timer = -1;
+    watch.pending = false;
+  }
+}
+
+void CALSAHControlMonitor::ELDTimeout(int, int fd, short, void* data)
+{
+  auto& watch = *static_cast<ELDWatch*>(data);
+  uint64_t expirations;
+  if (read(fd, &expirations, sizeof(expirations)) == sizeof(expirations) && watch.pending)
+  {
+    watch.pending = false;
+    CLog::Log(LOGDEBUG, "CALSAHControlMonitor - HDMI ELD remains unavailable");
+    CServiceBroker::GetActiveAE()->DeviceChange();
+  }
+}
+
+bool CALSAHControlMonitor::ELDWatch::IsTransient(snd_hctl_elem_t* elem)
+{
+  if (timer < 0)
+    return false;
+
+  // A modeset can detach an HDA pin for several frames. Bound the wait
+  // from the first empty notification, even if the driver repeats it.
+  const auto current = ReadELD(elem);
+  if (current && current->empty())
+  {
+    constexpr itimerspec timeout{{}, {0, 250'000'000}};
+    if (!pending)
+      pending = timerfd_settime(timer, 0, &timeout, nullptr) == 0;
+    return pending;
+  }
+
+  if (!pending)
+    return false;
+
+  pending = false;
+  const itimerspec stop{};
+  itimerspec remaining{};
+  if (timerfd_settime(timer, 0, &stop, &remaining) < 0 ||
+      (remaining.it_value.tv_sec == 0 && remaining.it_value.tv_nsec == 0) || !current ||
+      *current != bytes)
+    return false;
+
+  CLog::Log(LOGDEBUG, "CALSAHControlMonitor - HDMI ELD restored unchanged");
+  return true;
 }
 
 int CALSAHControlMonitor::HCTLCallback(snd_hctl_elem_t *elem, unsigned int mask)
 {
+  auto* watch = static_cast<ELDWatch*>(snd_hctl_elem_get_callback_private(elem));
+
   /* _REMOVE is a special value instead of a bit and must be checked first */
   if (mask == SND_CTL_EVENT_MASK_REMOVE)
   {
     /* Either the device was removed (which is handled in ALSADeviceMonitor instead)
      * or snd_hctl_close() got called. */
+    if (watch)
+      watch->pending = false;
     return 0;
   }
 
@@ -112,11 +222,8 @@ int CALSAHControlMonitor::HCTLCallback(snd_hctl_elem_t *elem, unsigned int mask)
   {
     CLog::Log(LOGDEBUG, "CALSAHControlMonitor - Monitored ALSA hctl value changed");
 
-    /*
-     * Currently we just re-enumerate on any change.
-     * Custom callbacks for handling other control monitoring may be implemented when needed.
-     */
-    CServiceBroker::GetActiveAE()->DeviceChange();
+    if (!watch || !watch->IsTransient(elem))
+      CServiceBroker::GetActiveAE()->DeviceChange();
   }
 
   return 0;
