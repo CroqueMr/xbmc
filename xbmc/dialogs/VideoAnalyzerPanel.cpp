@@ -783,8 +783,12 @@ void CVideoAnalyzerPanel::Render()
     v.dirty = false;
   }
   CGUITexture::DrawQuad(rect, 0xffffffff, v.texture.get(), nullptr, -1.f);
+  // The default font clip uses physical pixels, but labels use the panel's GUI coordinates.
+  if (!gfx.SetClipRegion(left, top, width, height))
+    return;
   v.panel.heading.Render(left + headingX, top + 27, 0.0f, white, 0, XBFONT_CENTER_Y, 0);
   for (const auto& label : v.panel.labels)
     if (auto* font = g_fontManager.GetFont(label.font))
       CGUITextLayout::DrawText(font, label.x, label.y, label.colour, 0, label.value, label.align);
+  gfx.RestoreClipRegion();
 }
