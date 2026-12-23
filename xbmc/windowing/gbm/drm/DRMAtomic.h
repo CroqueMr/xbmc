@@ -71,6 +71,7 @@ public:
   bool HDR10PlusActive() const { return m_hdr10plusActive; }
   bool TestFramebuffer(struct gbm_bo* bo, bool xv36 = false);
   bool IsSelectedModeCommitted() const;
+  void CheckLinkStatus();
   const drmModeModeInfo* GetCommittedMode() const
   {
     return m_active && m_committedMode.clock ? &m_committedMode : nullptr;
@@ -170,6 +171,7 @@ private:
   uint64_t m_dvSnapshotBlob{0};
   uint32_t m_dvSnapshotConnector{0};
 
+  bool m_linkRecoveryUsed{false};
   bool m_need_modeset{true};
   bool m_commitFellBack{false};
   bool m_colorRangeTransition{false};

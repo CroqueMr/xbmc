@@ -123,6 +123,13 @@ protected:
   CHDMITrace m_hdmiTrace;
   void TraceHDMI(bool afterFlip);
   bool CheckStoppedTVLedLink();
+  bool MessagePump() override;
+#ifdef HAVE_LIBUDEV
+  class DrmEvents;
+  std::unique_ptr<DrmEvents> m_drmEvents;
+#endif
+  bool m_checkLink{false};
+  bool m_videoSinkChanged{false};
   XbmcThreads::EndTime<> m_lldvEdidRefresh;
   bool RefreshVideoSink(bool canCheckStop, bool startupEdid, bool playerLed);
   bool StageNativeHDR10(bool force = false) override;
