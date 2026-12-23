@@ -10,6 +10,19 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class NativeHDR10(unittest.TestCase):
+    def test_shader_upscaler_preserves_limited_rgb(self):
+        for backend in ("GL", "GLES"):
+            with self.subTest(backend=backend):
+                renderer = ROOT / "xbmc/cores/VideoPlayer/VideoRenderers"
+                source = (renderer / f"LinuxRenderer{backend}.cpp").read_text()
+                start = source.index(f"bool CLinuxRenderer{backend}::RenderShaderUpscaler(")
+                start = source.index("const auto draw =", start)
+                end = source.index("const auto errors = pl_renderer_get_errors", start)
+                draw = source[start:end]
+                self.assertIn("pl_render_image_rgb_headroom(scaler.renderer,", draw)
+                if backend == "GLES":
+                    self.assertIn("pl_render_image_cb1_curve(scaler.renderer,", draw)
+
     def test_lookahead_retry_after_display_resume(self):
         source = (ROOT / "xbmc/cores/VideoPlayer/VideoPlayerVideo.cpp").read_text()
         loop = source.index("while (!m_bStop)", source.index("void CVideoPlayerVideo::Process()"))

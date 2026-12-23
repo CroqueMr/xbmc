@@ -35,6 +35,8 @@ on:
       - 'tools/test_video_flip_timing.cpp'
       - 'xbmc/windowing/gbm/VideoFlipTiming.h'
       - 'xbmc/cores/VideoPlayer/VideoRenderers/RenderManager.cpp'
+      - 'xbmc/cores/VideoPlayer/VideoRenderers/LinuxRendererGL.cpp'
+      - 'xbmc/cores/VideoPlayer/VideoRenderers/LinuxRendererGLES.cpp'
       - 'xbmc/dialogs/DVPlaybackModes.cpp'
       - 'xbmc/network/httprequesthandler/HTTPStudioHandler.cpp'
 
