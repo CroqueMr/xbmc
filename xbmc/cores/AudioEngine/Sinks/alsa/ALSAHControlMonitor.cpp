@@ -200,6 +200,14 @@ bool CALSAHControlMonitor::ELDWatch::IsTransient(snd_hctl_elem_t* elem)
       *current != bytes)
     return false;
 
+  // HDA can clear a custom PCM channel map when the pin detaches. Reopen
+  // once the sink is back so ALSA can restore the original channel order.
+  AE::SinkInfo sink;
+  if (!CServiceBroker::GetActiveAE()->GetCurrentSinkInfo(sink) ||
+      (sink.mode == AE::SinkMode::PCM &&
+       sink.format.m_channelLayout != CAEChannelInfo(AE_CH_LAYOUT_2_0)))
+    return false;
+
   CLog::Log(LOGDEBUG, "CALSAHControlMonitor - HDMI ELD restored unchanged");
   return true;
 }

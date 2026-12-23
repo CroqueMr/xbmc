@@ -24,8 +24,22 @@ enum { LOGDEBUG, LOGWARNING, LOGERROR };
 struct CLog { template<class... T> static void Log(T&&...) {} };
 """)
             fixture("ServiceBroker.h", """
+enum AEStdChLayout { AE_CH_LAYOUT_2_0, AE_CH_LAYOUT_5_1, AE_CH_LAYOUT_7_1 };
+using CAEChannelInfo = AEStdChLayout;
+namespace AE {
+enum class SinkMode { Unknown, PCM, Passthrough, Transcoded };
+struct SinkInfo {
+  struct { CAEChannelInfo m_channelLayout = AE_CH_LAYOUT_2_0; } format;
+  SinkMode mode = SinkMode::PCM;
+};
+}
 struct CServiceBroker {
   int changes = 0;
+  AE::SinkInfo sink;
+  bool GetCurrentSinkInfo(AE::SinkInfo& result) {
+    result = sink;
+    return result.mode != AE::SinkMode::Unknown;
+  }
   void DeviceChange() { ++changes; }
   static CServiceBroker* GetActiveAE() { static CServiceBroker ae; return &ae; }
   static CServiceBroker& GetPlatform() { return *GetActiveAE(); }
@@ -143,6 +157,28 @@ int main() {
     assert(changes == 0);
   }
   assert(!poller->dispatch(350));
+  auto& sink = CServiceBroker::GetActiveAE()->sink;
+  for (auto layout : {AE_CH_LAYOUT_5_1, AE_CH_LAYOUT_7_1}) {
+    start();
+    sink.format.m_channelLayout = layout;
+    a.event(0);
+    assert(changes == 0);
+    a.event(ELD_SIZE);
+    assert(changes == 1); // The HDMI pin can lose its PCM channel map.
+  }
+  start();
+  for (auto mode : {AE::SinkMode::Passthrough, AE::SinkMode::Transcoded}) {
+    sink.mode = mode;
+    a.event(0);
+    a.event(ELD_SIZE);
+    assert(changes == 0);
+  }
+  sink.mode = AE::SinkMode::Unknown;
+  a.event(0);
+  a.event(ELD_SIZE);
+  assert(changes == 1);
+  sink = {};
+  start();
   a.event(0);
   a.event(0);
   assert(changes == 0);
