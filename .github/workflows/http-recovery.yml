@@ -4,6 +4,8 @@ on:
     paths:
       - '.github/workflows/http-recovery.yml'
       - 'tools/test_http_recovery.py'
+      - 'xbmc/network/NetworkServices.*'
+      - 'xbmc/network/WebServer.*'
       - 'xbmc/filesystem/CacheStrategy.*'
       - 'xbmc/filesystem/CircularCache.*'
       - 'xbmc/filesystem/FileCache.*'
