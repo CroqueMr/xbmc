@@ -213,7 +213,8 @@ public:
   {
     return HasDVBridgeScreenshot() && m_sdrConversion;
   }
-  bool ReadDVBridgeScreenshot(KODI::RENDERING::CAPTURE::ReadbackBuffer& out, bool videoOnly = false);
+  bool ReadDVBridgeScreenshot(KODI::RENDERING::CAPTURE::ReadbackBuffer& out, bool videoOnly = false,
+                             KODI::RENDERING::CAPTURE::StudioReferenceCarrier* deferred = nullptr);
   bool ReadScaledDVBridgeScreenshot(KODI::RENDERING::CAPTURE::ReadbackBuffer& out,
                                     unsigned int width, unsigned int height);
   KODI::RENDERING::CAPTURE::StudioFrameIdentity StudioScreenshotIdentity();

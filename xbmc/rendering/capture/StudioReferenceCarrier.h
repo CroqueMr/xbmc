@@ -5,23 +5,32 @@
 #include "cores/VideoPlayer/VideoRenderers/DVBridgeScreenshot.h"
 
 #include <future>
+#include <limits>
 
 namespace KODI::RENDERING::CAPTURE
 {
 // Operate exclusively on owned CPU pixels and copied matrices. No renderer,
 // GL context or metadata object is retained across presentation.
-inline bool DecodeStudioReferenceCarrier(CaptureResult& result)
+inline bool DecodeReferenceCarrier(CaptureResult& result)
 {
   if (!result.referenceCarrier.pending)
     return result.colorEncodingVerified;
   if (!result.pixels || !result.width || !result.height ||
-      result.width > StudioCaptureWidth || result.height > StudioCaptureHeight ||
+      result.width > std::numeric_limits<int>::max() / 8 ||
+      result.height > std::numeric_limits<size_t>::max() / (size_t(result.width) * 8) ||
       (result.width & 1) ||
       result.format != AV_PIX_FMT_RGBA || result.stride != -static_cast<int>(result.width * 4))
     return false;
 
   const auto raw = result.pixels;
   CScopedCapturePixels source(*raw);
+  if (!source.data())
+    return false;
+  const auto& crop = result.referenceCarrier;
+  if (crop.cropWidth && (!crop.cropHeight || crop.cropX >= result.width ||
+      crop.cropY >= result.height || crop.cropWidth > result.width - crop.cropX ||
+      crop.cropHeight > result.height - crop.cropY))
+    return false;
   auto rgb = std::make_unique<uint8_t[]>(static_cast<size_t>(result.width) * result.height * 8);
   const auto* carrier = source.data();
   auto* pixels = reinterpret_cast<uint16_t*>(rgb.get());
@@ -49,11 +58,22 @@ inline bool DecodeStudioReferenceCarrier(CaptureResult& result)
     return false;
   if (lower.valid() && !lower.get())
     return false;
-  result.pixels = std::make_shared<CHeapCapturePixels>(std::move(rgb));
   result.stride = -static_cast<int>(result.width * 8);
+  const size_t offset = (size_t(crop.cropY) * result.width + crop.cropX) * 8;
+  result.pixels = std::make_shared<CHeapCapturePixels>(std::move(rgb), offset);
+  if (crop.cropWidth)
+  {
+    result.width = crop.cropWidth;
+    result.height = crop.cropHeight;
+  }
   result.format = AV_PIX_FMT_RGBA64LE;
   result.colorEncodingVerified = true;
   result.referenceCarrier = {};
   return true;
+}
+inline bool DecodeStudioReferenceCarrier(CaptureResult& result)
+{
+  return result.width <= StudioCaptureWidth && result.height <= StudioCaptureHeight &&
+         DecodeReferenceCarrier(result);
 }
 } // namespace KODI::RENDERING::CAPTURE

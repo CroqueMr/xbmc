@@ -4286,7 +4286,8 @@ bool KODI::WINDOWING::GBM::IsDVBridgeScreenshotSDR(CWinSystemBase& window)
   return gbm && gbm->IsDVBridgeScreenshotSDR();
 }
 
-bool CWinSystemGbmGLContext::ReadDVBridgeScreenshot(KODI::RENDERING::CAPTURE::ReadbackBuffer& out, bool videoOnly)
+bool CWinSystemGbmGLContext::ReadDVBridgeScreenshot(KODI::RENDERING::CAPTURE::ReadbackBuffer& out, bool videoOnly,
+    KODI::RENDERING::CAPTURE::StudioReferenceCarrier* deferred)
 {
   if (!m_dvFrame || !m_dvBridge)
   {
@@ -4302,13 +4303,14 @@ bool CWinSystemGbmGLContext::ReadDVBridgeScreenshot(KODI::RENDERING::CAPTURE::Re
   // The other DV outputs have a packed carrier or display-linear RGB. Neither is BT.2020 PQ.
   if (videoOnly && !m_hdrConversion && !m_dvBridge->UsesMasterSourceCarrier())
     return false;
-  return m_dvBridge->ReadScreenshot(out, videoOnly);
+  return m_dvBridge->ReadScreenshot(out, videoOnly, 0, 0, deferred);
 }
 
-bool KODI::WINDOWING::GBM::ReadDVBridgeScreenshot(CWinSystemBase& window, KODI::RENDERING::CAPTURE::ReadbackBuffer& out, bool videoOnly)
+bool KODI::WINDOWING::GBM::ReadDVBridgeScreenshot(CWinSystemBase& window, KODI::RENDERING::CAPTURE::ReadbackBuffer& out, bool videoOnly,
+    KODI::RENDERING::CAPTURE::StudioReferenceCarrier* deferred)
 {
   auto* gbm = dynamic_cast<CWinSystemGbmGLContext*>(&window);
-  return gbm && gbm->ReadDVBridgeScreenshot(out, videoOnly);
+  return gbm && gbm->ReadDVBridgeScreenshot(out, videoOnly, deferred);
 }
 
 bool CWinSystemGbmGLContext::ReadScaledDVBridgeScreenshot(KODI::RENDERING::CAPTURE::ReadbackBuffer& out,

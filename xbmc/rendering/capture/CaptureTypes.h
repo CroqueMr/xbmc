@@ -73,6 +73,8 @@ struct CaptureSpec
   //! Studio is strictly background priority; ordinary screenshots win.
   bool studio{false};
   bool studioPeak{false};
+  // File captures can reconstruct a native DV carrier on their callback worker.
+  bool deferReferenceCarrier{false};
 };
 
 struct StudioFrameIdentity
@@ -108,13 +110,15 @@ private:
   std::array<float, 3> peak{};
 };
 
-// Studio can deliver a confirmed raw DV carrier to its consumer without
+// Captures can deliver an owned raw DV carrier to their consumer without
 // doing the CPU color conversion on the presentation thread.
 struct StudioReferenceCarrier
 {
   std::array<float, 12> decode{};
   std::array<float, 9> linear{};
   bool pending{false};
+  // Optional video-only crop, in memory row order after carrier reconstruction.
+  unsigned cropX{}, cropY{}, cropWidth{}, cropHeight{};
 };
 
 struct CaptureResult

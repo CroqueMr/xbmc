@@ -4,7 +4,7 @@
 #include <array>
 
 class CWinSystemBase;
-namespace KODI::RENDERING::CAPTURE { struct ReadbackBuffer; struct StudioFrameIdentity; }
+namespace KODI::RENDERING::CAPTURE { struct ReadbackBuffer; struct StudioFrameIdentity; struct StudioReferenceCarrier; }
 
 namespace KODI::WINDOWING::GBM
 {
@@ -19,5 +19,6 @@ float StudioSourcePeak(CWinSystemBase& window, const KODI::RENDERING::CAPTURE::S
 std::array<float, 3> StudioDynamicPeak(CWinSystemBase& window, const KODI::RENDERING::CAPTURE::StudioFrameIdentity& id);
 float StudioOutputPeak(CWinSystemBase& window, const KODI::RENDERING::CAPTURE::StudioFrameIdentity& id);
 bool ReadDVBridgeScreenshot(CWinSystemBase& window, KODI::RENDERING::CAPTURE::ReadbackBuffer& out,
-                            bool videoOnly = false);
+                            bool videoOnly = false,
+                            KODI::RENDERING::CAPTURE::StudioReferenceCarrier* deferred = nullptr);
 }
