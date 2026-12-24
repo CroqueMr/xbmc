@@ -66,6 +66,7 @@ public:
     m_trueHdDialnorm = trueHd;
     m_dtsDialnorm = dts;
   }
+  void SetAtmosDialnorm(bool value) { m_atmosDialnorm = value; }
   void SetCoreOnly(bool value) { m_coreOnly = value; }
   /*!
    \brief Only sync on streams of the same family (AC3/E-AC3, DTS, TrueHD) as type.
@@ -113,6 +114,7 @@ private:
   AVCRC m_crcTrueHD[1024];  /* TrueHD crc table */
 
   bool m_dolbyDialnorm = false;
+  bool m_atmosDialnorm = false;
   bool m_knownJoc = false;
   bool m_dolbyJocSeen = false;
   bool m_trueHdDialnorm = false;

@@ -28,7 +28,8 @@ TEST(TestCB1SettingsReset, IncludesOnlyExplicitlyOwnedSettingsOutsideDvbridge)
                          "subtitles.bitmapoffset", "subtitles.bitmapzoom",
                          "subtitles.bitmapsdrbrightness", "subtitles.bitmapsdrsaturation",
                          "subtitles.bitmaphdrbrightness", "subtitles.bitmaphdrsaturation",
-                         "audiooutput.dolbydialnorm", "audiooutput.truehddialnorm",
+                         "audiooutput.dolbydialnorm", "audiooutput.atmosdialnorm",
+                         "audiooutput.truehddialnorm",
                          "audiooutput.dtsdialnorm", "videoscreen.colorrange",
                          "videoscreen.colorformat", "videoscreen.maxbpc", "debug.cb1logdetail"})
     EXPECT_TRUE(CB1::IsResettableSetting(id, SettingType::Integer)) << id;
