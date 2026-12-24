@@ -362,6 +362,24 @@ CAEStreamInfo::DataType CAudioSinkAE::GetPassthroughStreamType(AVCodecID codecId
       break;
 
     case AV_CODEC_ID_DTS:
+      format.m_streamInfo.m_sampleRate = samplerate;
+      if (profile == AV_PROFILE_UNKNOWN)
+      {
+        const auto supports = [&format](CAEStreamInfo::DataType type)
+        {
+          format.m_streamInfo.m_type = type;
+          return CServiceBroker::GetActiveAE()->SupportsRaw(format);
+        };
+        // A bounded demuxer probe can finish before the first DTS packet.
+        // Leave HD detection to the stream parser only if every possible
+        // DTS format is enabled and supported by the selected sink.
+        if (supports(CAEStreamInfo::STREAM_TYPE_DTSHD) &&
+            supports(CAEStreamInfo::STREAM_TYPE_DTSHD_MA) &&
+            supports(CAEStreamInfo::STREAM_TYPE_DTS_512) &&
+            supports(CAEStreamInfo::STREAM_TYPE_DTS_1024) &&
+            supports(CAEStreamInfo::STREAM_TYPE_DTS_2048))
+          return CAEStreamInfo::STREAM_TYPE_DTSHD;
+      }
       if (profile == AV_PROFILE_DTS_HD_HRA)
         format.m_streamInfo.m_type = CAEStreamInfo::STREAM_TYPE_DTSHD;
       else if (profile == AV_PROFILE_DTS_HD_MA || profile == AV_PROFILE_DTS_HD_MA_X ||
@@ -369,7 +387,6 @@ CAEStreamInfo::DataType CAudioSinkAE::GetPassthroughStreamType(AVCodecID codecId
         format.m_streamInfo.m_type = CAEStreamInfo::STREAM_TYPE_DTSHD_MA;
       else
         format.m_streamInfo.m_type = CAEStreamInfo::STREAM_TYPE_DTSHD_CORE;
-      format.m_streamInfo.m_sampleRate = samplerate;
       break;
 
     case AV_CODEC_ID_TRUEHD:
