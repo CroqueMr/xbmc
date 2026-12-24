@@ -25,7 +25,6 @@ public:
   static std::string StudioSystemBlocked();
   static void SetStudioLiveAccess(bool allowed);
   static void CancelStudioLiveEdit();
-  static bool ConfigureProfile();
   static std::string DefaultPlaybackLabel();
   static DVBRIDGE::OutputSelectors EffectivePlaybackDefaults();
   static DVBRIDGE::OutputTransport DefaultDolbyVisionTransport();
@@ -36,7 +35,5 @@ public:
   void OnSettingsLoaded() override;
   bool OnSettingChanging(const std::shared_ptr<const CSetting>& setting) override;
   void OnSettingChanged(const std::shared_ptr<const CSetting>& setting) override;
-private:
-  int m_expertBlackPreset{};
 };
 #endif

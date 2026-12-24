@@ -67,10 +67,12 @@ struct DisplayTarget
   double peak{}, black{};
   int gamut{};
 
-  bool Valid() const
+  bool ProfileValid() const
   {
-    return peak >= 50 && peak <= 10000 && black >= 0 && black <= .5 && gamut >= 1 && gamut <= 3;
+    return peak >= 1 && peak <= 10000 && black >= 0 && black <= .5 && gamut >= 1 && gamut <= 3;
   }
+
+  bool Valid() const { return ProfileValid() && peak >= 50; }
   bool operator==(const DisplayTarget& other) const
   {
     return peak == other.peak && black == other.black && gamut == other.gamut;

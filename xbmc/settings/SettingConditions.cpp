@@ -107,23 +107,6 @@ bool HasPowerOffFeature(const std::string& /*condition*/,
   return CServiceBroker::GetPeripherals().SupportsFeature(PERIPHERALS::FEATURE_POWER_OFF);
 }
 
-#ifdef HAVE_DVBRIDGE
-bool UsesAdaptiveProfile(const std::string&, const std::string&, const SettingConstPtr& setting)
-{
-  const auto value = std::dynamic_pointer_cast<const CSettingInt>(setting);
-  if (!value) return false;
-  const bool authored = value->GetId()=="dvbridge.outputmode";
-  if (!authored && value->GetId()!="dvbridge.hdr10source") return false;
-  std::optional<bool> saved;
-  if constexpr (CB1::ToneCurves::AdaptivePresetLab)
-  {
-    const auto profile=CB1::ToneCurves::RunningCurves::Get().ProfileDefaults();
-    saved = authored ? profile.authored : profile.generated;
-  }
-  return DVBRIDGE::AdaptiveDefault(authored,value->GetValue(),saved).value_or(false);
-}
-#endif
-
 bool HasSystemSdrPeakLuminance(const std::string& /*condition*/,
                                const std::string& /*value*/,
                                const SettingConstPtr& /*setting*/)
@@ -489,13 +472,10 @@ void CSettingConditions::Initialize()
 #endif
 
 #ifdef HAVE_DVBRIDGE
-  m_complexConditions.try_emplace("cb1usesadaptiveprofile", UsesAdaptiveProfile);
-#ifdef HAVE_DVBRIDGE
   m_complexConditions.try_emplace("cb1useslldvoutput",
       [](const std::string&, const std::string&, const SettingConstPtr&) {
         return CDVPlaybackModes::UsesLldvDefault();
       });
-#endif
 #endif
   // add complex conditions
 

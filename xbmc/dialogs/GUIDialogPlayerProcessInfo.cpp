@@ -707,8 +707,10 @@ void CGUIDialogPlayerProcessInfo::RefreshInfo()
     SetProperty("DV.OutputStage", transaction ?
         std::string(data.transaction.stage) : "");
     SetProperty("DV.ReferenceWarning", data.referenceWarning ? Text(41619) : "");
-    SetProperty("DV.TVProfile", lldv ? StringUtils::Format("EDID v{} / {:.0f} nits",
-        data.output.lldv->edidVersion, data.output.target) : active && data.output.effective==8 ?
+    SetProperty("DV.TVProfile", lldv ?
+        (data.output.lldv->manualTarget ? StringUtils::Format("{} / {:.0f} nits", Text(43877), data.output.target) :
+         StringUtils::Format("EDID v{} / {:.0f} nits", data.output.lldv->edidVersion, data.output.target)) :
+        active && data.output.effective==8 ?
         StringUtils::Format("{} / {:g} nits / {:g}",
             data.output.gamut == 3 ? "BT.2020" : "BT.709", data.output.target, data.output.sdrGamma) :
         active && (data.output.effective==3 || data.output.effective==4 || data.output.effective==6) ?

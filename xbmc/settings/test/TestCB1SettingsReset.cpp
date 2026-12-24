@@ -17,7 +17,9 @@ TEST(TestCB1SettingsReset, ResetsAllOwnedValuesExceptTvCalibration)
 
   for (const auto* id : {"dvbridge.tvpeak", "dvbridge.tvpanel", "dvbridge.tvgamut",
                          "dvbridge.expertpeak", "dvbridge.expertgamut", "dvbridge.expertblack",
-                         "dvbridge.expertblackcustom", "dvbridge.expertblackcustomset"})
+                         "dvbridge.expertblackcustom", "dvbridge.expertblackcustomset", "dvbridge.displaytargetpeak",
+                         "dvbridge.displaytargetblack", "dvbridge.displaytargetgamut",
+                         "dvbridge.displaytargetlldv", "dvbridge.tvprofilemigrated"})
     EXPECT_FALSE(CB1::IsResettableSetting(id, SettingType::Integer)) << id;
 }
 

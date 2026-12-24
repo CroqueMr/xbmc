@@ -10,6 +10,8 @@
 #ifdef HAVE_DVBRIDGE
 #include <algorithm>
 #include <charconv>
+#include <cmath>
+#include <limits>
 #include <optional>
 #endif
 #ifdef HAVE_DVBRIDGE
@@ -230,6 +232,94 @@ namespace
 constexpr auto FOLDER_RULE = "videoplayer.upscalerfolderrule";
 constexpr auto UPSCALING_MIGRATED = "videoplayer.upscalingmigrated";
 
+void MigrateTVProfile(const TiXmlElement& root, std::unique_ptr<TiXmlElement>& migrated)
+{
+  const auto find = [&](std::string_view id) -> const TiXmlElement* {
+    for (const auto* row = root.FirstChildElement("setting"); row;
+         row = row->NextSiblingElement("setting"))
+      if (row->Attribute("id") && row->Attribute("id") == id)
+        return row;
+    return nullptr;
+  };
+  const auto value = [&](const char* id) -> std::string_view {
+    const auto* row = find(id);
+    return row && row->GetText() && std::string_view(row->Attribute("default") ?
+               row->Attribute("default") : "") != "true" ? row->GetText() : "";
+  };
+  if (value("dvbridge.tvprofilemigrated") == "true" ||
+      (!find("dvbridge.displaytargetpeak") && !find("dvbridge.expertpeak") &&
+       !find("dvbridge.tvpeak")))
+    return;
+
+  const auto number = [&](const char* id, double fallback = 0.0) {
+    const auto text = value(id);
+    if (text.empty())
+      return fallback;
+    double result{};
+    const auto end = text.data() + text.size();
+    const auto parsed = std::from_chars(text.data(), end, result);
+    return parsed.ec == std::errc{} && parsed.ptr == end && std::isfinite(result) ?
+        result : std::numeric_limits<double>::quiet_NaN();
+  };
+  const auto valid = [](double peak, double black, double gamut, double minimum) {
+    return peak >= minimum && peak <= 10000 && black >= 0 && black <= .5 &&
+        (gamut == 1 || gamut == 2 || gamut == 3);
+  };
+  double peak = number("dvbridge.displaytargetpeak");
+  double black = number("dvbridge.displaytargetblack");
+  double gamut = number("dvbridge.displaytargetgamut", 2);
+  // An existing explicit display target took precedence in the old renderer.
+  // Preserve its exact calibration and the user's existing LLDV override.
+  const bool oldDisplay = valid(peak, black, gamut, 50);
+  if (!oldDisplay)
+  {
+    peak = number("dvbridge.expertpeak");
+    gamut = number("dvbridge.expertgamut", 2);
+    const double preset = number("dvbridge.expertblack");
+    black = preset == 1 ? .005 : preset == 2 ? .05 :
+        preset == 3 ? number("dvbridge.expertblackcustom") : preset == 0 ? 0 : -1;
+    if (!valid(peak, black, gamut, 50))
+    {
+      // Older Adaptive/CM4 installations may only contain the TV peak and gamut.
+      peak = number("dvbridge.tvpeak");
+      gamut = number("dvbridge.tvgamut", 2);
+      black = number("dvbridge.tvpanel") == 2 ? .005 : 0;
+    }
+  }
+
+  if (!migrated)
+    migrated.reset(root.Clone()->ToElement());
+  const auto write = [&](const char* id, const std::string& text) {
+    for (auto* row = migrated->FirstChildElement("setting"); row;
+         row = row->NextSiblingElement("setting"))
+      if (row->Attribute("id") && std::string_view(row->Attribute("id")) == id)
+      {
+        row->Clear();
+        row->RemoveAttribute("default");
+        row->LinkEndChild(new TiXmlText(text.c_str()));
+        return;
+      }
+    auto* row = new TiXmlElement("setting");
+    row->SetAttribute("id", id);
+    row->LinkEndChild(new TiXmlText(text.c_str()));
+    migrated->LinkEndChild(row);
+  };
+  const auto format = [](double number) {
+    char text[64];
+    const auto converted = std::to_chars(text, text + sizeof(text), number);
+    return std::string(text, converted.ptr);
+  };
+
+  if (!oldDisplay && valid(peak, black, gamut, 1))
+  {
+    write("dvbridge.displaytargetpeak", format(peak));
+    write("dvbridge.displaytargetblack", format(black));
+    write("dvbridge.displaytargetgamut", format(gamut));
+  }
+  write("dvbridge.displaytargetlldv", oldDisplay ? "true" : "false");
+  write("dvbridge.tvprofilemigrated", "true");
+}
+
 void MigrateUpscaling(const TiXmlElement& root, std::unique_ptr<TiXmlElement>& migrated)
 {
   using namespace KODI::VIDEO::UPSCALER;
@@ -358,35 +448,7 @@ bool CSettings::Load(const TiXmlElement* root, bool& updated)
         break;
       }
   }
-  // Copy an explicitly stored legacy calibration once. Do not rename/delete
-  // it: Adaptive and CM4 continue to own the original TV preferences.
-  bool hasExpertPeak=false;
-  bool hasExpertGamut=false;
-  const TiXmlElement* legacyPeak=nullptr;
-  const TiXmlElement* legacyGamut=nullptr;
-  for(const auto* setting=root->FirstChildElement("setting");setting;
-      setting=setting->NextSiblingElement("setting"))
-  {
-    const char* id=setting->Attribute("id");
-    if(!id)continue;
-    if(std::string_view(id)=="dvbridge.expertpeak")hasExpertPeak=true;
-    if(std::string_view(id)=="dvbridge.expertgamut")hasExpertGamut=true;
-    if(std::string_view(id)=="dvbridge.tvpeak")legacyPeak=setting;
-    if(std::string_view(id)=="dvbridge.tvgamut")legacyGamut=setting;
-  }
-  if(!hasExpertPeak && legacyPeak && legacyPeak->GetText() &&
-     (!legacyPeak->Attribute("default") || std::string_view(legacyPeak->Attribute("default"))!="true"))
-  {
-    if(!migrated)migrated.reset(root->Clone()->ToElement());
-    for(const auto& entry : {std::pair{legacyPeak,"dvbridge.expertpeak"},
-                            std::pair{legacyGamut,"dvbridge.expertgamut"}})
-    {
-      if(!entry.first || (entry.first==legacyGamut && hasExpertGamut))continue;
-      auto* copy=entry.first->Clone()->ToElement();
-      copy->SetAttribute("id",entry.second);copy->RemoveAttribute("default");
-      migrated->LinkEndChild(copy);
-    }
-  }
+  MigrateTVProfile(*root, migrated);
   if (!hasProcessingPreference && legacyProcessing)
   {
     if (!migrated) migrated.reset(root->Clone()->ToElement());
@@ -984,7 +1046,7 @@ void CSettings::InitializeISettingCallbacks()
 {
 #ifdef HAVE_DVBRIDGE
   GetSettingsManager()->RegisterCallback(&CDVPlaybackModes::GetInstance(),
-      {"dvbridge.processingtweaks","dvbridge.configureprofile","dvbridge.expertblack","dvbridge.expertblackcustom",
+      {"dvbridge.processingtweaks","dvbridge.configureprofile",
        "dvbridge.legacycircuits", "dvbridge.outputmode", "dvbridge.hdr10source",
        "dvbridge.playback", "dvbridge.lldvformat", "dvbridge.sdrgamut", "dvbridge.outputformats",
        "dvbridge.playbackoutputformats", "dvbridge.guioutputmenu",

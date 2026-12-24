@@ -110,7 +110,13 @@ struct OutputPreferences
   double peak{0};
   double expertPeak{}, expertBlack{};
   int expertGamut{};
+  // Stored HDR display calibration. LLDV normally uses the Dolby Vision EDID.
   DisplayTarget displayTarget{};
+  bool useTVProfileForLldv{};
+  DisplayTarget ManualLldvTarget() const
+  {
+    return useTVProfileForLldv && displayTarget.Valid() ? displayTarget : DisplayTarget{};
+  }
   bool hdr10Reference42210{};
   bool hdr10Reference42212{};
   bool hdr10Reference44412{};
@@ -179,7 +185,8 @@ struct OutputPreferences
         processingOptimizations == other.processingOptimizations &&
         ((output!=OutputMode::HDR10 || method!=1) ||
          (expertPeak == other.expertPeak && expertBlack == other.expertBlack && expertGamut == other.expertGamut)) &&
-        displayTarget == other.displayTarget && hdr10Reference42210 == other.hdr10Reference42210 &&
+        displayTarget == other.displayTarget && useTVProfileForLldv == other.useTVProfileForLldv &&
+        hdr10Reference42210 == other.hdr10Reference42210 &&
         hdr10Reference42212 == other.hdr10Reference42212 &&
         hdr10Reference44412 == other.hdr10Reference44412 &&
         (transport!=OutputTransport::LLDV || lldvFormat==other.lldvFormat) &&
@@ -1018,30 +1025,22 @@ inline OutputPreferences ReadOutputTuning()
     next.sdrPeak=settings->GetNumber("dvbridge.sdrpeak");
     next.sdrGamma=settings->GetNumber("dvbridge.sdrgamma");
     next.sdrBlack=settings->GetNumber("dvbridge.sdrblack");
-    {
-      next.expertPeak=settings->GetNumber("dvbridge.expertpeak");
-      next.expertGamut=settings->GetInt("dvbridge.expertgamut");
-      const auto hdrFormat=settings->GetInt("dvbridge.hdr10reference42212");
-      next.hdr10Reference42210=hdrFormat==3;
-      next.hdr10Reference42212=hdrFormat==1;
-      next.hdr10Reference44412=hdrFormat==2;
-      const int black=settings->GetInt("dvbridge.expertblack");
-      next.expertBlack=black==0 ? 0 : black==1 ? 0.005 : black==2 ? 0.05 :
-          black==3 ? settings->GetNumber("dvbridge.expertblackcustom") : -1;
-    }
+    const auto hdrFormat=settings->GetInt("dvbridge.hdr10reference42212");
+    next.hdr10Reference42210=hdrFormat==3;
+    next.hdr10Reference42212=hdrFormat==1;
+    next.hdr10Reference44412=hdrFormat==2;
     const DisplayTarget target{settings->GetNumber("dvbridge.displaytargetpeak"),
                                settings->GetNumber("dvbridge.displaytargetblack"),
                                settings->GetInt("dvbridge.displaytargetgamut")};
-    if (target.Valid())
+    if (target.ProfileValid())
     {
       next.displayTarget = target;
-      next.expertPeak = target.peak;
+      next.peak = next.expertPeak = target.peak;
       next.expertBlack = target.black;
-      next.expertGamut = target.gamut;
+      next.gamut = next.expertGamut = target.gamut;
+      next.useTVProfileForLldv = target.Valid() && settings->GetBool("dvbridge.displaytargetlldv");
     }
-    next.peak = settings->GetNumber("dvbridge.tvpeak");
     next.panel = settings->GetInt("dvbridge.tvpanel");
-    next.gamut = settings->GetInt("dvbridge.tvgamut");
     next.felUpscaling = settings->GetInt("dvbridge.felupscaling");
     next.masterIPT = settings->GetInt("dvbridge.masteroutput")==1;
     next.disableL2Trims = settings->GetBool("dvbridge.disablel2");

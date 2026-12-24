@@ -29396,15 +29396,15 @@ msgid "ArtCNN C4F16"
 msgstr ""
 
 msgctxt "#43877"
-msgid "Display target"
+msgid "TV profile"
 msgstr ""
 
 msgctxt "#43878"
-msgid "Enter a peak from 50 to 10,000 nits and a black level from 0 to 0.5 nits."
+msgid "Enter a peak from 1 to 10,000 nits and a black level from 0 to 0.5 nits."
 msgstr ""
 
 msgctxt "#43879"
-msgid "Used for Dolby Vision LLDV and HDR10 LLDV Reference."
+msgid "Shared by HDR10 LLDV Reference, Adaptive and CM4. LLDV uses the display EDID by default."
 msgstr ""
 
 msgctxt "#43880"
@@ -29424,11 +29424,11 @@ msgid "Not configured"
 msgstr ""
 
 msgctxt "#43884"
-msgid "Edit display target"
+msgid "Edit TV profile"
 msgstr ""
 
 msgctxt "#43885"
-msgid "Stop playback before editing the display target."
+msgid "Stop playback before editing the TV profile."
 msgstr ""
 
 msgctxt "#43900"
@@ -29517,4 +29517,20 @@ msgstr ""
 
 msgctxt "#43921"
 msgid "Dolby Vision LLDV 4:2:2 12-bit (Experimental)"
+msgstr ""
+
+msgctxt "#43922"
+msgid "LLDV target"
+msgstr ""
+
+msgctxt "#43923"
+msgid "Display EDID"
+msgstr ""
+
+msgctxt "#43924"
+msgid "Manual LLDV target requires at least 50 nits."
+msgstr ""
+
+msgctxt "#43925"
+msgid "Remove the saved TV profile?"
 msgstr ""

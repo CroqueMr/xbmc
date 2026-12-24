@@ -24,7 +24,8 @@ constexpr bool IsResettableSetting(std::string_view id, SettingType type)
         "dvbridge.tvpeak", "dvbridge.tvpanel", "dvbridge.tvgamut", "dvbridge.expertpeak",
         "dvbridge.expertgamut", "dvbridge.expertblack", "dvbridge.expertblackcustom",
         "dvbridge.expertblackcustomset", "dvbridge.displaytargetpeak",
-        "dvbridge.displaytargetblack", "dvbridge.displaytargetgamut"};
+        "dvbridge.displaytargetblack", "dvbridge.displaytargetgamut",
+        "dvbridge.displaytargetlldv", "dvbridge.tvprofilemigrated"};
     return std::ranges::find(profile, id) == std::ranges::end(profile);
   }
 

@@ -5063,7 +5063,8 @@ std::optional<CDVBridgeGLES::PlayerLedFrame> CDVBridgeGLES::SubmitPlayerLed(
       m_playerLedTransport,m_playerLedPlan,m_pendingOverlayRevision,
       (m_pendingInfo & CDVPlaybackInfo::FEL) != 0,
       m_requested.L2TrimsDisabled(m_effectiveMode), !m_guiComposed, std::move(m_pendingCurveName),
-      m_pendingCurveId, m_pendingCurveRevision, m_playerLedCircuit};
+      m_pendingCurveId, m_pendingCurveRevision, m_playerLedCircuit,
+      m_requested.ManualLldvTarget().Valid()};
 }
 
 bool CDVBridgeGLES::ConfirmPlayerLed(const PlayerLedFrame& frame,
@@ -5085,6 +5086,7 @@ bool CDVBridgeGLES::ConfirmPlayerLed(const PlayerLedFrame& frame,
   m_committedPacked = frame.withoutGui;
   output->l2TrimsDisabled = frame.l2Disabled && frame.circuit == CB1_DV_DV_LLDV;
   output->playerLedCircuit = frame.circuit;
+  output->lldv->manualTarget = frame.manualTarget;
   if (frame.circuit != CB1_DV_DV_LLDV)
   {
     output->creativeKnown = false;
