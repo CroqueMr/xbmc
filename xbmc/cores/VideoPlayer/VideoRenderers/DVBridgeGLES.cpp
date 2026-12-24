@@ -4385,7 +4385,7 @@ bool CDVBridgeGLES::ReadScreenshot(KODI::RENDERING::CAPTURE::ReadbackBuffer& out
         decode[4 * row + 3] -= color.nonlinear[row][col] * color.offset[col];
       }
     }
-    if (deferred && m_gl)
+    if (deferred && maxWidth && maxHeight && m_gl)
     {
       if (!m_studioGpuPreview)
         m_studioGpuPreview = std::make_unique<StudioGpuPreview>(m_gl->gpu);

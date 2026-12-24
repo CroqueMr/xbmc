@@ -46,7 +46,7 @@ bool CScreenshotSurfaceGLES::Read(const ScreenshotContext& ctx)
     if (!(ctx.maxWidth && ctx.maxHeight
               ? KODI::WINDOWING::GBM::ReadScaledDVBridgeScreenshot(ctx.winSystem, buffer,
                                                                   ctx.maxWidth, ctx.maxHeight)
-              : KODI::WINDOWING::GBM::ReadDVBridgeScreenshot(ctx.winSystem, buffer)))
+              : KODI::WINDOWING::GBM::ReadDVBridgeScreenshot(ctx.winSystem, buffer, false, ctx.deferred)))
       return false;
   }
 #endif

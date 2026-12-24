@@ -14,6 +14,7 @@
 #include "guilib/TextureFormats.h"
 #include "pictures/Picture.h"
 #include "rendering/capture/CaptureConvert.h"
+#include "rendering/capture/StudioReferenceCarrier.h"
 #include "rendering/capture/CaptureHandle.h"
 #include "rendering/capture/CapturePixels.h"
 #include "rendering/capture/CaptureService.h"
@@ -65,11 +66,16 @@ unsigned int CaptureXbFormat(AVPixelFormat format)
 
 // Encode a delivered capture to the destination file; runs on the capture
 // service's callback worker.
-void WriteCapture(const KODI::RENDERING::CAPTURE::CaptureResult& result,
+void WriteCapture(KODI::RENDERING::CAPTURE::CaptureResult result,
                   const std::string& filename,
                   bool displaySDR)
 {
   using namespace KODI::RENDERING::CAPTURE;
+  if (result.referenceCarrier.pending && !DecodeReferenceCarrier(result))
+  {
+    CLog::Log(LOGERROR, "Unable to reconstruct screenshot {}", CURL::GetRedacted(filename));
+    return;
+  }
   CaptureResult converted;
   const bool hdr = result.color.transfer == AVCOL_TRC_SMPTE2084 ||
                    result.color.transfer == AVCOL_TRC_ARIB_STD_B67;
@@ -125,6 +131,7 @@ void CScreenShot::TakeScreenshot(const std::string& filename,
   CaptureSpec spec;
   spec.content = content;
   spec.format = CaptureFormat::NATIVE;
+  spec.deferReferenceCarrier = true;
 
   // failure dispatches an empty result because some consumers must act on
   // it (a bookmark still writes its DB row); here WriteCapture declines it
@@ -174,6 +181,7 @@ void CScreenShot::TakeScreenshot(KODI::RENDERING::CAPTURE::CaptureContent conten
   CaptureSpec spec;
   spec.content = content;
   spec.format = CaptureFormat::NATIVE;
+  spec.deferReferenceCarrier = true;
 
   // Submitted before any filesystem work so the readback grabs the current frame;
   // the folder dialog (when the path is unset), naming, and write all run in the
@@ -215,6 +223,7 @@ void CScreenShot::TakeScreenshotBoth()
   CaptureSpec spec;
   spec.content = CaptureContent::BOTH;
   spec.format = CaptureFormat::NATIVE;
+  spec.deferReferenceCarrier = true;
   auto handle = captureService->Submit(
       spec,
       [composite](const CaptureResult& result)

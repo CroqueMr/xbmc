@@ -14,6 +14,7 @@ extern "C"
 }
 
 class CWinSystemBase;
+namespace KODI::RENDERING::CAPTURE { struct StudioReferenceCarrier; }
 
 //! \brief Subsystem dependencies a capture readback needs, injected so the
 //! surface does not reach for global state.
@@ -22,6 +23,7 @@ struct ScreenshotContext
   CWinSystemBase& winSystem;
   unsigned int maxWidth{0};
   unsigned int maxHeight{0};
+  KODI::RENDERING::CAPTURE::StudioReferenceCarrier* deferred{nullptr};
 };
 
 class IScreenshotSurface
