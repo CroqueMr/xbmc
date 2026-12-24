@@ -149,6 +149,8 @@ struct CaptureResult
   std::array<float, 3> dynamicPeak{}; // Applied scene peak, fallback mastering peak and scene mean.
   StudioReferenceCarrier referenceCarrier;
   bool studioSrgb{false};
+  // Nominal peak of the captured PQ picture, not necessarily its source master.
+  float screenshotPeakNits{0};
 };
 
 } // namespace CAPTURE

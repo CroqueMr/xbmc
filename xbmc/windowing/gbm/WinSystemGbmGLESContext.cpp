@@ -5754,7 +5754,10 @@ bool CWinSystemGbmGLESContext::ReadDVBridgeScreenshot(KODI::RENDERING::CAPTURE::
   // The other DV outputs have a packed carrier or display-linear RGB. Neither is BT.2020 PQ.
   if (videoOnly && !m_hdrConversion && !m_dvBridge->UsesMasterSourceCarrier())
     return false;
-  return m_dvBridge->ReadScreenshot(out, videoOnly, 0, 0, deferred);
+  if (!m_dvBridge->ReadScreenshot(out, videoOnly, 0, 0, deferred))
+    return false;
+  out.screenshotPeakNits = m_dvBridge->ScreenshotPeakNits();
+  return true;
 }
 
 bool KODI::WINDOWING::GBM::ReadDVBridgeScreenshot(CWinSystemBase& window, KODI::RENDERING::CAPTURE::ReadbackBuffer& out, bool videoOnly,

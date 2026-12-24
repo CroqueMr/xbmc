@@ -41,6 +41,8 @@ on:
       - 'xbmc/network/httprequesthandler/HTTPStudioHandler.cpp'
       - 'xbmc/rendering/capture/StudioReferenceCarrier.h'
       - 'xbmc/rendering/capture/CaptureTypes.h'
+      - 'xbmc/rendering/capture/CaptureConvert.*'
+      - 'tools/test_screenshot_tonemap.cpp'
       - 'tools/test_screenshot_carrier.cpp'
 
 permissions:
@@ -51,7 +53,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update -qq && sudo apt-get install -y libegl-dev libgles-dev libegl-mesa0 libgl1-mesa-dri libgtest-dev libavutil-dev libfmt-dev libplacebo-dev glslang-tools
+      - run: sudo apt-get update -qq && sudo apt-get install -y libegl-dev libgles-dev libegl-mesa0 libgl1-mesa-dri libgtest-dev libavutil-dev libswscale-dev libfmt-dev libplacebo-dev glslang-tools
       - run: python3 tools/test_native_hdr10.py -v
       - run: python3 -m unittest -v tools.test_output_signal tools.test_hdmi_trace tools.test_link_recovery
       - name: Check native zoom and playback upscaler selection
@@ -84,3 +86,15 @@ jobs:
         run: |
           g++ -O2 -std=c++20 -Ixbmc tools/test_screenshot_carrier.cpp -pthread -o "$RUNNER_TEMP/screenshot-carrier"
           "$RUNNER_TEMP/screenshot-carrier"
+      - name: Check native PQ screenshot exposure against Hable reference
+        run: |
+          mkdir -p "$RUNNER_TEMP/capture-test/utils"
+          cat > "$RUNNER_TEMP/capture-test/utils/log.h" <<'STUB'
+          #pragma once
+          #define LOGWARNING 0
+          struct CLog { template<class... A> static void LogF(int, const char*, A&&...) {} };
+          STUB
+          g++ -O2 -std=c++20 -I"$RUNNER_TEMP/capture-test" -Ixbmc \
+            tools/test_screenshot_tonemap.cpp xbmc/rendering/capture/CaptureConvert.cpp \
+            $(pkg-config --cflags --libs libswscale libavutil) -o "$RUNNER_TEMP/screenshot-tonemap"
+          "$RUNNER_TEMP/screenshot-tonemap"

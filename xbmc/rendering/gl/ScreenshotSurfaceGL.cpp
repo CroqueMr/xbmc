@@ -69,6 +69,7 @@ bool CScreenshotSurfaceGL::Read(const ScreenshotContext& ctx)
   m_stride = buffer.stride;
   m_format = buffer.format;
   m_colorEncodingVerified = buffer.colorEncodingVerified;
+  m_screenshotPeakNits = buffer.screenshotPeakNits;
   m_buffer = reinterpret_cast<unsigned char*>(buffer.pixels.release());
   return m_buffer != nullptr;
 }

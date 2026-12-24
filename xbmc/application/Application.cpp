@@ -919,6 +919,7 @@ void ServiceCaptureTaps(CApplicationPlayer& player, StudioCaptureDelivery& studi
   result.stride = surface->GetStride();
   result.format = surface->GetFormat();
   result.colorEncodingVerified = surface->IsColorEncodingVerified();
+  result.screenshotPeakNits = surface->GetScreenshotPeakNits();
   result.color = GetOutputColorMetadata(*winSystem);
   result.content = CaptureContent::COMPOSITE; // this tap is the composite half
 
