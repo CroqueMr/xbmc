@@ -37,7 +37,7 @@ constexpr bool IsResettableSetting(std::string_view id, SettingType type)
       "subtitles.bitmapauthoring", "subtitles.bitmapplacement", "subtitles.bitmapoffset",
       "subtitles.bitmapzoom", "subtitles.bitmapsdrbrightness", "subtitles.bitmapsdrsaturation",
       "subtitles.bitmaphdrbrightness", "subtitles.bitmaphdrsaturation", "audiooutput.dolbydialnorm",
-      "audiooutput.truehddialnorm", "audiooutput.dtsdialnorm", "videoscreen.colorrange",
+      "audiooutput.atmosdialnorm", "audiooutput.truehddialnorm", "audiooutput.dtsdialnorm", "videoscreen.colorrange",
       "videoscreen.colorformat", "videoscreen.maxbpc", "debug.cb1logdetail"};
   return std::ranges::find(owned, id) != std::ranges::end(owned);
 }

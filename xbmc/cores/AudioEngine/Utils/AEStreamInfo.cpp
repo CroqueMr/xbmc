@@ -450,7 +450,7 @@ bool Eac3HasJoc(const uint8_t* data, unsigned int size)
   return false;
 }
 
-bool NeutralizeDolbyFrame(uint8_t* frame, unsigned int size, bool dependent)
+bool NeutralizeDolbyFrame(uint8_t* frame, unsigned int size, bool dependent, bool joc)
 {
   if (size < 12 || frame[0] != 0x0b || frame[1] != 0x77)
     return false;
@@ -499,25 +499,30 @@ bool NeutralizeDolbyFrame(uint8_t* frame, unsigned int size, bool dependent)
         (rateCode == 3 && code == 3))
       return false;
     const unsigned int blocks = rateCode == 3 ? 6 : AC3BlkCod[code];
-    if (!ReadEac3BsiWithoutExtensions(bits, mode, (frame[4] & 1) != 0, rateCode,
-                                     blocks, streamType))
-      return false;
+    if (!joc)
+    {
+      if (!ReadEac3BsiWithoutExtensions(bits, mode, (frame[4] & 1) != 0, rateCode,
+                                       blocks, streamType))
+        return false;
 
-    // Skip fields and auxiliary data can carry protected EMDF even without JOC.
-    // Recalculating CRC2 cannot repair protection that covers the original dialnorm.
-    if (!bits.Skip(blocks == 6 ? 10 : 8) || bits.Read(1) || !bits.Valid() ||
-        (frame[size - 3] & 0x02)) // skipflde and auxdatae, ETSI TS 102 366 Annex E
-      return false;
+      // Skip fields and auxiliary data can carry protected EMDF even without JOC.
+      // Recalculating CRC2 cannot repair protection that covers the original dialnorm.
+      if (!bits.Skip(blocks == 6 ? 10 : 8) || bits.Read(1) || !bits.Valid() ||
+          (frame[size - 3] & 0x02)) // skipflde and auxdatae, ETSI TS 102 366 Annex E
+        return false;
+    }
   }
 
   const AVCRC* crcContext = av_crc_get_table(AV_CRC_16_ANSI);
   if (av_crc(crcContext, 0, frame + 2, size - 2) != 0)
     return false;
-  if (firstValue == 31 && secondValue == 31)
+  // For explicitly enabled DD+ Atmos, follow Pannal's independent-substream
+  // approach. Leave dependent object-audio data and its dialnorm intact.
+  if ((joc && dependent) || (firstValue == 31 && (joc || secondValue == 31)))
     return true;
 
   SetHeaderBits(frame, first, 5, 31);
-  if (!mode)
+  if (!mode && !joc)
     SetHeaderBits(frame, second, 5, 31);
 
   // E-AC-3 protects everything after the sync word. AC-3 splits the frame at 5/8.
@@ -542,13 +547,14 @@ bool NeutralizeDolbyFrame(uint8_t* frame, unsigned int size, bool dependent)
   return true;
 }
 
-void NeutralizeDolbyDialnorm(uint8_t* packet, const uint8_t* original, unsigned int size)
+void NeutralizeDolbyDialnorm(uint8_t* packet, const uint8_t* original, unsigned int size, bool joc)
 {
   if (size < 12)
     return;
   if ((packet[5] >> 3) <= 10)
   {
-    NeutralizeDolbyFrame(packet, size, false);
+    if (!joc)
+      NeutralizeDolbyFrame(packet, size, false, false);
     return;
   }
 
@@ -561,7 +567,7 @@ void NeutralizeDolbyDialnorm(uint8_t* packet, const uint8_t* original, unsigned 
     const unsigned int bytes = 2 * ((((frame[2] & 7) << 8) | frame[3]) + 1);
     const bool finalDependent = (frame[6] & 0x20) != 0; // compre, ETSI TS 102 366 E.2.8.5
     if (bytes > size - offset || (offset && finalDependent != (bytes == size - offset)) ||
-        !NeutralizeDolbyFrame(frame, bytes, offset != 0))
+        !NeutralizeDolbyFrame(frame, bytes, offset != 0, joc))
       break;
     offset += bytes;
   }
@@ -759,10 +765,11 @@ void CAEStreamParser::GetPacket(uint8_t** buffer, unsigned int* bufferSize)
     memcpy(*buffer, m_buffer, size);
     if (!m_dolbyJocSeen && m_info.m_type == CAEStreamInfo::STREAM_TYPE_EAC3)
       m_dolbyJocSeen = m_knownJoc || Eac3HasJoc(m_buffer, size);
-    if (m_dolbyDialnorm && !m_knownJoc && !m_dolbyJocSeen &&
+    const bool joc = m_knownJoc || m_dolbyJocSeen;
+    if ((joc ? m_atmosDialnorm : m_dolbyDialnorm) &&
         (m_info.m_type == CAEStreamInfo::STREAM_TYPE_AC3 ||
          m_info.m_type == CAEStreamInfo::STREAM_TYPE_EAC3))
-      NeutralizeDolbyDialnorm(*buffer, m_buffer, size);
+      NeutralizeDolbyDialnorm(*buffer, m_buffer, size, joc);
     else if (m_trueHdDialnorm && m_info.m_type == CAEStreamInfo::STREAM_TYPE_TRUEHD)
       NeutralizeTrueHdDialnorm(*buffer, size);
     else if (m_dtsDialnorm && m_info.m_type >= CAEStreamInfo::STREAM_TYPE_DTS_512 &&

@@ -27,11 +27,12 @@ int main()
   neutral[126] = 0x48;
   neutral[127] = 0xb1;
 
-  auto check = [&](bool enabled, bool joc, const auto& expected)
+  auto check = [&](bool enabled, bool joc, const auto& expected, bool atmos = false)
   {
     CAEStreamParser parser;
     parser.SetExpectedType(CAEStreamInfo::STREAM_TYPE_EAC3);
     parser.SetDialnorm(enabled, joc, false, false);
+    parser.SetAtmosDialnorm(atmos);
     uint8_t* output = nullptr;
     unsigned int size = 0;
     for (unsigned int offset = 0; offset < packet.size() && !size; offset += 16)
@@ -45,8 +46,13 @@ int main()
   check(false, false, packet);
   check(true, true, packet);
   check(true, false, neutral);
+  auto neutralAtmos = packet;
+  std::copy_n(neutral.begin(), 64, neutralAtmos.begin());
+  check(false, true, neutralAtmos, true);
+  check(false, false, packet, true);
   packet.back() ^= 1;
   check(true, false, packet);
+  check(false, true, packet, true);
 
   // Standalone 5.1 with a second primary for lookahead. Rewriting the first
   // would produce the sync word 0x0b77 as CRC without the reserved-bit escape.
