@@ -79,6 +79,7 @@ struct VideoProcessingInfo
     uint32_t connectorId{};
     uint64_t edidGeneration{};
     unsigned transportBit{};
+    bool manualTarget{};
   };
   struct Output
   {

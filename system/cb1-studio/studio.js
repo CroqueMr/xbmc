@@ -212,7 +212,6 @@ function playbackDefaultLabel(item) {
 }
 function settingHelp(item) {
   if(item.id==='dvbridge.hybridsource')return 'Choose which format to use when a file contains both.';
-  if(item.id==='dvbridge.curvehdrpeak')return 'Target peak luminance in nits for the custom HDR10 output conversion (50–10,000 nits).';
   return item.help?.trim()||(item.scope==='next'?'Saved in Kodi for the next playback.':item.scope==='transport'?'Sets the preferred HDMI output format.':'Changes the corresponding playback preference in Kodi.');
 }
 function assignedProfileLabel(catalogue,key) {
@@ -1114,7 +1113,8 @@ function startStudio() {
     if(showGamma)renderGamma(gamma,base?.[3]??draft.gamma??0);
     gamma.disabled=!showGamma||toneLocked()||fixed;
     const sourceLabel=$('output-peak-source');
-    sourceLabel.textContent=ref.displayTarget!==null?t('Display EDID'):ref.inheritedPeak!==null?t('Circuit target'):'';
+    const manualTarget=ref.native?.manualLldvTarget||ref.native?.circuit==='dv-hdr10-calibrated';
+    sourceLabel.textContent=ref.displayTarget!==null?nativeText(manualTarget?43877:43923,manualTarget?'TV profile':'Display EDID'):ref.inheritedPeak!==null?t('Circuit target'):'';
     number.labels[0]?.setAttribute('title',sourceLabel.textContent);
     status('output-peak-status',clf?t('Peak locked by CLF.'):'');
     const expansionInput=$('expansion-start-nits'),expansionStart=a?.expansionStartNits??expansionStartDefault;
@@ -3434,10 +3434,10 @@ function startStudio() {
     const snapshot=playbackSettings,row=snapshot?.displayTarget;
     if(!row)return;
     if(!row.enabled){playbackSettingsStatus(playbackSettingsError(row.reason));return;}
-    const [peak,black,gamut]=row.value||row.previousHdr10||['',0,2];
+    const [peak,black,gamut,manual]=row.value||['',0,2,false];
     const labels=['BT.709','P3-D65','BT.2020'];
-    const heading=t('Display target');
-    const number=(id,label,value,min,max,step)=>field(esc(t(label)),id,
+    const heading=nativeText(43877,'TV profile');
+    const number=(id,label,value,min,max,step)=>field(esc(label),id,
       '<input id="'+id+'" type="number" min="'+min+'" max="'+max+'" step="'+step+'" value="'+esc(value)+'" required>');
     async function apply(value){
       try {
@@ -3448,18 +3448,23 @@ function startStudio() {
       } catch(e) { throw Error(t(playbackSettingsError(e.message))); }
       finally { settingsWriting=false; }
     }
-    dialog(heading,'<p class="muted">'+esc(t('Used for Dolby Vision LLDV and HDR10 LLDV Reference.'))+'</p>'+
-      number('display-target-peak','Peak luminance (nits)',peak,50,10000,'any')+
-      number('display-target-black','Black level (nits)',black,0,.5,'any')+
-      field(esc(t('Target gamut')),'display-target-gamut','<select id="display-target-gamut">'+labels.map((label,i)=>
+    dialog(heading,'<p class="muted">'+esc(nativeText(43879,'Shared by HDR10 LLDV Reference, Adaptive and CM4. LLDV uses the display EDID by default.'))+'</p>'+
+      number('display-target-peak',nativeText(43880,'Peak luminance (nits)'),peak,1,10000,'any')+
+      number('display-target-black',nativeText(43881,'Black level (nits)'),black,0,.5,'any')+
+      field(esc(nativeText(43882,'Target gamut')),'display-target-gamut','<select id="display-target-gamut">'+labels.map((label,i)=>
         '<option value="'+(i+1)+'"'+(gamut===i+1?' selected':'')+'>'+label+'</option>').join('')+'</select>')+
+      field(esc(nativeText(43922,'LLDV target')),'display-target-lldv','<select id="display-target-lldv">'+
+        '<option value="edid"'+(!manual?' selected':'')+'>'+esc(nativeText(43923,'Display EDID'))+'</option>'+
+        '<option value="manual"'+(manual?' selected':'')+'>'+esc(nativeText(43877,'TV profile'))+'</option></select>')+
       (row.value?'<button id="clear-display-target" class="danger" type="button">'+esc(t('Remove'))+'</button>':''),t('Save'),async()=>{
         const peakInput=$('display-target-peak'),blackInput=$('display-target-black');
+        const manual=$('display-target-lldv').value==='manual';
+        peakInput.setCustomValidity(manual&&peakInput.valueAsNumber<50?nativeText(43924,'Manual LLDV target requires at least 50 nits.'):'');
         if(!peakInput.reportValidity()||!blackInput.reportValidity())return true;
-        await apply([peakInput.valueAsNumber,blackInput.valueAsNumber,Number($('display-target-gamut').value)]);
+        await apply([peakInput.valueAsNumber,blackInput.valueAsNumber,Number($('display-target-gamut').value),manual]);
       });
     if(row.value)bind('clear-display-target',()=>dialog(heading,
-      '<p>'+esc(t('Remove the saved display target?'))+'</p>',t('Remove'),()=>apply(null)));
+      '<p>'+esc(nativeText(43925,'Remove the saved TV profile?'))+'</p>',t('Remove'),()=>apply(null)));
   });
   const guiOutputErrors={
     'gui-output-display-unavailable':'The display connection or refresh rate is changing.',
@@ -3509,6 +3514,7 @@ function startStudio() {
   }
   function renderOutputSettings(){
     const row=playbackSettings?.displayTarget,button=$('display-target');
+    button.textContent=nativeText(43877,'TV profile');
     button.disabled=!row;
     button.title=row&&!row.enabled?t(playbackSettingsError(row.reason)):'';
     const items=(playbackSettings?.groups||[]).find(group=>group.key==='output-formats')?.items||[];

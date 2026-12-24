@@ -473,10 +473,7 @@
           <control type="list" format="string"><usedetails>true</usedetails></control>
         </setting>
         <setting id="dvbridge.curvehdrpeak" type="number" label="42604">
-          <requirement>HAVE_DVBRIDGE</requirement><level>1</level><default>1000</default>
-          <dependencies><dependency type="visible"><or>
-            <condition setting="dvbridge.sdrsource">7</condition>
-          </or></dependency></dependencies>
+          <requirement>HAVE_DVBRIDGE</requirement><level>4</level><visible>false</visible><default>1000</default>
           <constraints><minimum>50</minimum><maximum>10000</maximum><step>1</step></constraints>
           <control type="edit" format="string" />
         </setting>
@@ -665,21 +662,26 @@
           <constraints><minimum>1</minimum><maximum>3</maximum><step>1</step></constraints>
           <control type="edit" format="integer" />
         </setting>
+        <setting id="dvbridge.displaytargetlldv" type="boolean">
+          <requirement>HAVE_DVBRIDGE</requirement><level>4</level><visible>false</visible><default>false</default>
+          <control type="toggle" />
+        </setting>
+        <setting id="dvbridge.tvprofilemigrated" type="boolean">
+          <requirement>HAVE_DVBRIDGE</requirement><level>4</level><visible>false</visible><default>false</default>
+          <control type="toggle" />
+        </setting>
         <setting id="dvbridge.expertpeak" type="number" label="41030" help="41031">
-          <requirement>HAVE_DVBRIDGE</requirement><level>3</level><visible>false</visible><default>0</default>
-          <dependencies><dependency type="visible"><and><condition setting="dvbridge.outputmode" operator="is">1</condition><condition setting="dvbridge.hdr10method" operator="is">1</condition></and></dependency></dependencies>
+          <requirement>HAVE_DVBRIDGE</requirement><level>4</level><visible>false</visible><default>0</default>
           <constraints><minimum>0</minimum><maximum>10000</maximum><step>0.1</step></constraints>
           <control type="edit" format="string" />
         </setting>
         <setting id="dvbridge.expertblack" type="integer" label="41032" help="41033">
-          <requirement>HAVE_DVBRIDGE</requirement><level>3</level><visible>false</visible><default>0</default>
-          <dependencies><dependency type="visible"><and><condition setting="dvbridge.outputmode" operator="is">1</condition><condition setting="dvbridge.hdr10method" operator="is">1</condition></and></dependency></dependencies>
+          <requirement>HAVE_DVBRIDGE</requirement><level>4</level><visible>false</visible><default>0</default>
           <constraints><options><option label="41034">0</option><option label="41035">1</option><option label="41036">2</option><option label="41037">3</option></options></constraints>
           <control type="list" format="string" />
         </setting>
         <setting id="dvbridge.expertblackcustom" type="number" label="41038" help="41039">
-          <requirement>HAVE_DVBRIDGE</requirement><level>3</level><visible>false</visible><default>0</default>
-          <dependencies><dependency type="visible"><and><and><condition setting="dvbridge.outputmode" operator="is">1</condition><condition setting="dvbridge.hdr10method" operator="is">1</condition></and><condition setting="dvbridge.expertblack" operator="is">3</condition></and></dependency></dependencies>
+          <requirement>HAVE_DVBRIDGE</requirement><level>4</level><visible>false</visible><default>0</default>
           <constraints><minimum>0</minimum><maximum>0.5</maximum><step>0.0001</step></constraints>
           <control type="edit" format="string" />
         </setting>
@@ -688,19 +690,13 @@
           <control type="toggle" />
         </setting>
         <setting id="dvbridge.expertgamut" type="integer" label="41040" help="41041">
-          <requirement>HAVE_DVBRIDGE</requirement><level>3</level><visible>false</visible><default>2</default>
-          <dependencies><dependency type="visible"><and><condition setting="dvbridge.outputmode" operator="is">1</condition><condition setting="dvbridge.hdr10method" operator="is">1</condition></and></dependency></dependencies>
+          <requirement>HAVE_DVBRIDGE</requirement><level>4</level><visible>false</visible><default>2</default>
           <constraints><options><option label="40839">2</option><option label="40840">3</option><option label="40838">1</option></options></constraints>
           <control type="list" format="string" />
         </setting>
         <setting id="dvbridge.tvpeak" type="number" label="40829" help="40830">
           <requirement>HAVE_DVBRIDGE</requirement>
-          <level>0</level><default>0</default>
-          <dependencies><dependency type="visible"><or>
-            <and><or><condition setting="dvbridge.outputmode" operator="is">0</condition><condition setting="dvbridge.outputmode" operator="is">4</condition></or><condition setting="dvbridge.cmv40" operator="is">3</condition><condition setting="dvbridge.cmv40trigger" operator="is">0</condition></and>
-            <condition on="property" name="cb1usesadaptiveprofile" setting="dvbridge.outputmode" />
-            <condition on="property" name="cb1usesadaptiveprofile" setting="dvbridge.hdr10source" />
-          </or></dependency></dependencies>
+          <level>4</level><visible>false</visible><default>0</default>
           <constraints><minimum>0</minimum><maximum>10000</maximum><step>1</step></constraints>
           <control type="edit" format="number" />
         </setting>
@@ -713,11 +709,7 @@
         </setting>
         <setting id="dvbridge.tvgamut" type="integer" label="40836" help="40837">
           <requirement>HAVE_DVBRIDGE</requirement>
-          <level>0</level><default>2</default>
-          <dependencies><dependency type="visible"><or>
-            <condition on="property" name="cb1usesadaptiveprofile" setting="dvbridge.outputmode" />
-            <condition on="property" name="cb1usesadaptiveprofile" setting="dvbridge.hdr10source" />
-          </or></dependency></dependencies>
+          <level>4</level><visible>false</visible><default>2</default>
           <constraints><options><option label="40833">0</option><option label="40838">1</option><option label="40839">2</option><option label="40840">3</option></options></constraints>
           <control type="spinner" format="string" />
         </setting>
@@ -727,12 +719,8 @@
           <default>true</default>
           <control type="toggle" />
         </setting>
-        <setting id="dvbridge.configureprofile" type="action" label="40853" help="40854">
+        <setting id="dvbridge.configureprofile" type="action" label="43877" help="43879">
           <requirement>HAVE_DVBRIDGE</requirement><level>0</level>
-          <dependencies><dependency type="visible"><or>
-            <condition on="property" name="cb1usesadaptiveprofile" setting="dvbridge.outputmode" />
-            <condition on="property" name="cb1usesadaptiveprofile" setting="dvbridge.hdr10source" />
-          </or></dependency></dependencies>
           <control type="button" format="action" />
         </setting>
         <setting id="dvbridge.startupmode" type="boolean" label="40857" help="40858">

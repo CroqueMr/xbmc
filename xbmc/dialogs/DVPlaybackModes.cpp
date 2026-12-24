@@ -173,7 +173,7 @@ CB1::Processing::ProfileTarget ReadLldvProfileTarget(const DVBRIDGE::OutputPrefe
       CServiceBroker::GetWinSystem());
   if (window && window->ToneCurveGPUAvailable())
     return CB1::Processing::LldvProfileTarget(window->GetLldvConnectorStatus(),
-                                             preferences.lldvFormat, !current, preferences.displayTarget);
+                                             preferences.lldvFormat, !current, preferences.ManualLldvTarget());
 #endif
   return {};
 }
@@ -1183,7 +1183,6 @@ void CDVPlaybackModes::OnSettingsLoaded()
 {
   const auto settings=CServiceBroker::GetSettingsComponent()->GetSettings();
   ResetLegacyDefaults(*settings);
-  m_expertBlackPreset=settings->GetInt("dvbridge.expertblack");
   DVBRIDGE::SetProcessingTweaksEnabled(settings->GetBool("dvbridge.processingtweaks"));
 }
 
@@ -1205,19 +1204,6 @@ void CDVPlaybackModes::OnSettingChanged(const std::shared_ptr<const CSetting>& s
   {
     DVBRIDGE::SetProcessingTweaksEnabled(settings->GetBool("dvbridge.processingtweaks"));
     DVBRIDGE::FrameOutputSettings();
-  }
-  else if(setting->GetId()=="dvbridge.expertblackcustom")
-    settings->SetBool("dvbridge.expertblackcustomset",true);
-  else if(setting->GetId()=="dvbridge.expertblack")
-  {
-    const int mode=settings->GetInt("dvbridge.expertblack");
-    if(mode==3 && !settings->GetBool("dvbridge.expertblackcustomset"))
-    {
-      settings->SetNumber("dvbridge.expertblackcustom",
-          m_expertBlackPreset==1 ? 0.005 : m_expertBlackPreset==2 ? 0.05 : 0);
-      settings->SetBool("dvbridge.expertblackcustomset",true);
-    }
-    if(mode!=3)m_expertBlackPreset=mode;
   }
 }
 
@@ -1243,56 +1229,6 @@ StreamHdrType CDVPlaybackModes::SourceType()
   }
   const auto frame = cache.GetVideoSourceSideDataSnapshot();
   return frame ? frame->PrimaryType(source.hdrType) : source.hdrType;
-}
-
-bool CDVPlaybackModes::ConfigureProfile()
-{
-  const auto component=CServiceBroker::GetSettingsComponent();
-  const auto settings=component ? component->GetSettings() : nullptr;
-  auto* dialog=CServiceBroker::GetGUI()->GetWindowManager().GetWindow<CGUIDialogSelect>(WINDOW_DIALOG_SELECT);
-  if (!settings || !dialog) return false;
-  auto preferences=DVBRIDGE::FrameOutputSettings();
-  {
-    std::lock_guard lock(DVBRIDGE::OutputSettingsMutex());
-    DVBRIDGE::ReadDefaultOutputSelectors().Apply(preferences);
-  }
-  const bool expert=preferences.output==DVBRIDGE::OutputMode::HDR10 && preferences.method==1;
-  const auto& strings=CServiceBroker::GetResourcesComponent().GetLocalizeStrings();
-  std::string peak=StringUtils::Format("{:g}",expert?preferences.expertPeak:preferences.peak);
-  if (expert ? !CGUIKeyboardFactory::ShowAndGetInput(peak,strings.Get(41030),false) :
-               !CGUIDialogNumeric::ShowAndGetNumber(peak,strings.Get(40829))) return false;
-  double value{};
-  try
-  {
-    size_t length{};
-    value=std::stod(peak,&length);
-    if (length!=peak.size() || !std::isfinite(value) || value<(expert?50:0.000001) || value>10000) return false;
-  }
-  catch (const std::exception&) { return false; }
-  dialog->Reset(); dialog->SetHeading(40836);
-  for(int id : {40838,40839,40840}) dialog->Add(strings.Get(id));
-  const int currentGamut=expert?preferences.expertGamut:preferences.gamut;
-  dialog->SetSelected(currentGamut>0 ? currentGamut-1 : 1);
-  dialog->Open();
-  if (!dialog->IsConfirmed()) return false;
-  const int gamut=dialog->GetSelectedItem()+1;
-  auto profile=preferences;
-  if(expert){profile.expertPeak=value;profile.expertGamut=gamut;}
-  else{profile.peak=value;profile.gamut=gamut;}
-  if (!(expert?profile.ExpertProfileValid():profile.ProfileValid())) return false;
-  {
-    std::lock_guard lock(DVBRIDGE::OutputSettingsMutex());
-    const char* peakKey=expert?"dvbridge.expertpeak":"dvbridge.tvpeak";
-    const char* gamutKey=expert?"dvbridge.expertgamut":"dvbridge.tvgamut";
-    if (!settings->SetNumber(peakKey,value) || !settings->SetInt(gamutKey,gamut))
-    {
-      settings->SetNumber(peakKey,expert?preferences.expertPeak:preferences.peak);
-      settings->SetInt(gamutKey,currentGamut);
-      return false;
-    }
-  }
-  settings->Save();
-  return true;
 }
 
 std::string CDVPlaybackModes::DefaultPlaybackLabel()
@@ -2609,7 +2545,7 @@ nlohmann::json CDVPlaybackModes::StudioDisplayState()
         {"scanoutBits",available ? Json(transport.rgbScanoutBits) : Json()}});
   }
   const auto target = CB1::Processing::LldvProfileTarget(status,prefs.lldvFormat,
-      !active || prefs.output != OutputMode::PlayerLed, prefs.displayTarget);
+      !active || prefs.output != OutputMode::PlayerLed, prefs.ManualLldvTarget());
   const auto token = CB1::Processing::LldvTargetToken(target);
   const auto defaultToken = CB1::Processing::LldvTargetToken(
       ReadCurveTarget(CurveCircuit::DvToLldv,DefaultOutputSettings()));
@@ -2673,6 +2609,7 @@ nlohmann::json CDVPlaybackModes::StudioTargetState()
       {"fixedSourcePeakKind",route == Route::SdrToSdr ? "sdr" : hlg ? "hlg" :
           prefs->fixedTonePeak.source == DVBRIDGE::FixedTonePeak::Source::ContentLight ? "content-light" :
           prefs->fixedTonePeak.source == DVBRIDGE::FixedTonePeak::Source::Mastering ? "mastering" : "fallback"},
+      {"manualLldvTarget",video.output.lldv && video.output.lldv->manualTarget},
       {"lldvTarget",token[0] ? Json(token) : Json()}};
 }
 
@@ -2705,8 +2642,6 @@ constexpr StudioSetting STUDIO_SETTINGS[] = {
     {"defaults","dvbridge.hybridsource","next"},
     {"targets","dvbridge.sdrpreset","live"}, {"targets","dvbridge.sdrpeak","live"},
     {"targets","dvbridge.sdrgamma","live"}, {"targets","dvbridge.sdrblack","live"},
-    {"targets","dvbridge.curvehdrpeak","live"}, {"targets","dvbridge.tvpeak","live"},
-    {"targets","dvbridge.tvgamut","live"},
     {"upscaling",KODI::VIDEO::UPSCALER::RULE,"next"},
     {"upscaling",KODI::VIDEO::UPSCALER::AT_LEAST_1080P,"next"},
     {"upscaling",KODI::VIDEO::UPSCALER::BELOW_1080P,"next"},
@@ -3351,16 +3286,13 @@ StudioJson SettingsRead(const CSettings& settings,const std::string& context,
   }
   const auto tuning = DVBRIDGE::DefaultOutputSettings();
   const auto& target = tuning.displayTarget;
-  const auto values = [](double peak, double black, int gamut) {
-    return StudioJson::array({peak, black, gamut});
-  };
+  const auto values = StudioJson::array({target.peak, target.black, target.gamut,
+                                          tuning.useTVProfileForLldv});
   const StudioJson targetRow{
       {"id", "display-target"}, {"scope", "display"}, {"visible", true},
       {"enabled", !playing && blocked.empty()},
       {"reason", playing ? "stop-playback-to-change-display" : blocked},
-      {"value", target.Valid() ? values(target.peak, target.black, target.gamut) : StudioJson{}},
-      {"previousHdr10", !target.Valid() && tuning.ExpertProfileValid() ?
-          values(tuning.expertPeak, tuning.expertBlack, tuning.expertGamut) : StudioJson{}},
+      {"value", target.ProfileValid() ? values : StudioJson{}},
   };
   StudioJson snapshot{{"version",1},{"ok",true},{"context",context},{"groups",std::move(groups)},
                       {"displayTarget",targetRow}};
@@ -3455,13 +3387,16 @@ nlohmann::json CDVPlaybackModes::StudioSettingsRequest(const nlohmann::json& req
       (item["kind"]=="boolean" && !request["expected"].is_boolean())))
     return StudioSettingError("stale-value");
   DVBRIDGE::DisplayTarget target;
+  bool useTVProfileForLldv = false;
   if (displayTarget && !value.is_null())
   {
-    if (!value.is_array() || value.size() != 3 || !value[0].is_number() ||
-        !value[1].is_number() || !value[2].is_number_integer() || value[2] < 1 || value[2] > 3)
+    if (!value.is_array() || value.size() != 4 || !value[0].is_number() ||
+        !value[1].is_number() || !value[2].is_number_integer() || value[2] < 1 || value[2] > 3 ||
+        !value[3].is_boolean())
       return StudioSettingError("invalid-value");
     target = {value[0].get<double>(), value[1].get<double>(), value[2].get<int>()};
-    if (!target.Valid())
+    useTVProfileForLldv = value[3].get<bool>();
+    if (!target.ProfileValid() || (useTVProfileForLldv && !target.Valid()))
       return StudioSettingError("invalid-value");
   }
   else if (!displayTarget && !ValidSettingValue(item,value))
@@ -3474,8 +3409,6 @@ nlohmann::json CDVPlaybackModes::StudioSettingsRequest(const nlohmann::json& req
     if (!clean) return StudioSettingError("invalid-value");
     value=*clean;
   }
-  if (id=="dvbridge.expertpeak" && value.get<double>()!=0 && value.get<double>()<50)
-    return StudioSettingError("invalid-value");
   std::vector<SettingWrite> writes;
   std::vector<std::string> companions;
   std::mutex* composite=nullptr;
@@ -3483,7 +3416,9 @@ nlohmann::json CDVPlaybackModes::StudioSettingsRequest(const nlohmann::json& req
   {
     writes = {{"dvbridge.displaytargetpeak", target.peak},
               {"dvbridge.displaytargetblack", target.black},
-              {"dvbridge.displaytargetgamut", target.Valid() ? target.gamut : 2}};
+              {"dvbridge.displaytargetgamut", target.ProfileValid() ? target.gamut : 2},
+              {"dvbridge.displaytargetlldv", useTVProfileForLldv},
+              {"dvbridge.tvprofilemigrated", true}};
     composite = &DVBRIDGE::OutputSettingsMutex();
   }
   for (const auto& entry:STUDIO_DEFAULTS)
@@ -3519,11 +3454,7 @@ nlohmann::json CDVPlaybackModes::StudioSettingsRequest(const nlohmann::json& req
       const auto allowed=std::ranges::find_if(STUDIO_SETTINGS,[&](const auto& entry){return id==entry.id;});
       if (allowed==std::end(STUDIO_SETTINGS)) return StudioSettingError("unsupported-setting");
       writes.push_back({id,value,item["value"]});
-      if (id=="dvbridge.expertblack")
-        companions={"dvbridge.expertblackcustom","dvbridge.expertblackcustomset"};
-      else if (id=="dvbridge.expertblackcustom")
-        companions={"dvbridge.expertblackcustomset"};
-      else if (id=="dvbridge.legacycircuits")
+      if (id=="dvbridge.legacycircuits")
         companions={"dvbridge.outputmode","dvbridge.hdr10source"};
       else if (id==CSettings::SETTING_VIDEOSCREEN_RESOLUTION)
       {
@@ -3655,7 +3586,7 @@ void ShowDisplayTarget(CGUIDialogSelect& dialog, const StudioJson& snapshot)
   }
 
   const auto& stored = row["value"];
-  const auto& values = stored.is_null() ? row["previousHdr10"] : stored;
+  const auto& values = stored;
   const auto save = [&](const StudioJson& value) {
     const auto result = CDVPlaybackModes::StudioSettingsRequest({{"op", "settingsApply"},
         {"id", row["id"]}, {"value", value}, {"expected", stored}, {"context", snapshot["context"]}});
@@ -3700,7 +3631,7 @@ void ShowDisplayTarget(CGUIDialogSelect& dialog, const StudioJson& snapshot)
     }
     return false;
   };
-  if (!edit(peak, 43880, 50, 10000) || !edit(black, 43881, 0, .5))
+  if (!edit(peak, 43880, 1, 10000) || !edit(black, 43881, 0, .5))
     return;
 
   dialog.Reset();
@@ -3712,7 +3643,21 @@ void ShowDisplayTarget(CGUIDialogSelect& dialog, const StudioJson& snapshot)
   if (!dialog.IsConfirmed() || dialog.GetSelectedItem() < 0)
     return;
 
-  save(StudioJson::array({peak, black, dialog.GetSelectedItem() + 1}));
+  const int gamut = dialog.GetSelectedItem() + 1;
+  bool manual = false;
+  if (peak >= 50)
+  {
+    dialog.Reset();
+    dialog.SetHeading(43922);
+    dialog.Add(StudioStrings().Get(43923));
+    dialog.Add(StudioStrings().Get(43877));
+    dialog.SetSelected(!values.is_null() && values[3].get<bool>() ? 1 : 0);
+    dialog.Open();
+    if (!dialog.IsConfirmed() || dialog.GetSelectedItem() < 0)
+      return;
+    manual = dialog.GetSelectedItem() == 1;
+  }
+  save(StudioJson::array({peak, black, gamut, manual}));
 }
 
 void ShowOutputFormats()
@@ -3870,7 +3815,14 @@ void ShowOutputFormats()
 
 void CDVPlaybackModes::OnSettingAction(const std::shared_ptr<const CSetting>& setting)
 {
-  if (setting && setting->GetId()=="dvbridge.configureprofile") ConfigureProfile();
+  if (setting && setting->GetId()=="dvbridge.configureprofile")
+  {
+    auto* dialog = CServiceBroker::GetGUI()->GetWindowManager().GetWindow<CGUIDialogSelect>(
+        WINDOW_DIALOG_SELECT);
+    const auto snapshot = StudioSettingsRequest({{"op","settingsRead"}});
+    if (dialog && snapshot.value("ok", false))
+      ShowDisplayTarget(*dialog, snapshot);
+  }
   else if (setting && setting->GetId()=="dvbridge.playback") ShowMenu(true);
   else if (setting && (setting->GetId() == "dvbridge.outputformats" ||
                        setting->GetId() == "dvbridge.playbackoutputformats"))
