@@ -86,7 +86,8 @@ bool CCaptureBlit::Capture(const CRect& visible, const CaptureSpec& spec, Captur
     int x0, y0, x1, y1, fbHeight;
     ReadbackBuffer buffer;
     if (!ClampToOutput(visible, x0, y0, x1, y1, fbHeight) ||
-        !KODI::WINDOWING::GBM::ReadDVBridgeScreenshot(window, buffer, true) || !buffer.pixels ||
+        !KODI::WINDOWING::GBM::ReadDVBridgeScreenshot(window, buffer, true,
+            spec.deferReferenceCarrier ? &result.referenceCarrier : nullptr) || !buffer.pixels ||
         buffer.width != static_cast<unsigned int>(window.GetGfxContext().GetWidth()) ||
         buffer.height != static_cast<unsigned int>(fbHeight))
       return false;
@@ -97,6 +98,17 @@ bool CCaptureBlit::Capture(const CRect& visible, const CaptureSpec& spec, Captur
     if (pixelBytes <= 0 || pitch < buffer.width * static_cast<std::size_t>(pixelBytes))
       return false;
     const int firstRow = buffer.stride < 0 ? fbHeight - y1 : y0;
+    result.colorEncodingVerified = buffer.colorEncodingVerified;
+    if (result.referenceCarrier.pending)
+    {
+      result.referenceCarrier.cropX = x0;
+      result.referenceCarrier.cropY = firstRow;
+      result.referenceCarrier.cropWidth = x1 - x0;
+      result.referenceCarrier.cropHeight = y1 - y0;
+      result.hasDisplayMetadata = result.hasLightMetadata = false;
+      FillResult(result, buffer);
+      return true;
+    }
     const std::size_t offset = firstRow * pitch + x0 * static_cast<std::size_t>(pixelBytes);
     buffer.width = static_cast<unsigned int>(x1 - x0);
     buffer.height = static_cast<unsigned int>(y1 - y0);

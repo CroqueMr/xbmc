@@ -47,6 +47,10 @@ bool CaptureToBGRA(const CaptureResult& result,
 bool CaptureToDisplaySDR(const CaptureResult& result, CaptureResult& sdr,
                          SwsContext** context = nullptr);
 
+// Full-resolution SDR file screenshot. Uses Kodi's Hable exposure and a
+// properly tagged sRGB transfer, independent of the Studio preview policy.
+bool CaptureScreenshotToSDR(const CaptureResult& result, CaptureResult& sdr);
+
 } // namespace CAPTURE
 } // namespace RENDERING
 } // namespace KODI

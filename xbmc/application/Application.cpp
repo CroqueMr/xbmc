@@ -903,14 +903,15 @@ void ServiceCaptureTaps(CApplicationPlayer& player, StudioCaptureDelivery& studi
     }
   }
 
-  const ScreenshotContext ctx{*winSystem, request->spec.width, request->spec.height};
+  CaptureResult result;
+  const ScreenshotContext ctx{*winSystem, request->spec.width, request->spec.height,
+                              request->spec.deferReferenceCarrier ? &result.referenceCarrier : nullptr};
   if (!surface->Read(ctx))
   {
     captureService->Fail(request);
     return;
   }
 
-  CaptureResult result;
   result.pixels =
       std::make_shared<CHeapCapturePixels>(std::unique_ptr<uint8_t[]>(surface->TakeBuffer()));
   result.width = static_cast<unsigned int>(surface->GetWidth());
@@ -918,6 +919,7 @@ void ServiceCaptureTaps(CApplicationPlayer& player, StudioCaptureDelivery& studi
   result.stride = surface->GetStride();
   result.format = surface->GetFormat();
   result.colorEncodingVerified = surface->IsColorEncodingVerified();
+  result.screenshotPeakNits = surface->GetScreenshotPeakNits();
   result.color = GetOutputColorMetadata(*winSystem);
   result.content = CaptureContent::COMPOSITE; // this tap is the composite half
 

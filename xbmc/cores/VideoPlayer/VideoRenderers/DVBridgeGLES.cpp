@@ -4316,6 +4316,49 @@ bool CDVBridgeGLES::ReadPlayerLedScreenshot(KODI::RENDERING::CAPTURE::ReadbackBu
   return true;
 }
 
+float CDVBridgeGLES::ScreenshotPeakNits() const
+{
+  if (m_effectiveMode == DVBRIDGE_MODE_SDR)
+    return 0;
+  if (m_playerLed)
+    return m_playerLedPolicy.tv.peak_nits;
+  if (m_pendingCurveRevision && m_pendingCurveTarget > 0)
+    return m_pendingCurveTarget;
+  if (const auto* output = HDR10Output())
+    return output->nominal_target.hdr.max_luma;
+  if (m_hdr10 && m_hdr10Session)
+    return m_hdr10Session->target.hdr.max_luma;
+  if (m_pendingExpansion)
+    return 600.0f;
+
+  // For a source-mapped TV-led picture the peak comes from the title, not the
+  // display's capabilities or a transient frame/GUI measurement.
+  if (m_pendingMetadata.Data())
+  {
+    const auto* metadata = reinterpret_cast<const AVDOVIMetadata*>(m_pendingMetadata.Data());
+    const auto* level6 = av_dovi_find_level(metadata, 6);
+    if (level6)
+    {
+      if (level6->l6.max_cll > 0 && level6->l6.max_cll <= 10000)
+        return level6->l6.max_cll;
+      if (level6->l6.max_luminance > 0 && level6->l6.max_luminance <= 10000)
+        return level6->l6.max_luminance;
+    }
+  }
+  if (m_pendingSourceInfo.maxCLL && m_pendingSourceInfo.maxCLL <= 10000)
+    return m_pendingSourceInfo.maxCLL;
+  if (m_pendingSourceInfo.maxLuma > 0 && m_pendingSourceInfo.maxLuma <= 10000)
+    return m_pendingSourceInfo.maxLuma;
+  if (m_pendingMetadata.Data())
+  {
+    const auto* color = av_dovi_get_color(
+        reinterpret_cast<const AVDOVIMetadata*>(m_pendingMetadata.Data()));
+    if (color->source_max_pq > 0 && color->source_max_pq <= 4095)
+      return pl_hdr_rescale(PL_HDR_PQ, PL_HDR_NITS, color->source_max_pq / 4095.0f);
+  }
+  return 1000.0f;
+}
+
 bool CDVBridgeGLES::ReadScreenshot(KODI::RENDERING::CAPTURE::ReadbackBuffer& out, bool videoOnly,
                                    unsigned int maxWidth, unsigned int maxHeight,
                                    KODI::RENDERING::CAPTURE::StudioReferenceCarrier* deferred)
@@ -4385,7 +4428,7 @@ bool CDVBridgeGLES::ReadScreenshot(KODI::RENDERING::CAPTURE::ReadbackBuffer& out
         decode[4 * row + 3] -= color.nonlinear[row][col] * color.offset[col];
       }
     }
-    if (deferred && m_gl)
+    if (deferred && maxWidth && maxHeight && m_gl)
     {
       if (!m_studioGpuPreview)
         m_studioGpuPreview = std::make_unique<StudioGpuPreview>(m_gl->gpu);

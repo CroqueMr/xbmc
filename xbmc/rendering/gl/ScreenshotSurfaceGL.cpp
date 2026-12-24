@@ -48,7 +48,7 @@ bool CScreenshotSurfaceGL::Read(const ScreenshotContext& ctx)
     if (!(ctx.maxWidth && ctx.maxHeight
               ? KODI::WINDOWING::GBM::ReadScaledDVBridgeScreenshot(ctx.winSystem, buffer,
                                                                   ctx.maxWidth, ctx.maxHeight)
-              : KODI::WINDOWING::GBM::ReadDVBridgeScreenshot(ctx.winSystem, buffer)))
+              : KODI::WINDOWING::GBM::ReadDVBridgeScreenshot(ctx.winSystem, buffer, false, ctx.deferred)))
       return false;
   }
 #endif
@@ -69,6 +69,7 @@ bool CScreenshotSurfaceGL::Read(const ScreenshotContext& ctx)
   m_stride = buffer.stride;
   m_format = buffer.format;
   m_colorEncodingVerified = buffer.colorEncodingVerified;
+  m_screenshotPeakNits = buffer.screenshotPeakNits;
   m_buffer = reinterpret_cast<unsigned char*>(buffer.pixels.release());
   return m_buffer != nullptr;
 }
