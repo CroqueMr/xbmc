@@ -43,6 +43,7 @@ public:
   //! source coding of the delivered bytes, handed to the consumer's swscale
   AVPixelFormat GetFormat() const { return m_format; }
   bool IsColorEncodingVerified() const { return m_colorEncodingVerified; }
+  float GetScreenshotPeakNits() const { return m_screenshotPeakNits; }
   unsigned char* GetBuffer() const { return m_buffer; }
 
   //! \brief Transfer buffer ownership to the caller.
@@ -59,5 +60,6 @@ protected:
   int m_stride{0};
   AVPixelFormat m_format{AV_PIX_FMT_NONE};
   bool m_colorEncodingVerified{true};
+  float m_screenshotPeakNits{0};
   unsigned char* m_buffer{nullptr};
 };

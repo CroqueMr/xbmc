@@ -35,6 +35,7 @@ struct ReadbackBuffer
   AVPixelFormat format{AV_PIX_FMT_NONE};
   bool colorEncodingVerified{true};
   bool studioSrgb{false};
+  float screenshotPeakNits{0};
 };
 
 //! Read a width x height region of the bound read framebuffer at (x, y) in GL

@@ -79,9 +79,9 @@ void WriteCapture(KODI::RENDERING::CAPTURE::CaptureResult result,
   CaptureResult converted;
   const bool hdr = result.color.transfer == AVCOL_TRC_SMPTE2084 ||
                    result.color.transfer == AVCOL_TRC_ARIB_STD_B67;
-  if (displaySDR && result.content == CaptureContent::COMPOSITE && hdr && result.colorEncodingVerified)
+  if (displaySDR && result.content == CaptureContent::COMPOSITE && hdr)
   {
-    if (!CaptureToDisplaySDR(result, converted))
+    if (!CaptureScreenshotToSDR(result, converted))
     {
       CLog::Log(LOGERROR, "Unable to convert screenshot {} to sRGB", CURL::GetRedacted(filename));
       return;

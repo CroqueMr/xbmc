@@ -57,6 +57,7 @@ public:
   {
     return !RegradedNativeDV() && UsesMasterSourceCarrier(m_effectiveMode, m_requested.masterIPT, m_pendingMetadata);
   }
+  float ScreenshotPeakNits() const;
   bool ReadScreenshot(KODI::RENDERING::CAPTURE::ReadbackBuffer& out, bool videoOnly = false,
                       unsigned int maxWidth = 0, unsigned int maxHeight = 0,
                       KODI::RENDERING::CAPTURE::StudioReferenceCarrier* deferred = nullptr);

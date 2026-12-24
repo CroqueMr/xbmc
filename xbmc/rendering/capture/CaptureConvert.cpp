@@ -13,6 +13,8 @@
 #include "utils/log.h"
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstring>
 #include <vector>
@@ -75,8 +77,9 @@ bool RawToBGRA8(const CaptureResult& result,
   return true;
 }
 
-// swscale forces full range on RGB input, so limited-range RGB is expanded to full
-bool ExpandRange(const CaptureResult& result, const uint8_t* src0, std::vector<uint8_t>& out)
+// Repack RGB without changing transfer or primaries. swscale forces full range
+// on RGB input, so expand limited range explicitly.
+bool NormalizeRGBA64(const CaptureResult& result, const uint8_t* src0, std::vector<uint8_t>& out)
 {
   const int stride = static_cast<int>(result.width * 8);
   out.resize(static_cast<size_t>(stride) * result.height);
@@ -96,6 +99,9 @@ bool ExpandRange(const CaptureResult& result, const uint8_t* src0, std::vector<u
   sws_freeContext(context);
   if (rows != static_cast<int>(result.height))
     return false;
+
+  if (result.color.range != AVCOL_RANGE_MPEG)
+    return true;
 
   // 16..235 scaled by 257 to 16-bit -> full 0..65535, alpha left alone
   constexpr int64_t lo = 16 * 257;
@@ -129,7 +135,7 @@ bool ConvertColorManaged(const CaptureResult& result,
   int srcStride = result.stride;
   if (result.color.range == AVCOL_RANGE_MPEG)
   {
-    if (ExpandRange(result, src0, expanded))
+    if (NormalizeRGBA64(result, src0, expanded))
     {
       srcData = expanded.data();
       srcFormat = AV_PIX_FMT_RGBA64LE;
@@ -257,6 +263,59 @@ bool ConvertColorManaged(const CaptureResult& result,
   return converted;
 }
 
+// SMPTE ST 2084 EOTF. A code-indexed table avoids evaluating two powers for
+// every component of every pixel in a full-resolution screenshot.
+const std::array<double, 65536>& PQLight()
+{
+  static const auto table = [] {
+    std::array<double, 65536> values{};
+    for (unsigned i = 0; i < values.size(); ++i)
+    {
+      const double p = std::pow(i / 65535.0, 32.0 / 2523.0);
+      values[i] = 10000.0 * std::pow(std::max(p - 3424.0 / 4096.0, 0.0) /
+          (2413.0 / 128.0 - 2392.0 / 128.0 * p), 16384.0 / 2610.0);
+    }
+    return values;
+  }();
+  return table;
+}
+
+// Kodi's existing Hable video curve (gles_tonemap.frag), normalized at the
+// title peak. The exposure is the same as CoreELEC Canary's screenshot path.
+double Hable(double nits)
+{
+  const double x = nits * 2.0 / 100.0;
+  return (x * (.15 * x + .05) + .004) / (x * (.15 * x + .5) + .06) - .02 / .3;
+}
+
+bool ValidPeak(double peak)
+{
+  return std::isfinite(peak) && peak >= 100 && peak <= 10000;
+}
+
+double ScreenshotPeak(const CaptureResult& result)
+{
+  if (ValidPeak(result.screenshotPeakNits))
+    return result.screenshotPeakNits;
+  if (result.hasLightMetadata && ValidPeak(result.lightMetadata.MaxCLL))
+    return result.lightMetadata.MaxCLL;
+  if (result.hasDisplayMetadata && result.displayMetadata.has_luminance)
+  {
+    const double peak = av_q2d(result.displayMetadata.max_luminance);
+    if (ValidPeak(peak))
+      return peak;
+  }
+  return 1000;
+}
+
+uint16_t EncodeSRGB(double light)
+{
+  light = std::clamp(light, 0.0, 1.0);
+  const double encoded = light <= .0031308 ? 12.92 * light :
+      1.055 * std::pow(light, 1.0 / 2.4) - .055;
+  return static_cast<uint16_t>(std::lround(encoded * 65535.0));
+}
+
 } // namespace
 
 bool CaptureCopyBGRA8(const CaptureResult& result,
@@ -319,6 +378,63 @@ bool CaptureToDisplaySDR(const CaptureResult& result, CaptureResult& sdr,
   sdr.height = result.height;
   sdr.stride = static_cast<int>(stride);
   sdr.format = format;
+  sdr.color = {AVCOL_PRI_BT709, AVCOL_TRC_IEC61966_2_1, AVCOL_RANGE_JPEG};
+  sdr.pixels = std::make_shared<CHeapCapturePixels>(std::move(pixels));
+  return true;
+}
+
+bool CaptureScreenshotToSDR(const CaptureResult& result, CaptureResult& sdr)
+{
+  if (result.color.transfer != AVCOL_TRC_SMPTE2084 ||
+      (result.color.primaries != AVCOL_PRI_BT2020 && result.color.primaries != AVCOL_PRI_BT709))
+    return CaptureToDisplaySDR(result, sdr);
+
+  if (!result.pixels || !result.width || !result.height || !result.colorEncodingVerified)
+    return false;
+  CScopedCapturePixels lock(*result.pixels);
+  if (!lock.data())
+    return false;
+  const auto* src0 = CaptureSrcRow0(lock.data(), result.stride, result.height);
+  std::vector<uint8_t> normalized;
+  int pitch = result.stride;
+  if (result.format != AV_PIX_FMT_RGBA64LE || result.color.range == AVCOL_RANGE_MPEG)
+  {
+    if (!NormalizeRGBA64(result, src0, normalized))
+      return false;
+    src0 = normalized.data();
+    pitch = static_cast<int>(result.width * 8);
+  }
+
+  const auto& light = PQLight();
+  const double white = Hable(ScreenshotPeak(result));
+  const size_t stride = size_t(result.width) * 8;
+  auto pixels = std::make_unique<uint8_t[]>(stride * result.height);
+  for (unsigned y = 0; y < result.height; ++y)
+  {
+    const auto* row = reinterpret_cast<const uint16_t*>(src0 + ptrdiff_t(y) * pitch);
+    auto* out = reinterpret_cast<uint16_t*>(pixels.get() + y * stride);
+    for (unsigned x = 0; x < result.width; ++x, row += 4, out += 4)
+    {
+      const double r = light[row[0]], g = light[row[1]], b = light[row[2]];
+      // Linear BT.2020 to BT.709 (D65). Tone map the brightest component and
+      // scale the other components by the same gain to preserve RGB ratios.
+      const bool wide = result.color.primaries == AVCOL_PRI_BT2020;
+      const double red   = wide ?  1.660491 * r - .587641 * g - .072850 * b : r;
+      const double green = wide ? -.124550 * r + 1.132900 * g - .008350 * b : g;
+      const double blue  = wide ? -.018151 * r - .100579 * g + 1.118730 * b : b;
+      const double peak = std::max({red, green, blue, 0.0});
+      const double gain = peak > 0 ? std::clamp(Hable(peak) / white, 0.0, 1.0) / peak : 0;
+      out[0] = EncodeSRGB(red * gain);
+      out[1] = EncodeSRGB(green * gain);
+      out[2] = EncodeSRGB(blue * gain);
+      out[3] = row[3];
+    }
+  }
+
+  sdr.width = result.width;
+  sdr.height = result.height;
+  sdr.stride = static_cast<int>(stride);
+  sdr.format = AV_PIX_FMT_RGBA64LE;
   sdr.color = {AVCOL_PRI_BT709, AVCOL_TRC_IEC61966_2_1, AVCOL_RANGE_JPEG};
   sdr.pixels = std::make_shared<CHeapCapturePixels>(std::move(pixels));
   return true;

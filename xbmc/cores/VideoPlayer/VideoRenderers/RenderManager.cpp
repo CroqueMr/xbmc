@@ -1024,6 +1024,14 @@ bool CRenderManager::CompositeVideoCapture(KODI::RENDERING::CAPTURE::CaptureResu
   if (m_renderState != STATE_CONFIGURED || !m_pRenderer)
     return true;
 
+  if (result.screenshotPeakNits <= 0 && result.color.transfer == AVCOL_TRC_SMPTE2084)
+  {
+    if (m_picture.hasLightMetadata && m_picture.lightMetadata.MaxCLL > 0 &&
+        m_picture.lightMetadata.MaxCLL <= 10000)
+      result.screenshotPeakNits = m_picture.lightMetadata.MaxCLL;
+    else if (m_picture.hasDisplayMetadata && m_picture.displayMetadata.has_luminance)
+      result.screenshotPeakNits = av_q2d(m_picture.displayMetadata.max_luminance);
+  }
   return m_pRenderer->CompositeVideoCapture(result);
 }
 
