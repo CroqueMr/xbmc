@@ -2770,12 +2770,20 @@ bool CDVBridgeGLES::Initialize(bool allowSoftware, bool hdr10, std::shared_ptr<C
   return true;
 }
 
+void CDVBridgeGLES::ResetPlayerLedCpu()
+{
+  m_playerLedCpu.reset();
+  std::erase_if(m_analyzerReceipts, [](const auto& receipt) {
+    return receipt.playerLed && receipt.pagePending;
+  });
+}
+
 bool CDVBridgeGLES::RebindOutputSurface(bool hdr10, bool sdr, unsigned int framebuffer,
                                         bool packed422)
 {
   ClearInheritedGLErrors();
   if (!m_gl || m_pending || m_prepared) return false;
-  m_playerLedCpu.reset();
+  ResetPlayerLedCpu();
   pl_opengl_wrap_params output{};
   const auto display = eglGetCurrentDisplay();
   const auto surface = eglGetCurrentSurface(EGL_DRAW);
@@ -3270,7 +3278,7 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareFrame(const Layer& base, const 
       (!m_playerLedCpuDevice || m_playerLedCpu->source.stream != base.binding.stream ||
        m_playerLedCpu->source.revision != base.binding.revision ||
        m_playerLedCpu->revision != revision))
-    m_playerLedCpu.reset();
+    ResetPlayerLedCpu();
   if (m_playerLedCpu)
   {
     // Do not abandon queued CPU carriers just to obtain a Studio GPU sample.
@@ -3720,7 +3728,7 @@ void CDVBridgeGLES::Cancel()
   FinishStudioAnalyzer(false);
   m_overlayRefreshRevision = 0;
   m_committedDirectRegrade = false;
-  m_playerLedCpu.reset();
+  ResetPlayerLedCpu();
   cb1_hdr10plus_analysis_reset(m_hdr10plusAnalysis);
   cb1_hdr10plus_analysis_reset(m_hdr10plusGradedAnalysis);
   m_hdr10plusCurveSource.reset();
@@ -4002,7 +4010,7 @@ void CDVBridgeGLES::FinishStudioAnalyzer(bool accepted, float target, bool pageP
     const float dtm = dynamicPeak[0];
     m_analyzerReceipts.push_back({m_pendingIdentity, id, m_analyzerSeconds,
                                  dtm > 0 ? dtm : -1.0f, target, m_analyzerMasteringNits,
-                                 !m_hdr10 && !m_playerLed && m_effectiveMode != DVBRIDGE_MODE_SDR,pagePending});
+                                 !m_hdr10 && !m_playerLed && m_effectiveMode != DVBRIDGE_MODE_SDR,pagePending,m_playerLed});
     if (m_analyzerReceipts.size() > 8)
     {
       const auto& lost = m_analyzerReceipts.front();
@@ -4023,7 +4031,24 @@ void CDVBridgeGLES::ConfirmStudioAnalyzerPage()
   if (m_analyzerReceipts.empty())
     return;
   for (auto& sample : m_analyzerReceipts)
-    sample.pagePending = false;
+    if (!sample.playerLed)
+      sample.pagePending = false;
+  CollectStudioAnalyzer();
+}
+
+void CDVBridgeGLES::ConfirmPlayerLedAnalyzer(const dvbridge_identity& identity, bool accepted)
+{
+  const auto found = std::find_if(m_analyzerReceipts.begin(), m_analyzerReceipts.end(),
+      [&identity](const auto& receipt) {
+        return receipt.playerLed && dvbridge_identity_equal(&receipt.identity, &identity);
+      });
+  if (found != m_analyzerReceipts.end())
+  {
+    if (accepted)
+      found->pagePending = false;
+    else
+      m_analyzerReceipts.erase(found);
+  }
   CollectStudioAnalyzer();
 }
 
@@ -4801,7 +4826,7 @@ bool CDVBridgeGLES::PreparePlayerLed(const pl_frame& source, const CDVMetadataBu
       m_playerLedCpu = std::make_unique<PlayerLedCpu>(gpu, m_playerLedCpuDevice);
       if (!m_playerLedCpu->worker)
       {
-        m_playerLedCpu.reset();
+        ResetPlayerLedCpu();
         m_playerLedCpuUnavailable = true;
       }
       else
@@ -4824,7 +4849,7 @@ bool CDVBridgeGLES::PreparePlayerLed(const pl_frame& source, const CDVMetadataBu
           cpu.prepared = slot;
           return true;
         }
-        m_playerLedCpu.reset();
+        ResetPlayerLedCpu();
         m_playerLedCpuUnavailable = true;
         dvbridge_renderer_reset(m_renderer);
       }
@@ -5101,6 +5126,9 @@ std::optional<CDVBridgeGLES::PlayerLedFrame> CDVBridgeGLES::SubmitPlayerLed(
     return {};
   }
 
+  // The GPU sample belongs to this submitted picture even if the CPU
+  // carrier queue or an asynchronous page advances preparation before KMS.
+  FinishStudioAnalyzer(true,static_cast<float>(m_playerLedPlan.policy.tv.peak_nits),true);
   m_pending = m_prepared = m_packed = false;
   return PlayerLedFrame{submission,m_pendingSourceInfo,m_pendingBinding,m_pendingMetadata,
       m_playerLedTransport,m_playerLedPlan,m_pendingOverlayRevision,
@@ -5118,9 +5146,8 @@ bool CDVBridgeGLES::ConfirmPlayerLed(const PlayerLedFrame& frame,
   auto output = DVBRIDGE::PlayerLedOutput(CB1_MASTER_READY, identity, identity,
       frame.transport, connector, frame.plan, frame.fel, frame.fel);
   CountPresentation(output.has_value(), id.stream, frame.decoded.picture);
+  ConfirmPlayerLedAnalyzer(id,output.has_value());
   if (!output) return Failure("player-led-presentation");
-  if (dvbridge_identity_equal(&m_pendingIdentity,&id))
-    FinishStudioAnalyzer(true,static_cast<float>(frame.plan.policy.tv.peak_nits));
   m_hasCommitted = true;
   m_committedBinding = frame.decoded;
   m_committedMode = DVBRIDGE_MODE_PLAYER_LED;
