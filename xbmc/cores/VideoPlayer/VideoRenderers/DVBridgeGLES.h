@@ -470,6 +470,8 @@ private:
   std::weak_ptr<KODI::RENDERING::CAPTURE::CaptureRequest> m_studioPeakRequest;
   void BeginStudioPeak(double pts, bool source = false);
   void CollectStudioAnalyzer();
+  void ConfirmPlayerLedAnalyzer(const dvbridge_identity& identity, bool accepted);
+  void ResetPlayerLedCpu();
   void FinishStudioAnalyzer(bool accepted, float target = 0, bool pagePending = false,
                             std::optional<std::array<float, 3>> preparedDynamicPeak = std::nullopt);
   struct AnalyzerReceipt
@@ -478,7 +480,7 @@ private:
     KODI::RENDERING::CAPTURE::StudioFrameIdentity presented;
     double seconds;
     float dtm, target, masteringNits;
-    bool tvLed, pagePending;
+    bool tvLed, pagePending, playerLed;
   };
   std::vector<AnalyzerReceipt> m_analyzerReceipts;
   KODI::RENDERING::CAPTURE::StudioPresentedDynamicPeak m_studioPresentedDynamicPeak;
