@@ -27936,17 +27936,17 @@ msgstr ""
 
 #. CB1 Studio
 msgctxt "#42706"
-msgid "Activate CB1 Studio"
+msgid "Activate CB1 Studio & Remote"
 msgstr ""
 
 #. CB1 Studio
 msgctxt "#42707"
-msgid "Allow remote control from CB1 Studio using the authenticated Kodi web server."
+msgid "Use the same password for both web interfaces. LG TV control is optional and can be set up in Remote."
 msgstr ""
 
 #. CB1 Studio
 msgctxt "#42708"
-msgid "Set a password to connect to CB1 Studio."
+msgid "Set a password for CB1 Studio & Remote."
 msgstr ""
 
 #. CB1 Studio
@@ -27971,12 +27971,12 @@ msgstr ""
 
 #. CB1 Studio
 msgctxt "#42713"
-msgid "Connection URL"
+msgid "CB1 Studio"
 msgstr ""
 
 #. CB1 Studio
 msgctxt "#42714"
-msgid "Open this address in a browser and sign in with your Kodi web server credentials."
+msgid "Open this address in a browser and enter the shared password."
 msgstr ""
 
 #. CB1 Studio
@@ -27986,7 +27986,7 @@ msgstr ""
 
 #. CB1 Studio
 msgctxt "#42716"
-msgid "CB1 Studio uses the Kodi web server and its shared credentials. Other remote clients may need to sign in again. Continue?"
+msgid "CB1 Studio & Remote share the Kodi web server password. Other clients may need to sign in again. Continue?"
 msgstr ""
 
 #. CB1 Studio
@@ -28006,12 +28006,12 @@ msgstr ""
 
 #. CB1 Studio
 msgctxt "#42720"
-msgid "CB1 Studio could not be activated. Check the Kodi web server settings."
+msgid "Could not activate CB1 Studio & Remote. Check the Kodi web server settings."
 msgstr ""
 
 #. CB1 Studio
 msgctxt "#42721"
-msgid "CB1 Studio could not restore all web server settings. Check Services > Control."
+msgid "CB1 Studio & Remote could not restore all web server settings. Check Services > Control."
 msgstr ""
 
 #. CB1 Studio
@@ -28134,6 +28134,10 @@ msgstr ""
 
 msgctxt "#42750"
 msgid "Profiles"
+msgstr ""
+
+msgctxt "#42751"
+msgid "CB1 Remote"
 msgstr ""
 
 msgctxt "#41513"
@@ -29195,7 +29199,7 @@ msgid "CB1 Playback"
 msgstr ""
 
 msgctxt "#43801"
-msgid "CB1 Profiles & Studio"
+msgid "CB1 Studio & Remote"
 msgstr ""
 
 msgctxt "#43840"

@@ -55,7 +55,7 @@ public:
   int LoginStudio(std::string_view password, std::string& token);
   bool HasStudioSession(const HTTPRequest& request) const;
   void LogoutStudio(const HTTPRequest& request);
-  std::string AuthenticatedStudioURL(const std::string& address) const;
+  std::string AuthenticatedStudioURL(const std::string& address, bool remote) const;
 #endif
 
 protected:

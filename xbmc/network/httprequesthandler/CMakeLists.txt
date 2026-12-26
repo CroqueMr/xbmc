@@ -30,8 +30,8 @@ if(TARGET ${APP_NAME_LC}::MicroHttpd)
   endif()
 
   if(ENABLE_DVBRIDGE)
-    list(APPEND SOURCES CB1StudioLogs.cpp CB1StudioSystem.cpp)
-    list(APPEND HEADERS CB1StudioLogs.h CB1StudioSystem.h)
+    list(APPEND SOURCES CB1StudioLogs.cpp CB1StudioSystem.cpp CB1StudioRemote.cpp)
+    list(APPEND HEADERS CB1StudioLogs.h CB1StudioSystem.h CB1StudioRemote.h)
   endif()
 
   core_add_library(network_httprequesthandlers)

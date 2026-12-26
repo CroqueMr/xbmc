@@ -1275,17 +1275,18 @@ uint16_t GetDaemonPort(struct MHD_Daemon* daemon)
 }
 #ifdef HAVE_DVBRIDGE
 std::string FormatStudioURL(const std::string& address,
-                            uint16_t port4, bool tls4, uint16_t port6, bool tls6)
+                            uint16_t port4, bool tls4, uint16_t port6, bool tls6, bool remote)
 {
   if (address.empty() || address.find('\0') != std::string::npos)
     return {};
+  const char* path = remote ? "/cb1/remote/" : "/cb1/";
   in_addr ipv4{};
   if (inet_pton(AF_INET, address.c_str(), &ipv4) == 1)
   {
     const auto ip = ntohl(ipv4.s_addr);
     if (!port4 || (ip >> 24) == 0 || (ip >> 24) == 127 || ip >= 0xe0000000u)
       return {};
-    return StringUtils::Format("{}://{}:{}/cb1/", tls4 ? "https" : "http", address, port4);
+    return StringUtils::Format("{}://{}:{}{}", tls4 ? "https" : "http", address, port4, path);
   }
   in6_addr ipv6{};
   if (!port6 || inet_pton(AF_INET6, address.c_str(), &ipv6) != 1 ||
@@ -1294,7 +1295,7 @@ std::string FormatStudioURL(const std::string& address,
       IN6_IS_ADDR_V4MAPPED(&ipv6))
     return {};
   // A link-local address needs the client's scope, which Kodi cannot know.
-  return StringUtils::Format("{}://[{}]:{}/cb1/", tls6 ? "https" : "http", address, port6);
+  return StringUtils::Format("{}://[{}]:{}{}", tls6 ? "https" : "http", address, port6, path);
 }
 #endif
 } // namespace
@@ -1478,7 +1479,7 @@ bool CWebServer::HasAuthenticatedListener() const
   return m_authenticationRequired && (m_studioListener4.port || m_studioListener6.port);
 }
 
-std::string CWebServer::AuthenticatedStudioURL(const std::string& address) const
+std::string CWebServer::AuthenticatedStudioURL(const std::string& address, bool remote) const
 {
   StudioListener listener4, listener6;
   {
@@ -1488,7 +1489,7 @@ std::string CWebServer::AuthenticatedStudioURL(const std::string& address) const
     listener4 = m_studioListener4;
     listener6 = m_studioListener6;
   }
-  return FormatStudioURL(address, listener4.port, listener4.tls, listener6.port, listener6.tls);
+  return FormatStudioURL(address, listener4.port, listener4.tls, listener6.port, listener6.tls, remote);
 }
 #endif
 bool CWebServer::IsStarted()

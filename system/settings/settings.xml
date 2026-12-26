@@ -805,6 +805,12 @@
           <dependencies><dependency type="visible" setting="dvbridge.studio">true</dependency></dependencies>
           <control type="button" format="action" />
         </setting>
+        <setting id="dvbridge.remoteurl" parent="dvbridge.studio" type="action" label="42751" help="42714">
+          <requirement><and><condition>HAVE_DVBRIDGE</condition><condition>HAS_WEB_SERVER</condition></and></requirement>
+          <level>0</level>
+          <dependencies><dependency type="visible" setting="dvbridge.studio">true</dependency></dependencies>
+          <control type="button" format="action" />
+        </setting>
         <setting id="dvbridge.studiopassword" parent="dvbridge.studio" type="action" label="42715" help="42725">
           <requirement><and><condition>HAVE_DVBRIDGE</condition><condition>HAS_WEB_SERVER</condition></and></requirement>
           <level>0</level>

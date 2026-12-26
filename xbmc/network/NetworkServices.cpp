@@ -131,7 +131,8 @@ CNetworkServices::CNetworkServices()
   m_settings->GetSettingsManager()->RegisterCallback(
       this, {
 #if defined(HAVE_DVBRIDGE) && defined(HAS_WEB_SERVER)
-             "dvbridge.studio", "dvbridge.studiourl", "dvbridge.studiopassword",
+             "dvbridge.studio", "dvbridge.studiourl", "dvbridge.remoteurl",
+             "dvbridge.studiopassword",
 #endif
              CSettings::SETTING_SERVICES_WEBSERVER,
              CSettings::SETTING_SERVICES_WEBSERVERPORT,
@@ -235,7 +236,7 @@ void SyncStudioSettings(CSettings& settings)
     reason += " – " + strings.Get(351);
   CLog::Log(LOGINFO, "CB1 Studio disabled ({})", reason);
   CGUIDialogKaiToast::QueueNotification(CGUIDialogKaiToast::Info,
-                                        "CB1 Studio – " + strings.Get(1223), reason);
+                                        strings.Get(43801) + " – " + strings.Get(1223), reason);
 }
 
 bool ReadStudioPassword(std::string& password)
@@ -349,7 +350,7 @@ bool CNetworkServices::ActivateStudio()
   return false;
 }
 
-std::string CNetworkServices::StudioConnectionLabel() const
+std::string CNetworkServices::StudioConnectionLabel(bool remote) const
 {
   const auto& strings = CServiceBroker::GetResourcesComponent().GetLocalizeStrings();
   if (!m_webserver.HasAuthenticatedListener())
@@ -363,7 +364,7 @@ std::string CNetworkServices::StudioConnectionLabel() const
     {
       if (!iface || !iface->IsConnected())
         continue;
-      const auto url = m_webserver.AuthenticatedStudioURL(iface->GetCurrentIPAddress());
+      const auto url = m_webserver.AuthenticatedStudioURL(iface->GetCurrentIPAddress(), remote);
       if (url.empty())
         continue;
       if (!iface->GetCurrentDefaultGateway().empty())
@@ -389,7 +390,7 @@ std::string CNetworkServices::StudioConnectionLabel() const
       const auto* ipv6 = reinterpret_cast<const sockaddr_in6*>(iface->ifa_addr);
       if (!inet_ntop(AF_INET6, &ipv6->sin6_addr, address, sizeof(address)))
         continue;
-      const auto url = m_webserver.AuthenticatedStudioURL(address);
+      const auto url = m_webserver.AuthenticatedStudioURL(address, remote);
       if (!url.empty())
         return url;
     }
@@ -433,16 +434,12 @@ void CNetworkServices::OnSettingAction(const std::shared_ptr<const CSetting>& se
     return;
   if (setting->GetId() == "dvbridge.studiopassword")
     ChangeStudioPassword();
-  else if (setting->GetId() == "dvbridge.studiourl")
+  else if (setting->GetId() == "dvbridge.studiourl" || setting->GetId() == "dvbridge.remoteurl")
   {
-    const auto& strings = CServiceBroker::GetResourcesComponent().GetLocalizeStrings();
     if (!IsWebserverRunning() && !MissingStudioRequirement(*m_settings))
       StartWebserver();
-    auto url = StudioConnectionLabel();
-    if (url.starts_with("http://") || url.starts_with("https://"))
-      url += StringUtils::Format("\n{}: {}", strings.Get(1048),
-                                m_settings->GetString(CSettings::SETTING_SERVICES_WEBSERVERUSERNAME));
-    HELPERS::ShowOKDialogText(CVariant{42713}, CVariant{url});
+    const auto url = StudioConnectionLabel(setting->GetId() == "dvbridge.remoteurl");
+    HELPERS::ShowOKDialogText(CVariant{setting->GetLabel()}, CVariant{url});
   }
 }
 #endif

@@ -1197,8 +1197,10 @@ void CGUIControlButtonSetting::Update(bool fromControl, bool updateDisplayOnly)
           else if (m_pSetting->GetId()=="dvbridge.sdrgamut")
             strText=CDVPlaybackModes::SDRGamutLabel();
 #ifdef HAS_WEB_SERVER
-          else if (m_pSetting->GetId()=="dvbridge.studiourl")
-            strText=CServiceBroker::GetNetwork().GetServices().StudioConnectionLabel();
+          else if (m_pSetting->GetId() == "dvbridge.studiourl" ||
+                   m_pSetting->GetId() == "dvbridge.remoteurl")
+            strText = CServiceBroker::GetNetwork().GetServices().StudioConnectionLabel(
+                m_pSetting->GetId() == "dvbridge.remoteurl");
 #endif
           else
 #endif
