@@ -295,15 +295,27 @@ function openSheet(name, push = true) {
 function tracks() {
   return ['audio','subs'].map(key => {
     const audio = key === 'audio', items = audio ? player.audio : player.subtitles;
-    const selected = audio ? player.currentAudio : player.subtitleEnabled ? player.currentSubtitle : -1;
-    const delay = audio ? player.audioDelay : player.subtitleDelay;
-    return `<h3>${labels[key]}</h3>${audio ? '' : row('subOff',t('Off','Désactivés'),'',selected === -1)}
+    return `<h3>${labels[key]}</h3>${audio ? '' : row('subOff',t('Off','Désactivés'))}
       ${items.map(item => row(key+'-'+item.index,item.name,[item.language,item.codec,
-        item.channels && item.channels+' ch',item.forced && t('Forced','Forcés'),item.sdh && 'SDH'].filter(Boolean).join(' · '),
-        item.index === selected)).join('')}
+        item.channels && item.channels+' ch',item.forced && t('Forced','Forcés'),item.sdh && 'SDH'].filter(Boolean).join(' · '))).join('')}
       ${items.length ? `<div class="row">${t('Delay','Décalage')}${button(key+'Earlier','less','−')}
-        <output>${Math.round(delay*1000)} ms</output>${button(key+'Later','add','+')}</div>` : ''}`;
+        <output data-delay="${key}"></output>${button(key+'Later','add','+')}</div>` : ''}`;
   }).join('');
+}
+function syncTracks() {
+  const audio = 'audio-'+player.currentAudio;
+  const subs = player.subtitleEnabled && player.currentSubtitle >= 0 ? 'subs-'+player.currentSubtitle : 'subOff';
+  each('.tracks button.row', button => {
+    const selected = button.dataset.do === audio || button.dataset.do === subs;
+    if (button.getAttribute('aria-pressed') === String(selected)) return;
+    button.setAttribute('aria-pressed',selected);
+    button.querySelector('path').setAttribute('d',paths[selected ? 'tick' : 'right']);
+  });
+  each('.tracks output[data-delay]', output => {
+    const delay = output.dataset.delay === 'audio' ? player.audioDelay : player.subtitleDelay;
+    const text = Math.round(delay*1000)+' ms';
+    if (output.textContent !== text) output.textContent = text;
+  });
 }
 function row(action, title, detail = '', selected = false) {
   return `<button class="row" data-do="${action}"><span>${safe(title)}
@@ -335,7 +347,7 @@ function showBody() {
           ${button('episode','',t('Episodes','Épisodes'))}</div><div id="results"></div>`;
       search();
       break;
-    case 'tracks': body.innerHTML = tracks(); break;
+    case 'tracks': body.innerHTML = tracks(); syncTracks(); break;
     case 'settings': body.innerHTML = settings(); break;
     case 'tv': case 'fine': body.innerHTML = picture(screen === 'fine'); break;
   }
@@ -678,7 +690,8 @@ async function poll() {
     player = state.player;
     const key = JSON.stringify([player.serial,player.title,player.chapters?.length]);
     if (key !== titleKey) {
-      if (['pad','tracks','chapters','item'].some(page => screen === page || trail.includes(page))) closeSheet();
+      if (['pad','chapters','item'].some(page => screen === page || trail.includes(page)) ||
+          (screen === 'tracks' && (!player.playing || player.serial !== old.serial))) closeSheet();
       titleKey = key;
       render();
       if (player.playing) service('poster').then(({poster:src}) => {
@@ -689,8 +702,11 @@ async function poll() {
         $('.art div').replaceChildren(image);
       }).catch(() => {});
     }
-    const tracksKey = p => [p.currentAudio,p.currentSubtitle,p.subtitleEnabled,p.audioDelay,p.subtitleDelay,p.audio?.length,p.subtitles?.length].join();
-    if (screen === 'tracks' && tracksKey(old) !== tracksKey(player)) rerender();
+    if (screen === 'tracks') {
+      // Preserve the pressed button and scroll position across playback updates.
+      if (old.audio.length !== player.audio.length || old.subtitles.length !== player.subtitles.length) rerender();
+      else syncTracks();
+    }
     if (Date.now() >= nextTV) {
       nextTV = Date.now()+(tv.pending ? 900 : paired() ? 5000 : 30000);
       syncTV();
