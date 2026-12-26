@@ -147,7 +147,18 @@ async function post(path, payload) {
   if (!response.ok || !data.ok) throw Error(data.reason || 'disconnected');
   return data;
 }
-const api = (op, args = {}) => post('api',{version:1,op,...args});
+// Kodi accepts one GUI request at a time, including the periodic player read.
+let ownerTail = Promise.resolve();
+function api(op, args = {}) {
+  const request = {version:1,op,...args};
+  if (op === 'remoteService') return post('api',request);
+  const next = ownerTail.then(() => {
+    if (!active || (main.inert && op !== 'remoteState')) throw Error('disconnected');
+    return post('api',request);
+  });
+  ownerTail = next.catch(() => {});
+  return next;
+}
 const service = (command, args) => api('remoteService',{command,...args});
 const native = (action, value) => api('remoteAction',{serial:player.serial,action,value});
 const playback = (action, value) => api('playback',{serial:player.serial,action,value});

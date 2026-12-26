@@ -66,6 +66,32 @@ async function fixture(t) {
   return {page, failures, requests, profile, player};
 }
 
+test('Studio and Remote serialize reads and actions on the single Kodi owner', async t => {
+  const {page, requests} = await fixture(t);
+  const overlaps = [];
+  let busy;
+  await page.route(studio + 'api', async route => {
+    const {op} = route.request().postDataJSON();
+    if (!['studioState', 'catalogue', 'circuitChoices', 'remoteState', 'remoteAction'].includes(op))
+      return route.fallback();
+    if (busy) overlaps.push([busy, op]);
+    busy = op;
+    await new Promise(resolve => setTimeout(resolve, 180));
+    busy = null;
+    await route.fallback();
+  });
+  await page.goto(studio);
+  await page.waitForSelector('#profile-name');
+  await page.goto(studio + 'remote/');
+  await page.waitForSelector('main [data-do=info]');
+  await page.waitForRequest(r => r.url() === studio + 'api' && r.postDataJSON().op === 'remoteState');
+  const done = page.waitForResponse(r => r.url() === studio + 'api' && r.request().postDataJSON().op === 'remoteAction');
+  await page.click('main [data-do=info]');
+  await done;
+  assert.equal(requests.filter(key => key === 'remoteAction').length, 1);
+  assert.deepEqual(overlaps, []);
+});
+
 test('Remote return survives login and interrupted reads without overwriting a new revision', async t => {
   const {page, failures, requests, profile} = await fixture(t);
   await page.goto(studio);
