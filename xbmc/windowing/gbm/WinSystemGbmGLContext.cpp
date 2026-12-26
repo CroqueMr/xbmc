@@ -4456,8 +4456,16 @@ bool CWinSystemGbmGLContext::RenderDVBridge(const CDVBridgeGLES::Layer& layer,
   const auto compositeRequests = capture ? capture->TakeActive(
       KODI::RENDERING::CAPTURE::CaptureContent::COMPOSITE) :
       std::vector<std::shared_ptr<KODI::RENDERING::CAPTURE::CaptureRequest>>{};
-  const bool studioCapture = !compositeRequests.empty() && compositeRequests.front()->spec.studio;
   const auto capturePlayer = CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
+  // A GUI redraw can arrive while this exact picture still owns the
+  // pending KMS page. Let the next video picture carry the new overlay.
+  if (m_cb1PageSource.Valid() && layer.binding == m_cb1PageSource && m_dvState.Captured() &&
+      CB1AsyncPlayback() && capturePlayer && capturePlayer->GetPlaySpeed() == 1 &&
+      !capturePlayer->IsPausedPlayback() && compositeRequests.empty() &&
+      (!capture || capture->TakeActive(KODI::RENDERING::CAPTURE::CaptureContent::VIDEO).empty()))
+    return true;
+
+  const bool studioCapture = !compositeRequests.empty() && compositeRequests.front()->spec.studio;
   bool capturing = !compositeRequests.empty() &&
       (!studioCapture || (capturePlayer && capturePlayer->IsPausedPlayback()));
   const bool masterCapture=capturing && dvbridge_mode_native_reference(m_dvSelection.policy.mode);
