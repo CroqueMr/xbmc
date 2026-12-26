@@ -159,6 +159,10 @@ protected:
   bool PresentGuiOutput(bool rendered, bool videoLayer);
   void SuspendGuiOutput();
   bool LeaveGuiOutputForModeset();
+  bool GuiOwnsSDR() const override
+  {
+    return !m_guiOutputFrame && m_guiOutput.format == GuiOutputFormat::SDR && !GuiVideoBusy();
+  }
   bool GuiDolbyOwnsOutput() const { return m_guiDolbyState.Captured(); }
   bool GuiDolbyLimited() const { return m_guiDolbyLimited; }
 #endif

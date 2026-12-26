@@ -1230,6 +1230,9 @@ void CWinSystemGbmEGLContext::PrepareGuiOutput(bool gles)
 
 bool CWinSystemGbmEGLContext::PresentGuiOutput(bool rendered, bool videoLayer)
 {
+  // Query the same owner used to draw the GUI before consuming the frame.
+  const bool limited = m_guiOutputFrame &&
+      (m_guiDolbyState.Captured() ? m_guiDolbyLimited : UseLimitedColor());
   const auto choice = std::exchange(m_guiOutputFrame, std::nullopt);
   if (!choice)
   {
@@ -1278,7 +1281,6 @@ bool CWinSystemGbmEGLContext::PresentGuiOutput(bool rendered, bool videoLayer)
   const bool leavingHDR = m_guiOutput.format == GuiOutputFormat::HDR10 && !hdr;
   const bool stageHDR = changed && (hdr || (leavingHDR && !dolby));
   NativeCurveHDR packet;
-  const bool limited = m_guiDolbyState.Captured() ? m_guiDolbyLimited : UseLimitedColor();
   if (needsCapture)
     m_guiDolbyLimited = limited;
   const auto* info = needsCapture ? GetDisplayInfo() : nullptr;

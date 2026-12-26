@@ -355,6 +355,8 @@ private:
   std::string m_colorFormatFailedMode;
   std::string m_currentModeId;
 
+  virtual bool GuiOwnsSDR() const { return false; }
+  bool m_guiColorimetry{true};
   bool m_nativeSDRVideo{false};
   bool m_nativeSDRSource{false};
   bool m_nativeSDRCompositor{false};
