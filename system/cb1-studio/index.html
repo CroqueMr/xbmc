@@ -63,7 +63,7 @@
 </main>
 <div class="shell" id="studio-shell" hidden>
   <aside class="sidebar" id="studio-sidebar" popover="auto">
-    <nav aria-label="Studio"><button data-page="profiles" aria-current="page">Profiles</button><button data-page="assignments">Circuit Profiles</button><button data-page="playback-settings">Playback Settings</button><button data-page="display">Display &amp; output settings</button><button data-page="logs">Logs</button><button data-page="system">System</button></nav>
+    <nav aria-label="Studio"><button data-page="editor">Editor</button><button data-page="assignments">Circuit Profiles</button><button data-page="playback-settings">Playback Settings</button><button data-page="display">Display &amp; output settings</button><button data-page="logs">Logs</button><button data-page="system">System</button></nav>
     <div class="side-info">
       <div class="muted">Processing profiles</div>
       <label class="switch-row"><strong id="enabled-text">Unavailable</strong><input id="enabled" class="switch" type="checkbox" aria-label="Enable processing profiles" disabled></label>
@@ -71,6 +71,11 @@
     <div class="studio-language"><select id="studio-language" aria-label="Language"></select></div>
     <button id="sign-out" type="button" class="text-button" hidden>Sign out</button>
   </aside>
+  <section id="editor-profiles" popover="auto" aria-labelledby="editor-profiles-title">
+    <div class="panel-heading"><h2 id="editor-profiles-title">Profiles</h2><button id="picker-new" class="text-button">New profile</button></div>
+    <div id="editor-choices"></div>
+    <div class="picker-footer"><button id="back-profiles" class="text-button">Manage profiles</button><button id="picker-import" class="text-button">Import JSON</button></div>
+  </section>
   <main id="main">
     <div id="notice" hidden><span id="notice-text" role="status"></span><button id="dismiss-notice" aria-label="Dismiss notification">×</button></div>
     <section id="profiles" class="page">
@@ -78,7 +83,10 @@
       <div class="panel library"><div class="panel-heading"><h2>Your profiles</h2><input id="profile-search" type="search" placeholder="Find a profile…" aria-label="Find a profile"></div><div id="profile-list" class="profile-list"><p class="muted">Loading profiles…</p></div></div>
     </section>
     <section id="editor" class="page" hidden>
-      <div class="page-heading editor-heading"><div class="editor-identity"><button class="breadcrumb" id="back-profiles">‹ Profiles</button><div class="title-row"><h1 id="profile-name"></h1><span id="profile-route"></span><span id="draft-badge" class="badge" hidden></span><span id="live-trigger" aria-describedby="profile-live-compatibility"><button id="activate-live" class="primary" disabled>Start live edit</button></span><span id="profile-live-compatibility" role="status" hidden><strong id="profile-live-label"></strong><small id="profile-live-detail"></small></span></div></div>
+      <div class="page-heading editor-heading"><div class="editor-identity">
+        <div class="title-row"><h1><button id="profile-name" type="button" popovertarget="editor-profiles"></button></h1><span id="profile-route"></span><span id="draft-badge" class="badge" hidden></span><span id="live-trigger" aria-describedby="profile-live-compatibility"><button id="activate-live" class="primary" disabled>Start live edit</button></span><span id="profile-live-compatibility" role="status" hidden><strong id="profile-live-label"></strong><small id="profile-live-detail"></small></span></div>
+        <div id="editor-playback" hidden><span>Not applied</span><button id="edit-playing" class="text-button" hidden></button></div>
+      </div>
         <div class="actions editor-actions">
           <button id="profile-more" type="button" aria-label="More" popovertarget="profile-options">•••</button>
           <div id="profile-options">

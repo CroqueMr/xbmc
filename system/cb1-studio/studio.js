@@ -97,6 +97,42 @@ function portable(row) {
   const profile = copy(row); delete profile.id; delete profile.revision;
   return {version:1,profile};
 }
+const presentedChoice=(data,player)=>equalId(data?.serial,player?.serial)?
+  data.options?.find(o=>equalId(o.value,data.current)):null;
+// A configured rule can differ from the profile in the presented picture.
+function editingContext(state, catalogue, choices) {
+  const {player,playback:p,observation=p}=state;
+  if(!player?.playing||!state.enabled||state.videoInfo?.input?.readOnly)return null;
+  const choice=presentedChoice(choices,player);
+  if(choice?.legacy||p?.state==='pending'||p?.liveActive||choice&&choices.transaction?.state==='pending')return null;
+  const presented=choice&&choices.effectiveId!=null&&
+    (!observation?.generation||equalId(choices.generation,observation.generation)&&equalId(choices.revision,observation.revision));
+  if(!presented&&p?.state!=='presented')return null;
+  const key=presented?choice.circuit:p.circuit;
+  const circuit=catalogue.circuits.find(c=>c.key===key);
+  const id=presented?choices.effectiveId:p.effectiveId;
+  if(!circuit?.advanced||id==null)return null;
+  return {id,route:circuit.route};
+}
+function studioEntry(state,catalogue,choices,lastId) {
+  const profiles=catalogue.profiles;
+  const current=editingContext(state,catalogue,choices);
+  if(current){
+    if(!equalId(current.id,0)){
+      const applied=profiles.find(p=>p.route===current.route&&equalId(p.id,current.id));
+      return applied?{id:applied.id}:{page:'profiles'};
+    }
+    const matches=profiles.filter(p=>p.route===current.route&&!p.curveEnabled);
+    if(!matches.length)return {page:'new',route:current.route};
+    return matches.length===1?{id:matches[0].id}:{page:'choose'};
+  }
+  if(state.player?.playing&&state.enabled&&!state.videoInfo?.input?.readOnly&&!presentedChoice(choices,state.player)?.legacy)
+    return {page:'profiles'};
+  if(!profiles.length)return {page:'new'};
+  const last=profiles.find(p=>equalId(p.id,lastId));
+  if(last)return {id:last.id};
+  return profiles.length===1?{id:profiles[0].id}:{page:'profiles'};
+}
 // A conservative symmetric letterbox crop of the browser image only.
 function letterboxCrop(pixels,w,h) {
   const blackRow=y=>{
@@ -424,7 +460,7 @@ function releaseNotesHtml(notes, buildId) {
   return html;
 }
 
-if(typeof module==='object')module.exports={sliderReadout,retainPausedFrameMetrics,releaseNotesHtml,studioFormatSummary,studioSignalLabels,studioSignalOnly,playbackRoute,portable,onscreenCaptureInterval,captureMatches,framePeakMarker,measuredFramePeak,liveCompatibleOption,mergeLog,createApi,readStudioState,nextSequence,canAttachLive,compatibleReference,intentPresented,unavailableReference,referenceSampleKey,currentReferenceSample,graphAxis,curvePointAt,studioFramePeakPoint,stepFilterValue,letterboxCrop,stableLetterbox,playbackSettingValue,playbackDefaultLabel,playbackSettingLabel,studioOutputSummary,assignedProfileLabel,settingHelp,profileRulesPayload,ruleProfileIssue,ruleDraftChanged};
+if(typeof module==='object')module.exports={studioEntry,sliderReadout,retainPausedFrameMetrics,releaseNotesHtml,studioFormatSummary,studioSignalLabels,studioSignalOnly,playbackRoute,portable,onscreenCaptureInterval,captureMatches,framePeakMarker,measuredFramePeak,liveCompatibleOption,mergeLog,createApi,readStudioState,nextSequence,canAttachLive,compatibleReference,intentPresented,unavailableReference,referenceSampleKey,currentReferenceSample,graphAxis,curvePointAt,studioFramePeakPoint,stepFilterValue,letterboxCrop,stableLetterbox,playbackSettingValue,playbackDefaultLabel,playbackSettingLabel,studioOutputSummary,assignedProfileLabel,settingHelp,profileRulesPayload,ruleProfileIssue,ruleDraftChanged};
 if(typeof document!=='undefined')startStudio();
 
 function startStudio() {
@@ -592,6 +628,7 @@ function startStudio() {
     const next=await api('catalogue');
     if(onlyChanged&&(!canRefreshCatalogue()||JSON.stringify(next)===JSON.stringify(catalogue)))return;
     catalogue=next;renderLibrary();renderAssignments();
+    if(picker.matches(':popover-open'))renderProfileChoices();
     if(page==='editor')renderComparisonOptions();
     renderCircuits();
     if(settingsPage()&&!settingsWriting&&!settingsRoot().contains(document.activeElement)&&!settingPopover.matches(':popover-open'))renderPlaybackSettings();
@@ -753,27 +790,107 @@ function startStudio() {
   function guardEditorTransition(){
     if(liveBusy||saveBusy||openingEditor||settingsWriting||circuitSwitching||toneBusy)throw Error('Wait for the current operation.');
   }
+  const lastProfileKey='cb1-studio-last-profile';
+  const picker=$('editor-profiles'),studioMenu=$('studio-sidebar');
+  const remoteKey='cb1-studio-remote-return';
+  let firstEntry=true,editorScroll=0,goingToRemote=false;
+  function rememberProfile(){
+    try{localStorage.setItem(lastProfileKey,String(row.id));}catch{}
+  }
+  function closeMenus(){
+    if(picker.matches(':popover-open'))picker.hidePopover();
+    if(studioMenu.matches(':popover-open'))studioMenu.hidePopover();
+    if($('space-menu').matches(':popover-open'))$('space-menu').hidePopover();
+  }
+  function renderProfileChoices(){
+    const active=editingContext(state,catalogue,circuitChoices);
+    const groups=[[],[],[]];
+    for(const p of catalogue.profiles){
+      const group=equalId(p.id,active?.id)?0:p.route===active?.route&&!p.curveEnabled?1:2;
+      groups[group].push('<button type="button" data-edit="'+esc(p.id)+'" aria-pressed="'+equalId(row?.id,p.id)+'">'+
+        '<span>'+esc(p.name)+'</span><small>'+esc(routes[p.route])+'</small></button>');
+    }
+    const sections=['Now playing','Compatible profiles',active?'Other profiles':'Your profiles'];
+    const html=groups.map((items,i)=>items.length?'<h3>'+esc(t(sections[i]))+'</h3>'+items.join(''):'').join('');
+    const list=$('editor-choices');
+    if(list.innerHTML!==html)list.innerHTML=html;
+  }
+  picker.addEventListener('beforetoggle',e=>{
+    if(e.newState!=='open')return;
+    renderProfileChoices();
+    if(page==='editor')refreshCatalogue().catch(e=>notice(e.message,true));
+  });
+  function takeRemoteEdit(){
+    try{
+      const saved=sessionStorage.getItem(remoteKey);
+      sessionStorage.removeItem(remoteKey);
+      if(!saved)return;
+      // Going back from Remote restores the original referrer, not Remote's URL.
+      if(performance.getEntriesByType('navigation')[0]?.type==='back_forward')return JSON.parse(saved);
+      const previous=new URL(document.referrer);
+      if(previous.origin===location.origin&&/^\/cb1\/remote\/?$/.test(previous.pathname))return JSON.parse(saved);
+    }catch{}
+  }
+  function rememberRemoteEdit(){
+    if(!draft)return;
+    const scroll=document.querySelector('.editor-work').scrollTop;
+    const edit={id:row.id,revision:row.revision,draft:dirty?draft:null,tab,scroll,y:editorScroll,image:$('editor').classList.contains('show-image'),
+      nearBlack,graphView,graphToggles,inputPeakManual,manualInputPeak,fullFrame,refs:references.map(r=>r?.id)};
+    sessionStorage.setItem(remoteKey,JSON.stringify(edit));
+    goingToRemote=true;
+  }
+  window.addEventListener('pageshow',event=>{
+    goingToRemote=false;
+    if(event.persisted)try{sessionStorage.removeItem(remoteKey);}catch{}
+  });
+  async function enterEditor(resume){
+    if(resume&&(resume.draft||byId(resume.id))){
+      await openEditor(resume.id,resume);
+      return;
+    }
+    let lastId;
+    try{lastId=localStorage.getItem(lastProfileKey);}catch{}
+    const entry=studioEntry(state,catalogue,circuitChoices,lastId);
+    if(entry.id!=null)return openEditor(entry.id);
+    if(page!=='profiles')showPage('profiles');
+    if(entry.page==='new')formProfile(entry.route);
+    if(entry.page==='choose')picker.showPopover();
+  }
   async function navigate(to){
+    closeMenus();
+    firstEntry=false;
     if(page===to)return;
     guardEditorTransition();
-    if(page==='editor'&&(dirty||live||presetPending())){
-      dialog('Leave profile?','<p>Unsaved changes will be discarded. If Live Edit is active, Studio will request Restore.</p>','Leave',async()=>{
-        guardEditorTransition();if(live)await restoreLive();if(live)throw Error('Restore is pending. Wait for the original picture before leaving.');showPage(to);
+    if(presetPending())throw Error('Wait for the current preset.');
+    if(to==='editor'){
+      if(!draft)return enterEditor();
+      const active=state.player?.playing?circuit(state.playback?.circuit):null;
+      editCircuit=active?.route===draft.route?active.key:'';
+      showPage('editor');
+      renderEditor();updatePlayer();queuePreview();updateCaps();
+      window.scrollTo(0,editorScroll);
+      return;
+    }
+    if(page==='editor'&&live){
+      dialog(t('Leave profile?'),'<p>'+esc(t('Stop Live Edit and keep your draft?'))+'</p>',t('Leave'),async()=>{
+        guardEditorTransition();await restoreForCircuitSwitch();showPage(to);
       });return;
     }
     showPage(to);
   }
   function showPage(to){
-    if(page==='editor'&&to!=='editor'){guardEditorTransition();if(live)throw Error('Restore Live Edit before leaving the profile.');}
-    $('studio-sidebar').hidePopover();
+    if(page==='editor'&&to!=='editor'){
+      guardEditorTransition();if(live)throw Error('Restore Live Edit before leaving the profile.');
+      editorScroll=window.scrollY;
+    }
     if(to==='remote'){
-      dirty=false;
+      rememberRemoteEdit();
       window.location.assign('/cb1/remote/');
       return;
     }
     closeSettingInfo();page=to;all('.page').forEach(s=>s.hidden=s.id!==to);document.body.classList.toggle('editing',to==='editor');
-    all('nav button').forEach(b=>{if(b.dataset.page===(to==='editor'?'profiles':to))b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});
-    if(to!=='editor'){dirty=false;clearTimeout(previewTimer);previewTimer=0;clearTimeout(liveTimer);clearCapture('Unavailable','No capture on this page');}
+    all('nav button').forEach(b=>{if(b.dataset.page===to)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});
+    if(to!=='editor'){clearTimeout(previewTimer);previewTimer=0;clearTimeout(liveTimer);clearCapture('Unavailable','No capture on this page');}
     if(to==='logs')loadLog();
     if(to==='profiles'||to==='assignments')refreshCatalogue().catch(e=>notice(e.message,true));
     if(to==='playback-settings'){loadPlaybackSettings(true);refreshCatalogue().catch(e=>notice(e.message,true));}
@@ -806,10 +923,33 @@ function startStudio() {
   bind('mobile-curve',()=>mobileView(false));
   bind('back-profiles',()=>navigate('profiles'));
   document.addEventListener('change',handle(e=>{if(e.target.matches('.assign-select'))return assign(e.target);}));
-  $('profile-list').addEventListener('click',handle(e=>{if(e.target.dataset.edit)return openEditor(e.target.dataset.edit);}));
-  function formProfile(){
+  function changeProfile(action){
+    closeMenus();
+    firstEntry=false;
+    guardEditorTransition();
+    if(presetPending())throw Error('Wait for the current preset.');
+    if(!dirty&&!live)return action();
+    dialog(t('Leave profile?'),'<p>'+esc(t('Unsaved changes will be discarded. If Live Edit is active, Studio will request Restore.'))+'</p>',t('Leave'),async()=>{
+      guardEditorTransition();
+      if(live)await restoreForCircuitSwitch();
+      return action();
+    });
+  }
+  function editProfile(id){
+    if(equalId(row?.id,id)&&!profileChanged())return navigate('editor');
+    return changeProfile(()=>openEditor(id));
+  }
+  for(const list of ['profile-list','editor-choices'])bind(list,e=>{
+    const button=e.target.closest('button[data-edit]');
+    if(button)return editProfile(button.dataset.edit);
+  });
+  bind('edit-playing',()=>{
+    const active=editingContext(state,catalogue,circuitChoices);
+    if(active&&byId(active.id))return editProfile(active.id);
+  });
+  function formProfile(route){
     const active=state.player?.playing?circuit(state.playback?.circuit):null;
-    const initialRoute=active?.advanced?active.route:2;
+    const initialRoute=route??(active?.advanced?active.route:2);
     const suggestedTarget=route=>{
       const target=state.target;
       return active?.route===route&&target?.circuit===active.key&&target.available&&Number.isFinite(target.peak)&&
@@ -832,32 +972,55 @@ function startStudio() {
         const result=await api('create',{profile});await refreshCatalogue();await openEditor(result.profile.id);
       });
   }
-  bind('new-profile',formProfile);
-  bind('import-json',()=>dialog('Import portable profile','<p>Import a version 1 JSON profile as a new independent profile.</p><input id="json-file" type="file" accept=".json,application/json">'+nameInput(''),'Import profile',async()=>{
-    const file=$('json-file').files[0];if(!file||file.size>1500000)throw Error('Choose a JSON file smaller than 1.5 MB.');
-    const doc=JSON.parse(await file.text());
-    if(doc.version!==1||!doc.profile||doc.profile.id!==undefined||doc.profile.revision!==undefined)throw Error('Invalid portable profile.');
-    const profile=copy(doc.profile);if($('name-input').value.trim())profile.name=nameValue();
-    const result=await api('create',{profile});await refreshCatalogue();await openEditor(result.profile.id);
+  for(const id of ['new-profile','picker-new'])bind(id,()=>changeProfile(()=>{formProfile();return true;}));
+  for(const id of ['import-json','picker-import'])bind(id,()=>changeProfile(()=>{
+    dialog('Import portable profile','<p>Import a version 1 JSON profile as a new independent profile.</p><input id="json-file" type="file" accept=".json,application/json">'+nameInput(''),'Import profile',async()=>{
+      const file=$('json-file').files[0];if(!file||file.size>1500000)throw Error('Choose a JSON file smaller than 1.5 MB.');
+      const doc=JSON.parse(await file.text());
+      if(doc.version!==1||!doc.profile||doc.profile.id!==undefined||doc.profile.revision!==undefined)throw Error('Invalid portable profile.');
+      const profile=copy(doc.profile);if($('name-input').value.trim())profile.name=nameValue();
+      const result=await api('create',{profile});await refreshCatalogue();await openEditor(result.profile.id);
+    });
+    return true;
   }));
-  async function openEditor(id){
+  function profileChanged(){
+    return row&&!equalId(row.revision,byId(row.id)?.revision);
+  }
+  async function openEditor(id,resume){
     guardEditorTransition();if(live)throw Error('Restore Live Edit before opening another profile.');
     openingEditor=true;
     try{
-    const result=await api('profile',{id});
+    const version=draftVersion;
+    const result=resume?.draft&&!byId(id)?{profile:{...resume.draft,id,revision:resume.revision}}:await api('profile',{id});
+    if(!signedIn||!equalId(result.profile?.id,id))throw Error('Profile unavailable.');
+    if(version!==draftVersion)throw Error('The draft changed. Please try again.');
     if(liveBusy||live||saveBusy)throw Error('Wait for the current profile operation.');
     row=result.profile;draft=portable(row).profile;baseline=copy(draft);dirty=false;draftVersion++;intentVersion++;live=null;
+    rememberProfile();
+    if(resume?.draft){
+      draft=resume.draft;dirty=true;
+      row.revision=resume.revision;
+    }
     selectedSlot=0;references=[null,null];referenceErrors=['',''];referenceEpoch=referenceEpoch.map(v=>v+1);
     const active=state.player?.playing?circuit(state.playback?.circuit):null;
     editCircuit=active?.route===draft.route?active.key:'';
     $('tonal-filters')?.replaceChildren();
-    dynamic=null;tab='tone';mobileView(false);setFrameFit(true);previewPoints=[];previewMarkers={};previewContext=null;
+    dynamic=null;tab=resume?.tab??'tone';mobileView(!!resume?.image);setFrameFit(resume?.fullFrame??true);previewPoints=[];previewMarkers={};previewContext=null;
     baseOptions=[];toneFeedback='';expansionFeedback='';
-    graphToggles.fill(true);nearBlack=false;graphView='source';
+    graphToggles.fill(true);nearBlack=resume?.nearBlack??false;graphView=resume?.graphView??'source';
+    if(resume){inputPeakManual=resume.inputPeakManual;manualInputPeak=resume.manualInputPeak;}
     transitionUnits.shadow=draft.advanced?.shadowRelative?'percent':'nits';
     transitionUnits.highlight=draft.advanced?.highlightRelative?'percent':'nits';showPage('editor');
     renderComparisonOptions();renderEditor();await updateCaps();queuePreview();updatePlayer();refreshCircuits();
     }finally{openingEditor=false;if(page==='editor')renderLive();}
+    if(resume){
+      if(profileChanged())notice(t('Profile changed in Kodi. Save your draft as a new profile.'),true);
+      for(const [index,ref] of resume.refs.entries())if(ref&&byId(ref))loadReference(index,ref);
+      Object.assign(graphToggles,resume.graphToggles);
+      renderGraph();
+      document.querySelector('.editor-work').scrollTop=resume.scroll;
+      window.scrollTo(0,resume.y);
+    }
   }
   async function updateCaps(){
     const chosen=editCircuit;if(!chosen)return;
@@ -2585,7 +2748,9 @@ function startStudio() {
     const affected=catalogue.circuits.filter(c=>equalId(catalogue.assignments[c.key],row.id)).map(circuitLabel);
     dialog('Delete profile?','<p>Delete <strong>'+esc(row.name)+'</strong> permanently.</p><p class="muted">'+esc(affected.length?'Assignments returning to Default: '+affected.join(', '):'No default assignments.')+'</p>'+
       (equalId(row.id,state.playback?.effectiveId)?'<p class="bad">This profile is currently in use. Kodi owns the active selection.</p>':''),'Delete profile',async()=>{
-      guardEditorTransition();if(live||presetPending())throw Error('Restore the live edit before deleting.');await api('delete',{id:row.id,profileRevision:row.revision});dirty=false;showPage('profiles');
+      guardEditorTransition();if(live||presetPending())throw Error('Restore the live edit before deleting.');
+      await api('delete',{id:row.id,profileRevision:row.revision});
+      dirty=false;showPage('profiles');draft=row=baseline=null;
     });
   });
 
@@ -2614,8 +2779,6 @@ function startStudio() {
   const controlBusy=()=>circuitPending()||toneBusy||saveBusy||playerBusy||
     openingEditor||settingsWriting||presetPending()||(liveBusy&&!receiptWait);
   const targetMatches=(p,c)=>p?.circuit===c?.key&&(p?.state==='presented'||livePresented());
-  const presentedChoice=(data,player)=>equalId(data?.serial,player?.serial)?
-    data.options?.find(o=>equalId(o.value,data.current)):null;
   const playbackLabel=o=>nativeText(o.value,o.label);
   const playbackOption=(key,id,label,selected,detail='',disabled=false,route='',liveHint='')=>
     '<button type="button" data-playback-'+key+'="'+esc(id)+'" aria-pressed="'+selected+'"'+
@@ -2916,6 +3079,7 @@ function startStudio() {
   }
   function admission(){
     const p=state.playback,c=circuit(editCircuit);
+    if(profileChanged())return 'Profile changed in Kodi. Save your draft as a new profile.';
     if(selectedSlot)return 'Return to Editable to start Live Edit.';
     if(!state.player?.playing)return 'Start video playback in Kodi before Live Edit.';
     if(state.videoInfo?.input?.readOnly)return 'Live Edit unavailable';
@@ -2942,6 +3106,12 @@ function startStudio() {
   function renderLive(){
     if(!draft)return;
     renderCircuits();
+    const active=editingContext(state,catalogue,circuitChoices);
+    const other=active&&!equalId(active.id,row.id);
+    const applied=other&&byId(active.id);
+    $('editor-playback').hidden=Boolean(live||!other);
+    $('edit-playing').hidden=!applied;
+    if(applied)$('edit-playing').textContent=t('Edit')+' '+applied.name;
     const pending=presetPending()||toneBusy||circuitSwitching,why=admission(),present=livePresented(),adjusted=present&&live.receipt.adjusted,waiting=live&&!present;
     const profileRoute=routes[draft.route];
     const activeRoute=presentedPlayback?.route;
@@ -2968,9 +3138,9 @@ function startStudio() {
     $('adjusted').textContent='Adjusted';
     status('live-status',live?(waiting?(live.rejectedVersion===intentVersion?'Update refused · draft retained':'Pending · '+(live.receipt.reason||'Awaiting presentation')):adjusted?(selectedSlot?'Reference '+selectedSlot+' adjusted on TV':'Adjusted on TV'):'Original on TV'):'',Boolean(present));
     const canSave=!selectedSlot&&!isLegacy()&&!pending&&!saveBusy&&!liveBusy&&!openingEditor&&(!live||(adjusted&&!live.receipt.restoring));
-    $('save-profile').disabled=!canSave||!dirty&&!live;$('save-as').disabled=!canSave;
+    $('save-profile').disabled=profileChanged()||!canSave||!dirty&&!live;$('save-as').disabled=!canSave;
     $('export-json').disabled=Boolean(selectedSlot||pending);
-    $('remove-profile').disabled=Boolean(selectedSlot||live||liveBusy||saveBusy||openingEditor||pending);
+    $('remove-profile').disabled=Boolean(profileChanged()||selectedSlot||live||liveBusy||saveBusy||openingEditor||pending);
     renderComparisons();
     analyzer?.syncSelection();
   }
@@ -3086,6 +3256,7 @@ function startStudio() {
       }
       if(!result.profile)throw Error('Save response did not include a profile. Reload the library to verify storage.');
       row=result.profile;baseline=portable(row).profile;
+      rememberProfile();
       if(version===draftVersion){draft=copy(baseline);dirty=false;}else dirty=true;
       await refreshCatalogue();renderEditor();queuePreview();
     }finally{saveBusy=false;renderLive();}
@@ -3983,7 +4154,9 @@ function startStudio() {
         if(previousEditCircuit!==editCircuit||previous.playback?.circuit!==state.playback?.circuit||previous.playback?.generation!==state.playback?.generation)updateCaps();
       }
       if(page!=='editor')renderCircuits();
-      refreshCircuits();
+      if(picker.matches(':popover-open'))renderProfileChoices();
+      const reading=refreshCircuits();
+      if(firstEntry&&state.player?.playing&&state.playback?.state!=='presented')await reading;
       if(page==='display'){
         if(JSON.stringify(previous.display)!==JSON.stringify(state.display))renderDisplay();
         renderActiveSignal();
@@ -4081,7 +4254,7 @@ function startStudio() {
   });
   // The native lease expires if the page closes or becomes hidden. No mutation
   // is repeated automatically after a transport failure.
-  window.addEventListener('beforeunload',e=>{if(signedIn&&(dirty||live||liveBusy||saveBusy||presetPending())){e.preventDefault();e.returnValue='';}});
+  window.addEventListener('beforeunload',e=>{if(signedIn&&!goingToRemote&&(dirty||live||liveBusy||saveBusy||presetPending())){e.preventDefault();e.returnValue='';}});
   document.addEventListener('visibilitychange',async()=>{
     if(document.hidden){
       clearTimeout(liveTimer);clearTimeout(previewTimer);previewTimer=0;++captureEpoch;
@@ -4112,6 +4285,8 @@ function startStudio() {
     }
   }
   function showLogin(message=''){
+    closeMenus();
+    try{sessionStorage.removeItem(remoteKey);}catch{}
     if($('release-notes-dialog').open)$('release-notes-dialog').close();
     signedIn=false;ownerRecovering=false;showLoginFields(true);
     state={};live=null;log=null;circuitChoices=null;circuitReconciling=false;circuitFeedback='';renderCircuits();
@@ -4126,8 +4301,19 @@ function startStudio() {
     status('connection','Connecting');
     $('studio-login').hidden=true;$('studio-shell').hidden=false;$('sign-out').hidden=false;$('studio-header').hidden=false;
     $('login-error').textContent='';
-    await refreshState(snapshot);
-    if(signedIn)await refreshCatalogue().catch(e=>{if(!ownerBusy(e))notice(e.message,true);});
+    if(firstEntry)$('profiles').hidden=true;
+    try{
+      await Promise.all([refreshState(snapshot),refreshCatalogue()]);
+      if(firstEntry&&signedIn&&state.player?.playing&&state.playback?.state==='pending'){
+        await pauseCircuitPoll();
+        if(firstEntry&&signedIn)await refreshState();
+      }
+      if(firstEntry&&signedIn&&state.ok&&!ownerRecovering){
+        firstEntry=false;
+        await enterEditor(takeRemoteEdit());
+      }
+    }catch(e){if(!ownerBusy(e))notice(e.message,true);}
+    finally{if(page==='profiles')$('profiles').hidden=false;}
   }
   async function signOut(){
     analyzer?.close();

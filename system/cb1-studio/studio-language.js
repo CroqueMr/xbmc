@@ -797,3 +797,39 @@ Object.assign(studioTranslations.fr_fr, {
     signalLabels.forEach((key,index)=>{target[key]??=labels[index]});
   }
 }
+
+{
+  const keys=['Menu','Editor','Now playing','Compatible profiles','Other profiles',
+    'Manage profiles','Not applied','Edit','Display & output settings','Stop Live Edit and keep your draft?'];
+  const navigation={
+    de:['Menü','Editor','Aktuelle Wiedergabe','Kompatible Profile','Andere Profile','Profile verwalten','Nicht angewendet','Bearbeiten','Anzeige und Ausgabe','Live Edit beenden und Entwurf behalten?'],
+    es:['Menú','Editor','En reproducción','Perfiles compatibles','Otros perfiles','Gestionar perfiles','Sin aplicar','Editar','Pantalla y salida','¿Detener Live Edit y conservar el borrador?'],
+    fr:['Menu','Éditeur','En lecture','Profils compatibles','Autres profils','Gérer les profils','Non appliqué','Modifier','Écran et sorties','Arrêter le Live Edit et conserver le brouillon ?'],
+    hu:['Menü','Szerkesztő','Lejátszás alatt','Kompatibilis profilok','Egyéb profilok','Profilok kezelése','Nincs alkalmazva','Szerkesztés','Kijelző és kimenetek','Leállítja a Live Edit funkciót és megtartja a vázlatot?'],
+    it:['Menu','Editor','In riproduzione','Profili compatibili','Altri profili','Gestisci profili','Non applicato','Modifica','Schermo e uscite','Interrompere Live Edit e mantenere la bozza?'],
+    ja:['メニュー','エディター','再生中','対応プロファイル','その他のプロファイル','プロファイルの管理','未適用','編集','画面と出力','下書きを残してライブ編集を終了しますか？'],
+    ko:['메뉴','편집기','재생 중','호환 프로필','기타 프로필','프로필 관리','미적용','편집','화면 및 출력','초안을 유지하고 실시간 편집을 종료하시겠습니까?'],
+    nl:['Menu','Editor','Nu actief','Compatibele profielen','Andere profielen','Profielen beheren','Niet toegepast','Bewerken','Beeldscherm en uitvoer','Live Edit stoppen en het concept bewaren?'],
+    pl:['Menu','Edytor','Teraz odtwarzane','Zgodne profile','Pozostałe profile','Zarządzaj profilami','Nie zastosowano','Edytuj','Ekran i wyjścia','Zakończyć edycję na żywo i zachować wersję roboczą?'],
+    pt:['Menu','Editor','Em reprodução','Perfis compatíveis','Outros perfis','Gerir perfis','Não aplicado','Editar','Ecrã e saídas','Parar o Live Edit e manter o rascunho?'],
+    pt_br:['Menu','Editor','Em reprodução','Perfis compatíveis','Outros perfis','Gerenciar perfis','Não aplicado','Editar','Tela e saídas','Encerrar o Live Edit e manter o rascunho?'],
+    ru:['Меню','Редактор','Сейчас воспроизводится','Совместимые профили','Другие профили','Управление профилями','Не применён','Изменить','Экран и вывод','Завершить Live Edit и сохранить черновик?'],
+    tr:['Menü','Düzenleyici','Şimdi oynatılıyor','Uyumlu profiller','Diğer profiller','Profilleri yönet','Uygulanmadı','Düzenle','Ekran ve çıkış','Canlı düzenleme durdurulup taslak saklansın mı?'],
+    uk:['Меню','Редактор','Зараз відтворюється','Сумісні профілі','Інші профілі','Керування профілями','Не застосовано','Редагувати','Екран і виведення','Завершити Live Edit і зберегти чернетку?'],
+    zh_cn:['菜单','编辑器','正在播放','兼容配置','其他配置','管理配置','未应用','编辑','显示与输出','停止实时编辑并保留草稿？'],
+    zh_tw:['選單','編輯器','播放中','相容設定檔','其他設定檔','管理設定檔','未套用','編輯','顯示與輸出','結束即時編輯並保留草稿？']
+  };
+  for(const locale of studioLocales){
+    const labels=navigation[locale]??navigation[locale.split('_')[0]];
+    if(labels)keys.forEach((key,index)=>{studioTranslations[locale][key]??=labels[index];});
+  }
+}
+for(const locale of ['fr_fr','fr_ca'])Object.assign(studioTranslations[locale],{
+  'Start live edit':'Démarrer le Live Edit',
+  'Leave profile?':'Quitter le profil ?',
+  'Leave':'Quitter',
+  'Unsaved changes will be discarded. If Live Edit is active, Studio will request Restore.':'Les modifications non enregistrées seront perdues. Si le Live Edit est actif, Studio rétablira l’image précédente.',
+  'Profile unavailable.':'Profil indisponible.',
+  'Profile changed in Kodi. Save your draft as a new profile.':'Profil modifié dans Kodi. Enregistrez le brouillon sous un autre nom.',
+  'The draft changed. Please try again.':'Le brouillon a changé. Réessayez.'
+});
