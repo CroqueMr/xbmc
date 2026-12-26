@@ -1998,13 +1998,15 @@ void CRenderManager::PrepareNextRender()
     {
       const double picturePeriod = nextFramePts - m_Queue[m_presentsource].pts;
       const double repeats = std::round(picturePeriod / frametime);
-      const double tolerance = 0.001 * frametime;
-      if (repeats >= 2 && std::abs(picturePeriod - repeats * frametime) < tolerance &&
+      // Adjacent PTS in a millisecond time base can alternate between 41 and 42 ms.
+      const double tolerance = 0.001 * (repeats == 1 ? DVD_TIME_BASE : frametime);
+      const double expected = repeats == 1 ? frametime : picturePeriod;
+      if (repeats >= 1 && std::abs(picturePeriod - repeats * frametime) < tolerance &&
           (m_queued.size() == 1 ||
-           std::abs(m_Queue[m_queued[1]].pts - nextFramePts - picturePeriod) < tolerance))
+           std::abs(m_Queue[m_queued[1]].pts - nextFramePts - expected) < tolerance))
       {
-        // On repeated refreshes, the idle DV loop can wake anywhere in a scanout.
-        // Select against its vblank phase while retaining the calibrated display lead.
+        // Use the same scanout phase as clock calibration. A late GUI tick
+        // inside this refresh must not make the following picture due.
         renderPts -= std::fmod(*completionAge, frametime);
       }
     }

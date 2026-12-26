@@ -27,6 +27,10 @@ public:
   CGUIDialogPlayerProcessInfo(void);
   ~CGUIDialogPlayerProcessInfo(void) override;
 
+#ifdef HAVE_DVBRIDGE
+  using CGUIDialog::AllocResources;
+  void AllocResources(bool forceLoad = false) override;
+#endif
   bool OnAction(const CAction &action) override;
   bool OnMessage(CGUIMessage& message) override;
   void OnInitWindow() override;

@@ -118,68 +118,79 @@ std::optional<double> CGUIDialogPlayerProcessInfo::SampleNvidiaRenderUsage()
 CGUIDialogPlayerProcessInfo::CGUIDialogPlayerProcessInfo(void)
     : CGUIDialog(WINDOW_DIALOG_PLAYER_PROCESS_INFO, "DialogPlayerProcessInfo.xml")
 {
+#ifdef HAVE_DVBRIDGE
+  // Parsing the CB1 layout on the first O press can cost a video frame.
+  m_loadType = DVBRIDGE::EnhancedInfoEnabled() ? LOAD_ON_GUI_INIT : KEEP_IN_MEMORY;
+#else
   m_loadType = KEEP_IN_MEMORY;
+#endif
 }
 
 CGUIDialogPlayerProcessInfo::~CGUIDialogPlayerProcessInfo(void) = default;
 
+#ifdef HAVE_DVBRIDGE
+void CGUIDialogPlayerProcessInfo::AllocResources(bool forceLoad)
+{
+  const bool enhanced = DVBRIDGE::EnhancedInfoEnabled();
+  const std::string file = enhanced ?
+      "special://xbmc/media/cb1/DialogPlayerProcessInfo.xml" :
+      "DialogPlayerProcessInfo.xml";
+  if (GetProperty("xmlfile").asString() != file)
+  {
+    FreeResources(true);
+    SetProperty("xmlfile", file);
+  }
+  if (enhanced)
+  {
+    const RESOLUTION_INFO resolution(1920, 1080);
+    SetCoordsRes(resolution);
+    // Noto Sans ships with Estuary, which every Kodi installs; DejaVu Sans is the fallback.
+    const std::string noto = "special://xbmc/addons/skin.estuary/fonts/NotoSans-Regular.ttf";
+    const auto lang = g_langInfo.GetLocale().GetLanguageCode();
+    const bool broadFont = lang == "zh" || lang == "ja" || lang == "ko" || lang == "ar" ||
+        lang == "fa" || lang == "he" || lang == "hy" || lang == "hi" || lang == "th" ||
+        lang == "ta" || lang == "te" || lang == "ml" || lang == "si" || lang == "my";
+    const std::string face = !broadFont && XFILE::CFile::Exists(noto) ? noto : "special://xbmc/media/Fonts/arial.ttf";
+    g_fontManager.LoadTTF("CB1.InfoCaption", face, 0xfff4f6f6, 0, 16,
+                          FONT_STYLE_BOLD | FONT_STYLE_UPPERCASE, false, 1.0f, 1.0f, &resolution);
+    g_fontManager.LoadTTF("CB1.InfoBody", face, 0xfff4f6f6, 0, 20, FONT_STYLE_NORMAL, false,
+                          1.0f, 1.0f, &resolution);
+    g_fontManager.LoadTTF("CB1.InfoLead", face, 0xfff4f6f6, 0, 22, FONT_STYLE_NORMAL, false,
+                          1.0f, 1.0f, &resolution);
+    g_fontManager.LoadTTF("CB1.AnalyzerTitle", face, 0xfff4f6f6, 0, 24, FONT_STYLE_BOLD, false,
+                          1.0f, 1.0f, &resolution);
+    g_fontManager.LoadTTF("CB1.InfoMetric", face, 0xfff4f6f6, 0, 26, FONT_STYLE_BOLD, false,
+                          1.0f, 1.0f, &resolution);
+    g_fontManager.LoadTTF("CB1.InfoHero", face, 0xfff4f6f6, 0, 32, FONT_STYLE_BOLD, false,
+                          1.0f, 1.0f, &resolution);
+    g_fontManager.LoadTTF("CB1.InfoBodyCompact", face, 0xfff4f6f6, 0, 16, FONT_STYLE_NORMAL, false,
+                          1.0f, 1.0f, &resolution);
+    g_fontManager.LoadTTF("CB1.InfoLeadCompact", face, 0xfff4f6f6, 0, 18, FONT_STYLE_NORMAL, false,
+                          1.0f, 1.0f, &resolution);
+    g_fontManager.LoadTTF("CB1.InfoCaptionCompact", face, 0xfff4f6f6, 0, 13,
+                          FONT_STYLE_BOLD | FONT_STYLE_UPPERCASE, false, 1.0f, 1.0f, &resolution);
+  }
+  CGUIDialog::AllocResources(forceLoad);
+  // Resolve the initial skin conditions during preload. OnInitWindow refreshes
+  // them with the current picture's properties each time the dialog opens.
+  if (enhanced && !m_active && m_windowLoaded)
+    SetInitialVisibility();
+}
+#endif
+
 bool CGUIDialogPlayerProcessInfo::OnMessage(CGUIMessage& message)
 {
 #ifdef HAVE_DVBRIDGE
-  if (message.GetMessage() == GUI_MSG_WINDOW_INIT)
+  if (message.GetMessage() == GUI_MSG_WINDOW_INIT && DVBRIDGE::OverlayDebugEnabled())
   {
-    const bool enhanced = DVBRIDGE::EnhancedInfoEnabled();
-    const bool trace = DVBRIDGE::OverlayDebugEnabled();
-    const auto begin = trace ? DVBRIDGE::OverlayClock::now() : DVBRIDGE::OverlayClock::time_point{};
-    if (trace)
-      DVBRIDGE::overlayTrace.Observe(enhanced ? DVBRIDGE::PLAYER_INFO_CB1 : DVBRIDGE::PLAYER_INFO_KODI);
-    const std::string file = enhanced ?
-        "special://xbmc/media/cb1/DialogPlayerProcessInfo.xml" :
-        "DialogPlayerProcessInfo.xml";
-    if (GetProperty("xmlfile").asString() != file)
-    {
-      FreeResources(true);
-      SetProperty("xmlfile", file);
-    }
-    if (enhanced)
-    {
-      const RESOLUTION_INFO resolution(1920, 1080);
-      SetCoordsRes(resolution);
-      // Noto Sans ships with Estuary, which every Kodi installs; DejaVu Sans is the fallback.
-      const std::string noto = "special://xbmc/addons/skin.estuary/fonts/NotoSans-Regular.ttf";
-      const auto lang = g_langInfo.GetLocale().GetLanguageCode();
-      const bool broadFont = lang == "zh" || lang == "ja" || lang == "ko" || lang == "ar" ||
-          lang == "fa" || lang == "he" || lang == "hy" || lang == "hi" || lang == "th" ||
-          lang == "ta" || lang == "te" || lang == "ml" || lang == "si" || lang == "my";
-      const std::string face = !broadFont && XFILE::CFile::Exists(noto) ? noto : "special://xbmc/media/Fonts/arial.ttf";
-      g_fontManager.LoadTTF("CB1.InfoCaption", face, 0xfff4f6f6, 0, 16,
-                            FONT_STYLE_BOLD | FONT_STYLE_UPPERCASE, false, 1.0f, 1.0f, &resolution);
-      g_fontManager.LoadTTF("CB1.InfoBody", face, 0xfff4f6f6, 0, 20, FONT_STYLE_NORMAL, false,
-                            1.0f, 1.0f, &resolution);
-      g_fontManager.LoadTTF("CB1.InfoLead", face, 0xfff4f6f6, 0, 22, FONT_STYLE_NORMAL, false,
-                            1.0f, 1.0f, &resolution);
-      g_fontManager.LoadTTF("CB1.AnalyzerTitle", face, 0xfff4f6f6, 0, 24, FONT_STYLE_BOLD, false,
-                            1.0f, 1.0f, &resolution);
-      g_fontManager.LoadTTF("CB1.InfoMetric", face, 0xfff4f6f6, 0, 26, FONT_STYLE_BOLD, false,
-                            1.0f, 1.0f, &resolution);
-      g_fontManager.LoadTTF("CB1.InfoHero", face, 0xfff4f6f6, 0, 32, FONT_STYLE_BOLD, false,
-                            1.0f, 1.0f, &resolution);
-      g_fontManager.LoadTTF("CB1.InfoBodyCompact", face, 0xfff4f6f6, 0, 16, FONT_STYLE_NORMAL, false,
-                            1.0f, 1.0f, &resolution);
-      g_fontManager.LoadTTF("CB1.InfoLeadCompact", face, 0xfff4f6f6, 0, 18, FONT_STYLE_NORMAL, false,
-                            1.0f, 1.0f, &resolution);
-      g_fontManager.LoadTTF("CB1.InfoCaptionCompact", face, 0xfff4f6f6, 0, 13,
-                            FONT_STYLE_BOLD | FONT_STYLE_UPPERCASE, false, 1.0f, 1.0f, &resolution);
-    }
-    if (trace)
-    {
-      const auto resources = DVBRIDGE::OverlayElapsedUs(begin);
-      const bool initialized = CGUIDialog::OnMessage(message);
-      CLog::Log(LOGDEBUG, "CB1 Player Info open: kind={} opened_ms={} resource_setup_us={} init_total_us={}",
-                DVBRIDGE::overlayTrace.kind, DVBRIDGE::overlayTrace.openedMs, resources,
-                DVBRIDGE::OverlayElapsedUs(begin));
-      return initialized;
-    }
+    const auto begin = DVBRIDGE::OverlayClock::now();
+    DVBRIDGE::overlayTrace.Observe(DVBRIDGE::EnhancedInfoEnabled() ? DVBRIDGE::PLAYER_INFO_CB1
+                                                                 : DVBRIDGE::PLAYER_INFO_KODI);
+    const bool initialized = CGUIDialog::OnMessage(message);
+    CLog::Log(LOGDEBUG, "CB1 Player Info open: kind={} opened_ms={} init_total_us={}",
+              DVBRIDGE::overlayTrace.kind, DVBRIDGE::overlayTrace.openedMs,
+              DVBRIDGE::OverlayElapsedUs(begin));
+    return initialized;
   }
 #endif
   return CGUIDialog::OnMessage(message);
