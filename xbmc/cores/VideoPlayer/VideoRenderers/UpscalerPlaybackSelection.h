@@ -106,10 +106,11 @@ public:
     }
   }
 
-  bool SetSourceRate(uint64_t token, int rate, int scale)
+  bool SetSourceRate(uint64_t token, int rate, int scale, bool doubleRate = false)
   {
+    const int64_t effectiveRate = doubleRate ? 2LL * rate : rate;
     const auto cadence = rate <= 0 || scale <= 0 ? Cadence::Unknown :
-        rate > 30LL * scale ? Cadence::Above30 : Cadence::AtMost30;
+        effectiveRate > 30LL * scale ? Cadence::Above30 : Cadence::AtMost30;
     return SetCadence(token, cadence);
   }
 

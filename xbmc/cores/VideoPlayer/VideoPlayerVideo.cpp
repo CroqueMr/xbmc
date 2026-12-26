@@ -13,6 +13,7 @@
 #include "DVDCodecs/Video/DVStreamTelemetry.h"
 #include "DVDCodecs/Video/DVPlaybackInfo.h"
 #include "DVDCodecs/Video/DVPlaybackNotification.h"
+#include "VideoRenderers/UpscalerSettings.h"
 #include "utils/DVBridgeDiagnosticLog.h"
 #include "utils/DVBridgeDiagnosticState.h"
 #include "utils/DVBridgeOverlayTrace.h"
@@ -195,7 +196,10 @@ void CVideoPlayerVideo::OpenStream(CDVDStreamInfo& hint, std::unique_ptr<CDVDVid
 #ifdef HAVE_DVBRIDGE
   m_playbackGeneration=DVBRIDGE::PlaybackNotification::Generation();
   m_fixedTonePeakToken = DVBRIDGE::fixedTonePeakToken.load(std::memory_order_relaxed);
-  m_renderManager.StartUpscalerCadence(hint.fpsrate, hint.fpsscale);
+  const bool doubleRate = hint.interlaced &&
+      KODI::VIDEO::UPSCALER::DoubleRateDeinterlace(
+          m_processInfo.GetVideoSettings().m_InterlaceMethod);
+  m_renderManager.StartUpscalerCadence(hint.fpsrate, hint.fpsscale, doubleRate);
 #endif
 #ifdef HAVE_DVBRIDGE
   m_diagnosticRender.Reset();

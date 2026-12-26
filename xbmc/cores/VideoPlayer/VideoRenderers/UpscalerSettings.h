@@ -50,7 +50,23 @@ int Requested(unsigned int sourceWidth, unsigned int sourceHeight);
 uint64_t BeginPlayback(const std::string& path);
 std::optional<int> RuleMethod(unsigned int sourceWidth, unsigned int sourceHeight);
 std::optional<std::string> FolderPathForSettings(const std::string& path);
-void SetSourceRate(uint64_t token, int rate, int scale);
+constexpr bool DoubleRateDeinterlace(EINTERLACEMETHOD method)
+{
+  switch (method)
+  {
+    case VS_INTERLACEMETHOD_NONE:
+    case VS_INTERLACEMETHOD_RENDER_BLEND:
+    case VS_INTERLACEMETHOD_RENDER_WEAVE:
+    case VS_INTERLACEMETHOD_VDPAU_INVERSE_TELECINE:
+    case VS_INTERLACEMETHOD_VDPAU_TEMPORAL_HALF:
+    case VS_INTERLACEMETHOD_VDPAU_TEMPORAL_SPATIAL_HALF:
+    case VS_INTERLACEMETHOD_DEINTERLACE_HALF:
+      return false;
+    default:
+      return true;
+  }
+}
+void SetSourceRate(uint64_t token, int rate, int scale, bool doubleRate = false);
 void SetOutputCadence(uint64_t token, bool above30);
 void EndPlayback(uint64_t token);
 uint64_t PlaybackToken();

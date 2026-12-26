@@ -137,7 +137,7 @@ public:
                        bool observeCadence = false);
 #ifdef HAVE_DVBRIDGE
   void BindUpscalerPlayback(uint64_t token);
-  void StartUpscalerCadence(int rate, int scale);
+  void StartUpscalerCadence(int rate, int scale, bool doubleRate = false);
 #endif
   void SetSubtitlesEnabled(bool enabled) { m_overlays.SetSubtitlesEnabled(enabled); }
   bool IsSubtitlesEnabled() const { return m_overlays.IsSubtitlesEnabled(); }
