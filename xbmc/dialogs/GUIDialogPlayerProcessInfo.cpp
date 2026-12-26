@@ -589,8 +589,8 @@ void CGUIDialogPlayerProcessInfo::RefreshInfo()
     const auto applied=data.AppliedBlocks();
     SetProperty("DV.ParsedBlocks", metadata ? CDVPlaybackInfo::Blocks(data.blocks) : "");
     SetProperty("DV.AppliedBlocks", metadata ? CDVPlaybackInfo::Blocks(applied | (active & CDVPlaybackInfo::HDR10PLUS ? data.blocks & std::bitset<256>(data.output.creativeEdited) : std::bitset<256>{})) : "");
-    SetProperty("DV.TransmittedBlocks", active & CDVPlaybackInfo::HDMI ? CDVPlaybackInfo::Blocks(data.TransmittedBlocks())+
-        (data.output.authoredLegacy ? " (" + Text(41725) + ")" : "") : "");
+    SetProperty("DV.TransmittedBlocks",
+                active & CDVPlaybackInfo::HDMI ? CDVPlaybackInfo::Blocks(data.TransmittedBlocks()) : "");
     SetProperty("DV.UnappliedBlocks", metadata ? CDVPlaybackInfo::Blocks(data.blocks & ~(applied | data.TransmittedBlocks())) : "");
     SetProperty("DV.RPU", data.profile ? yesno(data.rpu) : "N/A");
     SetProperty("DV.BL", data.profile ? yesno(data.bl) : "N/A");
@@ -613,9 +613,17 @@ void CGUIDialogPlayerProcessInfo::RefreshInfo()
     SetProperty("DV.BeforeAI", "");
     SetProperty("DV.AIL1", "");
     SetProperty("DV.AIL3", "");
-    SetProperty("DV.OutputL1", data.output.emittedL1Known ?
-        StringUtils::Format("{} | {} | {}", data.output.emittedL1[0],
-            data.output.emittedL1[1], data.output.emittedL1[2]) : "");
+    // The encoder can use the legacy wire format even for newly generated L1.
+    // Only the committed TV-led payload describes the levels sent to the display.
+    const bool showL1 = (active & CDVPlaybackInfo::HDMI) && !data.output.lldv &&
+                        data.output.emittedL1Known;
+    const auto& l1 = data.output.emittedL1;
+    SetProperty("DV.OutputL1",
+                showL1 ? StringUtils::Format("{} | {} | {}", l1[0], l1[1], l1[2]) : "");
+    SetProperty("DV.OutputL1Nits",
+                showL1 ? StringUtils::Format("{:.1f} | {:.1f} | {:.1f}", PQNits(l1[0]),
+                                             PQNits(l1[1]), PQNits(l1[2]))
+                       : "");
     if (data.output.authoredLegacy && data.output.toneCurveRevision)
       SetProperty("DV.Reconstruction", "Reanalysed L1 / L5");
     SetProperty("DV.PartialBlocks", hdr10 && data.output.effective==3 && metadata ?
@@ -628,9 +636,6 @@ void CGUIDialogPlayerProcessInfo::RefreshInfo()
       const auto& raw=data.output.aiL1L3;
       SetProperty("DV.AIL1", StringUtils::Format("{} | {} | {}",raw[0],raw[1],raw[2]));
       SetProperty("DV.AIL3", StringUtils::Format("{} | {} | {}",raw[3],raw[4],raw[5]));
-      if (data.output.emittedL1Known)
-        SetProperty("DV.OutputL1", StringUtils::Format("{} | {} | {}",
-            data.output.emittedL1[0],data.output.emittedL1[1],data.output.emittedL1[2]));
     }
     if (active && data.output.hdr10AI)
     {
