@@ -174,3 +174,65 @@ test('Remote keeps the list on failure and sends one play request per double tap
   await page.waitForSelector('dialog', {state: 'hidden'});
   assert.equal(requests.filter(key => key === 'open').length, 1);
 });
+
+test('Remote leaves the controls when Kodi disables the shared setting', async t => {
+  const {page, failures} = await fixture(t);
+  await page.goto(studio + 'remote/');
+  await page.click('[data-do=tracks]');
+  failures.set('remoteState', 404);
+  await page.waitForSelector('#login:not([hidden])');
+  assert.equal(await page.isVisible('dialog'), false);
+  assert.match(await page.textContent('#feedback'), /CB1 Studio & Remote/);
+  assert.equal(await page.isVisible('#reconnect'), false);
+});
+
+test('Remote keeps LG optional and targets the paired display', async t => {
+  const {page} = await fixture(t);
+  await page.setViewportSize({width: 390, height: 844});
+  const tv = {enabled: false, paired: false, online: false, pending: false, port: 'HDMI_2'};
+  const address = '192.168.1.10';
+  const context = [address, 'hdmi2', 'cinema'];
+  const changes = [];
+  await page.route(studio + 'api', async route => {
+    const req = route.request().postDataJSON();
+    if (req.op !== 'remoteService' || req.command === 'poster') return route.fallback();
+    const {command, value} = req;
+    if (command === 'configure') tv[req.name] = value;
+    if (command === 'discover') return route.fulfill({json: {ok: true, devices: [address]}});
+    if (command === 'pair' && value === address) tv.pending = true;
+    if (command === 'status' && tv.pending) {
+      Object.assign(tv, {paired: true, pending: false, online: true, address, model: 'LG',
+        muted: false, volume: 16, context, input: 'HDMI_2', inputs: ['HDMI_1', 'HDMI_2'],
+        picture: {backlight: {value: 55, min: 0, max: 100}, sharpness: {value: 5, min: 0, max: 50}}});
+    }
+    if (command === 'picture') {
+      changes.push(req);
+      tv.picture[req.name].value = value;
+    }
+    if (command === 'volume') tv.volume = value;
+    return route.fulfill({json: {...tv, ok: true}});
+  });
+  await page.goto(studio + 'remote/');
+  await page.click('[data-do=settings]');
+  assert.equal(await page.isVisible('main [data-do=power]'), false);
+  await page.check('[data-config=enabled]');
+  await page.click('[data-do=discover]');
+  await page.click('#devices button');
+  await page.click('dialog [data-do=tv]');
+  await page.press('[data-control=backlight]', 'ArrowRight');
+  await page.waitForSelector('.picture output:text-is("56")');
+  assert.equal(changes.length, 1);
+  assert.deepEqual(changes[0].context, context);
+  assert.equal(changes[0].expected, 55);
+  await page.click('[data-do=fine]');
+  await page.waitForSelector('[data-control=sharpness]');
+  await page.click('[data-do=return]');
+  await page.waitForSelector('[data-do=fine]');
+  await page.click('[data-do=close]');
+  await page.click('[data-do=upVol]');
+  await page.waitForSelector('.volume output:text-is("17")');
+  await page.click('[data-do=settings]');
+  await page.uncheck('[data-config=enabled]');
+  await page.waitForSelector('main [data-do=power]', {state: 'hidden'});
+  assert.equal(tv.enabled, false);
+});

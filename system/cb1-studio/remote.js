@@ -138,6 +138,11 @@ async function post(path, payload) {
     headers:{'Content-Type':'application/json', Authorization:''},
     body:JSON.stringify(payload), signal:AbortSignal.timeout(6000)
   });
+  if (response.status === 404) {
+    signOut();
+    notify(t('Enable CB1 Studio & Remote in Kodi Settings.', 'Activez CB1 Studio & Remote dans les paramètres de Kodi.'));
+    throw Error('signed-out');
+  }
   if (response.status === 401 && path !== 'login') {
     signOut();
     throw Error('signed-out');

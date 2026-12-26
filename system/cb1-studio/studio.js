@@ -335,7 +335,7 @@ function createApi(fetcher) {
       headers:{'Content-Type':'application/json',Authorization:''},body:JSON.stringify({version:1,op,...args})});
     if(!response.ok){
       const error=Error(response.status===401?'Sign in to CB1 Studio.':response.status===403?'Request refused.':
-        response.status===404?'Enable CB1 Studio in Kodi Settings.':'HTTP '+response.status);
+        response.status===404?'Enable CB1 Studio & Remote in Kodi Settings.':'HTTP '+response.status);
       error.httpStatus=response.status;throw error;
     }
     const result=await response.json();if(result.ok!==true)throw Error(result.reason||'Request refused');return result;
@@ -4199,7 +4199,7 @@ function startStudio() {
       if(ownerBusy(e))return;
       ownerRecovering=false;
       if(e.httpStatus===401||e.httpStatus===404){
-        showLogin(e.httpStatus===404?'Enable CB1 Studio in Kodi Settings.':'Your session has ended. Sign in again.');
+        showLogin(e.httpStatus===404?'Enable CB1 Studio & Remote in Kodi Settings.':'Your session has ended. Sign in again.');
         return;
       }
       status('connection','Disconnected');$('enabled').disabled=true;
@@ -4391,7 +4391,7 @@ function startStudio() {
         signal:AbortSignal.timeout(10000)});
       if(!response.ok){
         $('login-error').textContent=response.status===429?'Too many attempts. Try again in 30 seconds.':
-          response.status===401?'Incorrect password.':response.status===404?'Enable CB1 Studio in Kodi Settings.':'Could not connect to Kodi.';
+          response.status===401?'Incorrect password.':response.status===404?'Enable CB1 Studio & Remote in Kodi Settings.':'Could not connect to Kodi.';
         return;
       }
       await activateStudio();
@@ -4407,7 +4407,7 @@ function startStudio() {
       await activateStudio(snapshot);
     }catch(e){
       if(ownerBusy(e))return;
-      if(e.httpStatus===404)showLogin('Enable CB1 Studio in Kodi Settings.');
+      if(e.httpStatus===404)showLogin('Enable CB1 Studio & Remote in Kodi Settings.');
       else showLogin(e.httpStatus===401?'':'Could not connect to Kodi.');
     }finally{checkingSession=false;}
   }
