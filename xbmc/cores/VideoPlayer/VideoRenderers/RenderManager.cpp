@@ -1694,11 +1694,11 @@ void CRenderManager::BindUpscalerPlayback(uint64_t token)
   m_upscalerToken = token;
 }
 
-void CRenderManager::StartUpscalerCadence(int rate, int scale)
+void CRenderManager::StartUpscalerCadence(int rate, int scale, bool doubleRate)
 {
   std::unique_lock lock(m_presentlock);
   m_upscalerCadence = {};
-  KODI::VIDEO::UPSCALER::SetSourceRate(m_upscalerToken, rate, scale);
+  KODI::VIDEO::UPSCALER::SetSourceRate(m_upscalerToken, rate, scale, doubleRate);
 }
 #endif
 
