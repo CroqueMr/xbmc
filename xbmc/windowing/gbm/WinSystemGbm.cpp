@@ -663,10 +663,15 @@ unsigned CWinSystemGbm::SDRHDMIOutputFormat(bool wide) const
 
 unsigned CWinSystemGbm::NativeSDRPresentationFormat() const
 {
-  if (!m_nativeSDRVideo || !ConnectorPreferencesAllowed())
+  if (!ConnectorPreferencesAllowed())
     return 0;
 
-  const unsigned format = SDRHDMIOutputFormat(m_nativeSDRSource);
+  // The desktop shares the RGB range setting with native SDR movies, but
+  // never their format override. Other renderers negotiate their own signal.
+  if (!m_nativeSDRVideo &&
+      (!m_guiColorimetry || !m_nvidiaLimitedRGB || m_hdrBlob.IsValid() || !GuiOwnsSDR()))
+    return 0;
+  const unsigned format = m_nativeSDRVideo ? SDRHDMIOutputFormat(m_nativeSDRSource) : 0;
 #ifdef HAVE_DVBRIDGE
   // NVKMS normally owns both the RGB compression and AVI Q. Request an
   // identity scanout only when this connector can signal pre-encoded RGB.
@@ -933,7 +938,14 @@ bool CWinSystemGbm::IsYuvFormat(const CDRMConnector& connector,
 
 void CWinSystemGbm::ApplyColorRangeSetting(void* userptr)
 {
-  static_cast<CWinSystemGbm*>(userptr)->ApplyConnectorProperties();
+  auto* window = static_cast<CWinSystemGbm*>(userptr);
+#ifdef HAVE_DVBRIDGE
+  // A new explicit range request can retry a refused limited RGB signal.
+  // Never clear a refused video format or retry it on every redraw.
+  if (window->m_sdrHDMIRejected && SDRHDMIPreencoded(std::get<2>(*window->m_sdrHDMIRejected)))
+    window->m_sdrHDMIRejected.reset();
+#endif
+  window->ApplyConnectorProperties();
 }
 
 ColorRange CWinSystemGbm::GetColorRange() const
@@ -1087,7 +1099,9 @@ void CWinSystemGbm::ApplyMaxBpc()
   uint64_t value = 0;
   const int setting = m_maxBpc;
   // Native wide SDR owns the temporary ceiling until a successor is presented.
-  if ((SDRBT2020DeepColorSupported() && m_nativeSDRSubmitted) || m_nativeSDRFormatSubmitted)
+  const bool guiRange = m_guiColorimetry && SDRHDMIPreencoded(m_nativeSDRFormatSubmitted);
+  if ((SDRBT2020DeepColorSupported() && m_nativeSDRSubmitted) ||
+      (m_nativeSDRFormatSubmitted && !guiRange))
     return;
   const auto limits = connector->GetRangePropertyLimits(MAX_BPC);
   if (!m_maxBpcFallback && setting > 0 && setting < static_cast<int>(MAX_BPC_VALUES.size()))
@@ -1868,6 +1882,7 @@ void CWinSystemGbm::SetColorimetryForOutput(const VideoPicture* videoPicture, bo
                          videoPicture->hdrType == StreamHdrType::HDR_TYPE_NONE &&
                          videoPicture->color_transfer != AVCOL_TRC_SMPTE2084 &&
                          videoPicture->color_transfer != AVCOL_TRC_ARIB_STD_B67;
+  m_guiColorimetry = !videoPicture;
   m_nativeSDRVideo = nativeSDR;
   m_nativeSDRSource = nativeSDR && WantsNativeSDRBT2020(videoPicture);
   m_nativeSDRRejected = false;
@@ -2023,7 +2038,10 @@ bool CWinSystemGbm::StageNativeSDRSignal(bool rendered, bool& wideTransition)
     m_formatRequest.queued = false;
   }
 
-  const unsigned depth = SDRHDMIExactDepth(formatPreference);
+  // NVKMS selects the exact RGB depth from the guard. Leave the desktop
+  // ceiling available for the next HDR or Dolby Vision transaction.
+  const unsigned depth = m_guiColorimetry && SDRHDMIPreencoded(formatPreference) ?
+      0 : SDRHDMIExactDepth(formatPreference);
   const bool nativeDepthChanged = connector->SupportsProperty(MAX_BPC) &&
       (nativeGuard || currentNativeGuard) &&
       (depth || SDRHDMIExactDepth(m_nativeSDRFormatSubmitted));
@@ -2442,6 +2460,9 @@ std::optional<uint64_t> CWinSystemGbm::StageGuiHDR10(bool hdr,
     if (!packet.blob.IsValid())
       return {};
   }
+  if (hdr && connector->GetPropertyValue(SDR_HDMI_FORMAT).value_or(0) &&
+      !drm->AddProperty(connector, SDR_HDMI_FORMAT, 0))
+    return {};
   if (!drm->AddProperty(connector, "Colorspace", *colorspace) ||
       !drm->StageFrameHDRMetadata(hdr ? packet.blob.Get() : 0))
     return {};

@@ -520,6 +520,77 @@ int main()
                                text=True, check=True)
                 subprocess.run([binary], check=True)
 
+    def test_hdr_gui_retires_limited_sdr_in_the_same_request(self):
+        source = (ROOT / "xbmc/windowing/gbm/WinSystemGbm.cpp").read_text()
+        start = source.index("{", source.index("::StageGuiHDR10("))
+        body = source[start:source.index("\n}", start) + 2]
+        program = r"""
+#include <cassert>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <string_view>
+constexpr auto SDR_HDMI_FORMAT = "CB1_SDR_HDMI_FORMAT";
+struct CDRMPropertyBlob
+{
+  CDRMPropertyBlob() = default;
+  CDRMPropertyBlob(int, void*, unsigned) {}
+  bool IsValid() const { return true; }
+  int Get() const { return 12; }
+};
+struct NativeCurveHDR
+{
+  struct {
+    struct {
+      int eotf, max_display_mastering_luminance, max_cll, max_fall;
+      struct Point { int x,y; } display_primaries[3], white_point;
+    } hdmi_metadata_type1;
+  } wire;
+  CDRMPropertyBlob blob;
+};
+struct CDRMAtomic
+{
+  unsigned guard{};
+  bool fail{}, clear{}, pq{}, modeset{};
+  CDRMAtomic* GetConnector() {return this;}
+  bool SupportsProperty(const char*) const {return true;}
+  int GetFileDescriptor() const {return 1;}
+  std::optional<unsigned> GetPropertyValue(const char*) const {return guard;}
+  std::optional<unsigned> GetPropertyEnumValue(const char*,const char*) const {return 5;}
+  bool AddProperty(CDRMAtomic*,std::string_view name,unsigned value)
+  {
+    if (name != SDR_HDMI_FORMAT) return true;
+    clear = value == 0;
+    return !fail;
+  }
+  bool StageFrameHDRMetadata(unsigned value) {pq = value == 12; return true;}
+  void AllowModeset() {modeset = true;}
+};
+int main()
+{
+  for (auto guard : {0, 7, 8})
+  for (bool refuse : {false,true})
+  {
+    auto m_DRM = std::make_shared<CDRMAtomic>();
+    m_DRM->guard = guard;
+    m_DRM->fail = refuse;
+    auto IsYuvRequested = [] {return false;};
+    auto stage = [&](bool hdr, unsigned whiteNits, NativeCurveHDR& packet)
+        -> std::optional<uint64_t> BODY;
+    NativeCurveHDR packet{};
+    const bool success = !guard || !refuse;
+    assert(stage(true, 203, packet).has_value() == success);
+    assert(m_DRM->clear == (guard != 0));
+    assert(m_DRM->pq == success && m_DRM->modeset == success);
+  }
+}
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            binary = Path(tmp) / "gui-range"
+            subprocess.run(["g++", "-std=c++20", "-x", "c++", "-", "-o", binary],
+                           input=program.replace("BODY", body), text=True, check=True)
+            subprocess.run([binary], check=True)
+
     def test_auto_retries_the_same_pq_frame_on_supported_hdmi_connectors(self):
         gbm = ROOT / "xbmc/windowing/gbm"
 
