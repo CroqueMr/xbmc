@@ -971,9 +971,9 @@ uint64_t KODI::VIDEO::UPSCALER::BeginPlayback(const std::string& path)
   return playbackSelection.BeginPolicy(ReadPolicy(*settings, path));
 }
 
-void KODI::VIDEO::UPSCALER::SetSourceRate(uint64_t token, int rate, int scale)
+void KODI::VIDEO::UPSCALER::SetSourceRate(uint64_t token, int rate, int scale, bool doubleRate)
 {
-  playbackSelection.SetSourceRate(token, rate, scale);
+  playbackSelection.SetSourceRate(token, rate, scale, doubleRate);
 }
 
 void KODI::VIDEO::UPSCALER::SetOutputCadence(uint64_t token, bool above30)
