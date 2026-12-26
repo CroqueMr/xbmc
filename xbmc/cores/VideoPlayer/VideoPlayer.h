@@ -567,6 +567,7 @@ protected:
   void ProcessSubtitleFile();
   void OpenDefaultStreams(bool reset = true);
   void OpenDefaultSubtitleStream();
+  void PublishBlurayStreams();
   void UpdateHasVideoAudio();
 
   void UpdatePlayState(double timeout);
