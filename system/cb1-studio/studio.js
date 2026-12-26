@@ -624,13 +624,24 @@ function startStudio() {
     return settingsPage()&&!settingsWriting&&!settingsReading&&
       !settingsRoot().contains(document.activeElement)&&!settingPopover.matches(':popover-open');
   }
+  // Only retry the reads needed to open the editor. A write may already have reached Kodi.
+  async function entryRead(op,args){
+    try{return await api(op,args);}
+    catch(e){
+      if(!(e.httpStatus>=500||e.name==='TimeoutError'||e instanceof TypeError))throw e;
+      await pauseCircuitPoll();
+      if(!signedIn)throw e;
+      return api(op,args);
+    }
+  }
   async function refreshCatalogue(onlyChanged=false){
-    const next=await api('catalogue');
+    const next=await (firstEntry?entryRead('catalogue'):api('catalogue'));
+    if(!signedIn)return;
     if(onlyChanged&&(!canRefreshCatalogue()||JSON.stringify(next)===JSON.stringify(catalogue)))return;
     catalogue=next;renderLibrary();renderAssignments();
     if(picker.matches(':popover-open'))renderProfileChoices();
-    if(page==='editor')renderComparisonOptions();
-    renderCircuits();
+    if(page==='editor'){renderComparisonOptions();renderLive();}
+    else renderCircuits();
     if(settingsPage()&&!settingsWriting&&!settingsRoot().contains(document.activeElement)&&!settingPopover.matches(':popover-open'))renderPlaybackSettings();
   }
   function profileOptions(key){
@@ -788,7 +799,7 @@ function startStudio() {
   }
   bind('profile-search',renderLibrary,'input');
   function guardEditorTransition(){
-    if(liveBusy||saveBusy||openingEditor||settingsWriting||circuitSwitching||toneBusy)throw Error('Wait for the current operation.');
+    if(liveBusy||saveBusy||openingEditor||settingsWriting||circuitSwitching||toneBusy||ruleBusy.size)throw Error('Wait for the current operation.');
   }
   const lastProfileKey='cb1-studio-last-profile';
   const picker=$('editor-profiles'),studioMenu=$('studio-sidebar');
@@ -802,6 +813,7 @@ function startStudio() {
     if(studioMenu.matches(':popover-open'))studioMenu.hidePopover();
     if($('space-menu').matches(':popover-open'))$('space-menu').hidePopover();
   }
+  let choiceMarkup='';
   function renderProfileChoices(){
     const active=editingContext(state,catalogue,circuitChoices);
     const groups=[[],[],[]];
@@ -813,37 +825,56 @@ function startStudio() {
     const sections=['Now playing','Compatible profiles',active?'Other profiles':'Your profiles'];
     const html=groups.map((items,i)=>items.length?'<h3>'+esc(t(sections[i]))+'</h3>'+items.join(''):'').join('');
     const list=$('editor-choices');
-    if(list.innerHTML!==html)list.innerHTML=html;
+    if(choiceMarkup===html)return;
+    const focused=list.contains(document.activeElement)?document.activeElement.dataset.edit:null;
+    choiceMarkup=html;
+    list.innerHTML=html;
+    if(focused)Array.from(list.querySelectorAll('button')).find(b=>b.dataset.edit===focused)?.focus({preventScroll:true});
   }
   picker.addEventListener('beforetoggle',e=>{
     if(e.newState!=='open')return;
     renderProfileChoices();
     if(page==='editor')refreshCatalogue().catch(e=>notice(e.message,true));
   });
-  function takeRemoteEdit(){
+  function remoteEdit(){
     try{
       const saved=sessionStorage.getItem(remoteKey);
-      sessionStorage.removeItem(remoteKey);
       if(!saved)return;
       // Going back from Remote restores the original referrer, not Remote's URL.
-      if(performance.getEntriesByType('navigation')[0]?.type==='back_forward')return JSON.parse(saved);
+      if(['back_forward','reload'].includes(performance.getEntriesByType('navigation')[0]?.type))return JSON.parse(saved);
       const previous=new URL(document.referrer);
       if(previous.origin===location.origin&&/^\/cb1\/remote\/?$/.test(previous.pathname))return JSON.parse(saved);
     }catch{}
   }
+  function pendingRules(){
+    return [...ruleDrafts].filter(([key,edit])=>{
+      const saved=catalogue.profileRules?.[key];
+      return saved&&ruleDraftChanged(edit,initialRuleDraft(saved));
+    });
+  }
   function rememberRemoteEdit(){
-    if(!draft)return;
+    const rules=pendingRules();
+    if(!draft&&!rules.length)return;
     const scroll=document.querySelector('.editor-work').scrollTop;
-    const edit={id:row.id,revision:row.revision,draft:dirty?draft:null,tab,scroll,y:editorScroll,image:$('editor').classList.contains('show-image'),
-      nearBlack,graphView,graphToggles,inputPeakManual,manualInputPeak,fullFrame,refs:references.map(r=>r?.id)};
-    sessionStorage.setItem(remoteKey,JSON.stringify(edit));
+    const edit=draft?{id:row.id,revision:row.revision,draft:dirty?draft:null,tab,scroll,y:editorScroll,image:$('editor').classList.contains('show-image'),
+      nearBlack,graphView,graphToggles,inputPeakManual,manualInputPeak,fullFrame,refs:references.map(r=>r?.id)}:{};
+    sessionStorage.setItem(remoteKey,JSON.stringify({...edit,rules}));
     goingToRemote=true;
   }
   window.addEventListener('pageshow',event=>{
     goingToRemote=false;
     if(event.persisted)try{sessionStorage.removeItem(remoteKey);}catch{}
   });
-  async function enterEditor(resume){
+  async function enterEditor(){
+    const resume=remoteEdit();
+    for(const [key,rules] of resume?.rules??[]){
+      if(catalogue.profileRules?.[key]&&!ruleDrafts.has(key))ruleDrafts.set(key,rules);
+    }
+    if(resume&&!resume.id&&ruleDrafts.size){
+      showPage('assignments');
+      try{sessionStorage.removeItem(remoteKey);}catch{}
+      return;
+    }
     if(resume&&(resume.draft||byId(resume.id))){
       await openEditor(resume.id,resume);
       return;
@@ -991,7 +1022,7 @@ function startStudio() {
     openingEditor=true;
     try{
     const version=draftVersion;
-    const result=resume?.draft&&!byId(id)?{profile:{...resume.draft,id,revision:resume.revision}}:await api('profile',{id});
+    const result=resume?.draft&&!byId(id)?{profile:{...resume.draft,id,revision:resume.revision}}:await entryRead('profile',{id});
     if(!signedIn||!equalId(result.profile?.id,id))throw Error('Profile unavailable.');
     if(version!==draftVersion)throw Error('The draft changed. Please try again.');
     if(liveBusy||live||saveBusy)throw Error('Wait for the current profile operation.');
@@ -1001,6 +1032,7 @@ function startStudio() {
       draft=resume.draft;dirty=true;
       row.revision=resume.revision;
     }
+    try{sessionStorage.removeItem(remoteKey);}catch{}
     selectedSlot=0;references=[null,null];referenceErrors=['',''];referenceEpoch=referenceEpoch.map(v=>v+1);
     const active=state.player?.playing?circuit(state.playback?.circuit):null;
     editCircuit=active?.route===draft.route?active.key:'';
@@ -4162,7 +4194,7 @@ function startStudio() {
         renderActiveSignal();
       }
       if(page==='playback-settings')renderCurrentOutput();
-      if(!previous.ok&&!catalogue.circuits.length&&previous!==initialState)refreshCatalogue().catch(e=>notice(e.message,true));
+      if(!firstEntry&&!previous.ok&&!catalogue.circuits.length&&previous!==initialState)refreshCatalogue().catch(e=>notice(e.message,true));
     }catch(e){
       if(ownerBusy(e))return;
       ownerRecovering=false;
@@ -4254,7 +4286,7 @@ function startStudio() {
   });
   // The native lease expires if the page closes or becomes hidden. No mutation
   // is repeated automatically after a transport failure.
-  window.addEventListener('beforeunload',e=>{if(signedIn&&!goingToRemote&&(dirty||live||liveBusy||saveBusy||presetPending())){e.preventDefault();e.returnValue='';}});
+  window.addEventListener('beforeunload',e=>{if(signedIn&&!goingToRemote&&(dirty||live||liveBusy||saveBusy||presetPending()||ruleBusy.size||pendingRules().length)){e.preventDefault();e.returnValue='';}});
   document.addEventListener('visibilitychange',async()=>{
     if(document.hidden){
       clearTimeout(liveTimer);clearTimeout(previewTimer);previewTimer=0;++captureEpoch;
@@ -4286,7 +4318,9 @@ function startStudio() {
   }
   function showLogin(message=''){
     closeMenus();
-    try{sessionStorage.removeItem(remoteKey);}catch{}
+    if($('dialog').open)$('dialog').close();
+    onConfirm=null;
+    analyzer?.close();
     if($('release-notes-dialog').open)$('release-notes-dialog').close();
     signedIn=false;ownerRecovering=false;showLoginFields(true);
     state={};live=null;log=null;circuitChoices=null;circuitReconciling=false;circuitFeedback='';renderCircuits();
@@ -4309,10 +4343,13 @@ function startStudio() {
         if(firstEntry&&signedIn)await refreshState();
       }
       if(firstEntry&&signedIn&&state.ok&&!ownerRecovering){
+        await enterEditor();
         firstEntry=false;
-        await enterEditor(takeRemoteEdit());
       }
-    }catch(e){if(!ownerBusy(e))notice(e.message,true);}
+    }catch(e){
+      if(e.httpStatus===401)showLogin('Your session has ended. Sign in again.');
+      else if(!ownerBusy(e))notice(e.message,true);
+    }
     finally{if(page==='profiles')$('profiles').hidden=false;}
   }
   async function signOut(){
@@ -4326,6 +4363,7 @@ function startStudio() {
       const response=await fetch('/cb1/logout',{method:'POST',credentials:'same-origin',cache:'no-store',
         headers:{'Content-Type':'application/json'},body:'{}',signal:AbortSignal.timeout(10000)});
       if(!response.ok)throw Error('Could not sign out. Try again.');
+      try{sessionStorage.removeItem(remoteKey);}catch{}
       signedIn=false;
       location.reload();
     }finally{if(signedIn)button.disabled=false;}

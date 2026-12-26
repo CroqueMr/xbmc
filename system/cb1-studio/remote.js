@@ -100,10 +100,26 @@ function report(error) {
   if (active || error.message !== 'signed-out')
     notify(errors[error.message] || t('Unable to complete the action','Action impossible'));
 }
+function reconnecting(waiting) {
+  if (main.inert === waiting) return;
+  main.inert = body.inert = waiting;
+  $('#reconnect').hidden = !waiting;
+  const message = t('Reconnecting to Kodi…','Reconnexion à Kodi…');
+  $('#reconnect span').textContent = waiting ? message : '';
+  if (sheet.open) {
+    const heading = $('#heading');
+    if (waiting) {
+      heading.dataset.title = heading.textContent;
+      heading.textContent = message;
+    } else if (heading.dataset.title) heading.textContent = heading.dataset.title;
+  }
+  if (waiting) release();
+}
 function signOut() {
   active = false;
   clearTimeout(timer);
   closeSheet();
+  reconnecting(false);
   main.hidden = true;
   main.innerHTML = '';
   player = state = tv = {};
@@ -140,6 +156,7 @@ login.onsubmit = async event => {
   try {
     await post('login',{password:$('#password').value});
     login.reset();
+    login.hidden = true;
     active = true;
     start();
   } catch (error) { report(error); }
@@ -394,7 +411,13 @@ async function loadItems(id) {
     if (data.items.length && data.total > results.length) entries.push(button('more','',t('More','Suite')));
     target.insertAdjacentHTML('beforeend',entries.join(''));
   } catch (error) {
-    if (id === searchId) target.textContent = errors[error.message] || t('Library unavailable','Bibliothèque indisponible');
+    if (id !== searchId || !target.isConnected) return;
+    const message = errors[error.message] || t('Library unavailable','Bibliothèque indisponible');
+    if (start) notify(message);
+    else {
+      target.textContent = message;
+      target.insertAdjacentHTML('beforeend',button('more','',t('Retry','Réessayer')));
+    }
   }
 }
 function selectItem(index) {
@@ -557,6 +580,7 @@ async function action(key) {
   }
   if (key === 'logout') {
     await post('logout',{});
+    try { sessionStorage.removeItem('cb1-studio-remote-return'); } catch {}
     return signOut();
   }
   if (key === 'checkService') { await syncTV(); return rerender(); }
@@ -587,8 +611,13 @@ async function action(key) {
   }
   if (type === 'item') return selectItem(index);
   if (type === 'open' || type === 'resume') {
-    await service('open',{kind,item:results[index].item,resume:type === 'resume'});
-    closeSheet();
+    const choices = body.querySelectorAll('button.row');
+    if (screen !== 'item' || !choices.length || choices[0].disabled) return;
+    choices.forEach(b => b.disabled = true);
+    try {
+      await service('open',{kind,item:results[index].item,resume:type === 'resume'});
+      if (choices[0].isConnected) closeSheet();
+    } finally { choices.forEach(b => b.disabled = false); }
   } else if (['previous','next','ch'].includes(type)) {
     const target = type === 'ch' ? +index : chapterIndex()+(type === 'previous' ? -1 : 1);
     if (player.chapters[target]) await native('chapter',player.chapters[target].index);
@@ -704,21 +733,19 @@ async function poll() {
     }
     if (screen === 'tracks') {
       // Preserve the pressed button and scroll position across playback updates.
-      if (old.audio.length !== player.audio.length || old.subtitles.length !== player.subtitles.length) rerender();
+      if (JSON.stringify(old.audio) !== JSON.stringify(player.audio) ||
+          JSON.stringify(old.subtitles) !== JSON.stringify(player.subtitles)) rerender();
       else syncTracks();
     }
     if (Date.now() >= nextTV) {
       nextTV = Date.now()+(tv.pending ? 900 : paired() ? 5000 : 30000);
       syncTV();
     }
-    main.inert = false;
+    reconnecting(false);
     refresh();
     enableKeyboard();
   } catch (error) {
-    if (active && error.message !== 'stale-player') {
-      if (!main.inert) notify(t('Reconnecting to Kodi…','Reconnexion à Kodi…'));
-      main.inert = true;
-    }
+    if (active && error.message !== 'stale-player') reconnecting(true);
   } finally {
     updating = false;
     schedule(main.inert ? 3000 : player.playing || tv.pending ? 1000 : 1800);
