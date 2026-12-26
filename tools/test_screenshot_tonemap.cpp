@@ -56,7 +56,10 @@ int main()
   input.color = {AVCOL_PRI_BT2020, AVCOL_TRC_SMPTE2084, AVCOL_RANGE_JPEG};
   input.pixels = std::make_shared<CHeapCapturePixels>(std::move(bytes));
 
-  for (float peak : {400.0f, 1000.0f, 4000.0f})
+  constexpr unsigned hundred = 8;
+  static_assert(nits[hundred] == 100);
+  uint16_t white100 = 0;
+  for (float peak : {100.0f, 400.0f, 1000.0f, 4000.0f, 10000.0f})
   {
     input.screenshotPeakNits = peak;
     CaptureResult output;
@@ -69,18 +72,37 @@ int main()
     std::cout << "PQ peak " << peak << " nits, neutral SDR (8-bit equivalent):";
     for (unsigned i = 0; i < width; ++i)
     {
-      const auto expected = std::clamp(CanaryHable(nits[i]) / CanaryHable(peak), 0.0, 1.0);
-      assert(std::abs(SRGBLinear(rgb[4 * i] / 65535.0) - expected) < .001);
+      const double value = SRGBLinear(rgb[4 * i] / 65535.0);
+      if (nits[i] <= 50)
+        assert(std::abs(value - CanaryHable(nits[i]) / CanaryHable(100)) < .001);
+      if (nits[i] == 100 && peak >= 400)
+        assert(value > .75 && value < .95);
+      if (nits[i] >= peak)
+        assert(value > .999);
+      else if (i)
+        assert(rgb[4 * i] > rgb[4 * (i - 1)] && rgb[4 * i] < 65535);
       assert(rgb[4 * i] == rgb[4 * i + 1] && rgb[4 * i] == rgb[4 * i + 2]);
       assert(!i || rgb[4 * i] >= rgb[4 * (i - 1)]);
       assert(rgb[4 * i + 3] == 65535);
       std::cout << ' ' << rgb[4 * i] * 255.0 / 65535;
     }
     std::cout << '\n';
+    if (peak == 1000)
+    {
+      white100 = rgb[4 * hundred];
+      // The same SDR-range scene without the HDR patches. A bright overlay
+      // or a highlight elsewhere in the image must not change its exposure.
+      auto crop = input;
+      crop.width = hundred + 1;
+      CaptureResult still;
+      assert(CaptureScreenshotToSDR(crop, still));
+      const CScopedCapturePixels viewStill(*still.pixels);
+      assert(!std::memcmp(viewStill.data(), view.data(), crop.width * 8));
+    }
 
     // In-gamut saturated color after the BT.2020 -> BT.709 matrix: compare
     // the linear RGB channel ratios before and after the common Hable gain.
-    const auto* color = rgb + 4 * (width + 8); // source 100 / 50 / 25 nits
+    const auto* color = rgb + 4 * (width + hundred); // source 100 / 50 / 25 nits
     const double r = (1.660491 * 100 - .587641 * 50 - .072850 * 25);
     const double g = (-.124550 * 100 + 1.132900 * 50 - .008350 * 25);
     const double b = (-.018151 * 100 - .100579 * 50 + 1.118730 * 25);
@@ -119,8 +141,7 @@ int main()
   assert(CaptureScreenshotToSDR(packedInput, packedOutput));
   const CScopedCapturePixels packedView(*packedOutput.pixels);
   const auto* packedRGB = reinterpret_cast<const uint16_t*>(packedView.data());
-  assert(std::abs(SRGBLinear(packedRGB[0] / 65535.0) -
-                  CanaryHable(100) / CanaryHable(1000)) < .005);
+  assert(std::abs(int(packedRGB[0]) - int(white100)) < 256);
   assert(std::abs(int(packedRGB[0]) - int(packedRGB[1])) < 256);
   assert(std::abs(int(packedRGB[0]) - int(packedRGB[2])) < 256);
 

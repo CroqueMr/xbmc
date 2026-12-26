@@ -280,8 +280,8 @@ const std::array<double, 65536>& PQLight()
   return table;
 }
 
-// Kodi's existing Hable video curve (gles_tonemap.frag), normalized at the
-// title peak. The exposure is the same as CoreELEC Canary's screenshot path.
+// Kodi's Hable video curve (gles_tonemap.frag), with the same input
+// scaling as CoreELEC Canary's screenshot path.
 double Hable(double nits)
 {
   const double x = nits * 2.0 / 100.0;
@@ -406,7 +406,23 @@ bool CaptureScreenshotToSDR(const CaptureResult& result, CaptureResult& sdr)
   }
 
   const auto& light = PQLight();
-  const double white = Hable(ScreenshotPeak(result));
+  // Print Screen produces an SDR still. Anchor exposure at the 100-nit
+  // reference white, not at a highlight that may be in a different scene.
+  // Start the shoulder one stop below reference white.
+  constexpr double reference = 100.0;
+  const double white = Hable(reference);
+  const double knee = Hable(reference / 2.0) / white;
+  const double limit = Hable(ScreenshotPeak(result)) / white;
+  // Above the knee, d / (1 + k*d) joins with unit slope and reaches 1
+  // at the title peak. Neither overlays nor subtitles affect exposure.
+  const double k = 1.0 / (1.0 - knee) - 1.0 / (limit - knee);
+  const auto mapPeak = [&](double peak) {
+    const double level = std::min(Hable(peak) / white, limit);
+    if (level <= knee)
+      return level;
+    const double d = level - knee;
+    return knee + d / (1.0 + k * d);
+  };
   const size_t stride = size_t(result.width) * 8;
   auto pixels = std::make_unique<uint8_t[]>(stride * result.height);
   for (unsigned y = 0; y < result.height; ++y)
@@ -423,7 +439,7 @@ bool CaptureScreenshotToSDR(const CaptureResult& result, CaptureResult& sdr)
       const double green = wide ? -.124550 * r + 1.132900 * g - .008350 * b : g;
       const double blue  = wide ? -.018151 * r - .100579 * g + 1.118730 * b : b;
       const double peak = std::max({red, green, blue, 0.0});
-      const double gain = peak > 0 ? std::clamp(Hable(peak) / white, 0.0, 1.0) / peak : 0;
+      const double gain = peak > 0 ? mapPeak(peak) / peak : 0;
       out[0] = EncodeSRGB(red * gain);
       out[1] = EncodeSRGB(green * gain);
       out[2] = EncodeSRGB(blue * gain);
