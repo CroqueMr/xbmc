@@ -22,8 +22,8 @@ inline constexpr std::array<std::string_view,26> SERVICE_OPERATIONS{
   "list","profile","advancedPreset","importSettings","previewQuick","importClf","exportClf",
   "create","update","duplicate","delete","capabilities","assign","saveProfileRules","resolve","validate","state","apply","receipt","cancel",
   "liveStart","liveUpdate","liveCompare","liveRestore","liveReceipt","liveSave"};
-inline constexpr std::array<std::string_view,15> STUDIO_OPERATIONS{
-  "studioState","catalogue","capture","videoAnalyzer","playback","bypass","logRead","logDownload","sharePrepare","shareCreate","settingsRead","settingsApply","buildInfo","circuitChoices","circuitSwitch"};
+inline constexpr std::array<std::string_view,18> STUDIO_OPERATIONS{
+  "remoteState","remoteAction","remoteService","studioState","catalogue","capture","videoAnalyzer","playback","bypass","logRead","logDownload","sharePrepare","shareCreate","settingsRead","settingsApply","buildInfo","circuitChoices","circuitSwitch"};
 inline bool ServiceOperation(std::string_view op)
 { return std::find(SERVICE_OPERATIONS.begin(),SERVICE_OPERATIONS.end(),op)!=SERVICE_OPERATIONS.end(); }
 inline bool AllowedOperation(std::string_view op)

@@ -765,6 +765,12 @@ function startStudio() {
   }
   function showPage(to){
     if(page==='editor'&&to!=='editor'){guardEditorTransition();if(live)throw Error('Restore Live Edit before leaving the profile.');}
+    $('studio-sidebar').hidePopover();
+    if(to==='remote'){
+      dirty=false;
+      window.location.assign('/cb1/remote/');
+      return;
+    }
     closeSettingInfo();page=to;all('.page').forEach(s=>s.hidden=s.id!==to);document.body.classList.toggle('editing',to==='editor');
     all('nav button').forEach(b=>{if(b.dataset.page===(to==='editor'?'profiles':to))b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});
     if(to!=='editor'){dirty=false;clearTimeout(previewTimer);previewTimer=0;clearTimeout(liveTimer);clearCapture('Unavailable','No capture on this page');}
@@ -776,7 +782,28 @@ function startStudio() {
     notice('');window.scrollTo(0,0);
   }
   document.querySelector('nav').addEventListener('click',handle(e=>{if(e.target.dataset.page)return navigate(e.target.dataset.page);}));
-  document.querySelector('.brand').addEventListener('click',handle(e=>{e.preventDefault();return navigate('profiles');}));
+  $('open-remote').addEventListener('click',handle(e=>{
+    e.preventDefault();$('space-menu').hidePopover();return navigate('remote');
+  }));
+  const phoneLayout=matchMedia('(max-width:900px)');
+  function positionActions(){
+    const options=$('profile-options');
+    if(phoneLayout.matches)options.setAttribute('popover','auto');
+    else options.removeAttribute('popover');
+  }
+  positionActions();
+  phoneLayout.addEventListener('change',positionActions);
+  $('profile-options').addEventListener('click',e=>{
+    if(e.target.closest('button')&&$('profile-options').matches(':popover-open'))$('profile-options').hidePopover();
+  });
+  function mobileView(image){
+    $('editor').classList.toggle('show-image',image);
+    $('mobile-image').setAttribute('aria-pressed',String(image));
+    $('mobile-curve').setAttribute('aria-pressed',String(!image));
+    if(!image&&draft&&tab==='tone')requestAnimationFrame(()=>{renderGraph();queueSliderLayout();});
+  }
+  bind('mobile-image',()=>mobileView(true));
+  bind('mobile-curve',()=>mobileView(false));
   bind('back-profiles',()=>navigate('profiles'));
   document.addEventListener('change',handle(e=>{if(e.target.matches('.assign-select'))return assign(e.target);}));
   $('profile-list').addEventListener('click',handle(e=>{if(e.target.dataset.edit)return openEditor(e.target.dataset.edit);}));
@@ -823,7 +850,8 @@ function startStudio() {
     selectedSlot=0;references=[null,null];referenceErrors=['',''];referenceEpoch=referenceEpoch.map(v=>v+1);
     const active=state.player?.playing?circuit(state.playback?.circuit):null;
     editCircuit=active?.route===draft.route?active.key:'';
-    dynamic=null;tab='tone';setFrameFit(true);previewPoints=[];previewMarkers={};previewContext=null;
+    $('tonal-filters')?.replaceChildren();
+    dynamic=null;tab='tone';mobileView(false);setFrameFit(true);previewPoints=[];previewMarkers={};previewContext=null;
     baseOptions=[];toneFeedback='';expansionFeedback='';
     graphToggles.fill(true);nearBlack=false;graphView='source';
     transitionUnits.shadow=draft.advanced?.shadowRelative?'percent':'nits';
@@ -843,6 +871,7 @@ function startStudio() {
   }
   function renderEditor(){
     $('profile-name').textContent=draft.name;
+    $('mobile-curve').textContent=t(tab==='tone'?'Tone curve':({color:'Color',calibration:'Calibration & CLF',luminance:'Luminance'}[tab]||'Profile settings'));
     all('.tabs button').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.tab===tab)));
     $('graph-panel').hidden=tab!=='tone';$('tone-controls').hidden=tab!=='tone';$('tweak-panel').hidden=tab==='tone';
     renderInputPeak();renderOutput();renderQuick();renderTweaks();renderLive();renderGraph();
@@ -851,6 +880,7 @@ function startStudio() {
     const next=e.target.closest('[data-tab]')?.dataset.tab;
     if(!next||next===tab)return;
     tab=next;
+    mobileView(false);
     setFrameFit(true);
     renderEditor();
     if(tab==='tone')queuePreview();
@@ -1163,12 +1193,22 @@ function startStudio() {
     renderSpeed(a?.adaptationSpeed??1,!speedAvailable||toneLocked());
     queueSliderLayout();
     const icon=$('base-compressor-icon');
-    const conversionBase=a?.conversionPreset&&key!==conversionIdentity;
-    const baseGlyph=id=>isDynamicExpansion(id)?filters.expansion[1]:
+    const baseGlyph=id=>!id||id===conversionIdentity?'M3 20 21 4':
+      id===libplaceboCompression?'M3 20 10 11 Q14 6 21 6 M12 14 Q17 10 21 10':
+      id===dynamicCompression?'M3 20C9 10 13 5 21 5 M10 15Q16 9 21 9':
+      id===st2094?'M3 20 10 12Q14 7 21 7':
+      id==='bt2408'?'M3 20 14 5H21':
+      id==='sdr-reference'?'M3 20L11 10Q14 5 21 5':
+      id==='sdr-bright-room'?'M3 20Q7 6 21 5':
+      id==='bt2446-a'?'M3 20L8 13 14 8 21 6':
+      id==='bt2446-a-inverse'?'M3 20L10 18 15 13 21 4':
+      id==='sdr-extended-expansion'?'M3 20C15 18 18 16 21 3':
+      id==='sdr-soft-expansion'?'M3 20Q16 15 21 4':
+      isDynamicExpansion(id)?filters.expansion[1]:
       isDynamicBase(id)||id===hdrCompressor||id===st2094||draft.route===2&&id&&id!==conversionIdentity
       ?filters.compressor[1]:id===hdrExpansion||draft.route===1&&id&&id!==conversionIdentity
       ?filters.expansion[1]:'M3 19 21 5';
-    const glyph=baseGlyph(conversionBase?key:'');
+    const glyph=baseGlyph(key);
     if(icon.dataset.glyph!==glyph){icon.innerHTML=filterIcon(glyph);icon.dataset.glyph=glyph;}
     icon.hidden=!hasTonal();
     $('output-controls').classList.toggle('dynamic-base',isDynamicBase(key));
@@ -1221,7 +1261,7 @@ function startStudio() {
     if(label.textContent!==selectedLabel)label.textContent=selectedLabel;
     basePicker.dataset.value=selected;
     basePicker.title=legacy?selectedLabel+' · '+t('Preview only'):selectedLabel;
-    basePicker.setAttribute('aria-label',t('Base mapping')+' � '+selectedLabel);
+    basePicker.setAttribute('aria-label',t('Base mapping')+' · '+selectedLabel);
     basePicker.disabled=toneLocked()||!hasTonal();
     status('base-curve-status',hasTonal()?(nativeClf?t('Base locked by CLF.'):
       baseOptions.find(b=>b?.key===key&&b.reason)?.reason||
@@ -1590,7 +1630,8 @@ function startStudio() {
       const dormant=!legacy&&!offset&&range.enabled&&(range.anchorNits>=resolvedPeak||
         (range.anchorNits<=black&&!(zeroStart&&range.anchorNits===0)));
       return '<div class="tonal-row" data-range="'+index+'">'+
-        '<div class="tonal-identity">'+filterIcon(icon)+'<div>'+control('name','Name','<input type="text" placeholder="'+label+'" value="'+esc(range.name??'')+'"')+picker+'</div></div>'+
+        '<div class="tonal-identity"><button type="button" class="fold-band" aria-expanded="true" aria-label="'+label+'">'+
+        filterIcon(icon)+'</button><div>'+control('name','Name','<input type="text" placeholder="'+label+'" value="'+esc(range.name??'')+'"')+picker+'</div></div>'+
         (offset?number('offsetNits','Offset',-10,10,'nits')+'<span class="tonal-empty"></span>':
           lift?number('anchorNits','Shadows up to',shadowLiftMin(black),nextNits(resolvedPeak,-1),'nits'):
           number('anchorNits',range.type==='around'?'Center':expansion?'Start at':'Threshold',zeroStart?0:.01,legacy?nextNits(draft.targetNits,-1):10000,'nits'))+
@@ -1625,6 +1666,7 @@ function startStudio() {
     const rect=toggle.getBoundingClientRect(),zoom=studioZoom();
     menu.style.maxHeight='';
     menu.showPopover({source:toggle});
+    if(menu===baseOptionsMenu)return;
     const left=alignEnd?rect.right/zoom-menu.offsetWidth:rect.left/zoom;
     menu.style.left=Math.max(8,Math.min(left,document.documentElement.clientWidth/zoom-menu.offsetWidth-8))+'px';
     const above=rect.top/zoom-8,below=(window.innerHeight-rect.bottom)/zoom-8;
@@ -1657,7 +1699,11 @@ function startStudio() {
       }
       const locked=toneLocked();
       const fields=$('tonal-filters');
+      const folded=Array.from(fields.querySelectorAll('.fold-band'),b=>b.getAttribute('aria-expanded')==='false');
       fields.innerHTML=tonalRows(locked);
+      if(folded.length===a.tonalRanges.length)fields.querySelectorAll('.fold-band').forEach((b,i)=>{
+        if(folded[i])b.setAttribute('aria-expanded','false');
+      });
       for(const slider of fields.querySelectorAll('input[type=range]'))
         slider.style.setProperty('--progress',slider.valueAsNumber/10+'%');
       queueSliderLayout();
@@ -1714,6 +1760,12 @@ function startStudio() {
     options[next].focus();
   });
   $('quick-controls').addEventListener('click',handle(async e=>{
+    const fold=e.target.closest('.fold-band');
+    if(fold){
+      fold.setAttribute('aria-expanded',String(fold.getAttribute('aria-expanded')!=='true'));
+      queueSliderLayout();
+      return;
+    }
     if(e.target.id==='add-quick'&&!selectedSlot)return addQuick();
     if(toneLocked())return;
     if(e.target.id==='use-tonal'){
@@ -2284,7 +2336,11 @@ function startStudio() {
     const scenePeak=scene?.[0];
     $('graph-panel').classList.toggle('dynamic-graph',dynamic);
     $('scene-stats').hidden=!dynamic;
+    const count=draft.advanced?.tonalRanges?.filter(b=>b.enabled).length||0;
+    const composed=dynamic&&count>0;
     $('legend-editable').hidden=dynamic;
+    $('legend-composed').hidden=!composed;
+    if(composed)$('legend-composed').textContent='DTM + '+count+' · '+t('Curve adjustments');
     if(dynamic)
       $('scene-live-values').textContent=Number.isFinite(scenePeak)?num(Math.round(scenePeak))+' '+t('nits'):'—';
     const outputLabelY=(top+bottom)/2;
@@ -2365,8 +2421,9 @@ function startStudio() {
       svg+='<circle class="frame-peak-dot" cx="'+x(input).toFixed(2)+'" cy="'+y(output).toFixed(2)+'" r="3.25"/>';
       if(dynamic){
         const average=Number.isFinite(scene?.[2])?' · '+t('Average')+' '+num(scene[2])+' '+t('nits'):'';
-        svg+='<text class="frame-peak-readout" x="'+(right-3)+'" y="'+(bottom-10)+'" text-anchor="end">'+
-          '<tspan class="frame-peak-label">'+esc(t('DTM scene peak'))+'</tspan> · '+esc(value+average)+'</text>';
+        const caption=width<350?esc(value)+'<title>'+esc(t('DTM scene peak')+average)+'</title>':
+          '<tspan class="frame-peak-label">'+esc(t('DTM scene peak'))+'</tspan> · '+esc(value+average);
+        svg+='<text class="frame-peak-readout" x="'+(right-3)+'" y="'+(bottom-10)+'" text-anchor="end">'+caption+'</text>';
       }else svg+='<g class="frame-peak-tag"><rect height="36" rx="4"/>'+
         '<text class="frame-peak-label" x="8" y="14">'+esc(t('Peak brightness'))+'</text>'+
         '<text x="8" y="30">'+esc(value)+'</text></g>';
@@ -2563,7 +2620,9 @@ function startStudio() {
   const playbackOption=(key,id,label,selected,detail='',disabled=false,route='',liveHint='')=>
     '<button type="button" data-playback-'+key+'="'+esc(id)+'" aria-pressed="'+selected+'"'+
     (disabled?' disabled':'')+(liveHint?' data-live-compatible':'')+
-    '><span class="choice-route">'+esc(route)+'</span><span class="choice-label">'+
+    '><span class="choice-route">'+(key==='circuit'?filterIcon(
+      route===routes[2]?filters.compressor[1]:route===routes[1]?filters.expansion[1]:'M3 19 21 5'):'')+
+      esc(route)+'</span><span class="choice-label">'+
     esc(label)+(detail?'<small>'+esc(detail)+'</small>':'')+'</span>'+
     (liveHint?'<span class="choice-live">'+esc(t(liveHint))+'</span>':'')+'</button>';
   function setPlaybackOptions(key,html){
@@ -2633,7 +2692,10 @@ function startStudio() {
     $('playback-output').textContent=studioFormatSummary(signal?.output?.format||shown.output)||t('Output pending');
     $('playback-route').textContent=shown.route;
     $('playback-route').hidden=!shown.route;
-    $('playback-active').textContent=shown.label;
+    const sameFormat=shown.source&&shown.source===studioFormatSummary(signal?.output?.format||shown.output);
+    $('playback-trigger').dataset.sameFormat=String(Boolean(sameFormat));
+    $('playback-active').textContent=shown.label.replace(/^(Dolby Vision)\s+(?=\S)/i,
+      (prefix,format)=>[shown.source,$('playback-output').textContent].includes(format)?'':prefix);
     $('playback-applied').textContent=t(shown.profile);
     $('playback-applied').hidden=liveConfirmed||!shown.profile;
     $('playback-trigger').title=[shown.source,shown.label,t(liveConfirmed?'Live Edit':shown.profile),shown.output].filter(Boolean).join(' · ');

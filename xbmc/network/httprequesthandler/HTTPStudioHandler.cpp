@@ -16,6 +16,7 @@
 #if defined(HAVE_DVBRIDGE)
 #include "dialogs/DVPlaybackModes.h"
 #include "CB1StudioLogs.h"
+#include "CB1StudioRemote.h"
 #include "CB1StudioSystem.h"
 #include "CB1StudioOwnerQueue.h"
 #include "application/ApplicationComponents.h"
@@ -82,6 +83,8 @@ bool LocaleAsset(std::string_view path)
 bool IsStudioAsset(const std::string& path)
 {
   return path == "/cb1" || path == "/cb1/" || path == "/cb1/index.html" ||
+      path == "/cb1/remote" || path == "/cb1/remote/" || path == "/cb1/remote.js" ||
+      path == "/cb1/remote.css" || path == "/cb1/layout.css" ||
       path == "/cb1/studio.js" || path == "/cb1/studio.css" ||
       path == "/cb1/studio-language.js" || path == "/cb1/studio-analyzer.js" || LocaleAsset(path);
 }
@@ -178,7 +181,7 @@ Json Capture(bool framePeak, bool fastPreview)
     response["dynamicPeakNits"] = result.dynamicPeak;
   return response;
 }
-Json PlayerState()
+Json PlayerState(bool remote = false)
 {
   const auto player=CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
   if(!player || !player->IsPlayingVideo() || player->GetCurrentPlayer()!="VideoPlayer" || player->CurvePreviewToken())
@@ -189,11 +192,17 @@ Json PlayerState()
   {
     AudioStreamInfo info;player->GetAudioStreamInfo(i,info);
     audio.push_back({{"index",i},{"name",info.name.empty()?"Audio "+std::to_string(i+1)+" "+info.codecName:info.name}});
+    if (remote)
+      audio.back().update({{"language",info.language.AsBcp47()},{"channels", info.channels},{"codec",info.codecName}});
   }
   for(int i=0;i<std::min(128,player->GetSubtitleCount());++i)
   {
     SubtitleStreamInfo info;player->GetSubtitleStreamInfo(i,info);
     subs.push_back({{"index",i},{"name",info.name.empty()?"Subtitle "+std::to_string(i+1):info.name}});
+    if (remote)
+      subs.back().update({{"language",info.language.AsBcp47()},{"codec",info.codecName},
+                         {"forced",(info.flags & StreamFlags::FLAG_FORCED)!=0},
+                         {"sdh",(info.flags & StreamFlags::FLAG_HEARING_IMPAIRED)!=0}});
   }
   const bool menu=player->IsInMenu();
   Json state={{"playing",true},{"serial",serial},{"paused",player->IsPausedPlayback()},{"time",player->GetTime()/1000.0},
@@ -637,6 +646,12 @@ Json ReadVideoAnalyzer(uint64_t since, uint64_t picture, bool freeze, AnalyzerRg
 Json Dispatch(const Json& request)
 {
   const auto op=request.value("op",std::string{});
+  if (op == "remoteState")
+    return OnNativeOwner([] { return CB1::Studio::RemoteState(PlayerState(true)); });
+  if (op == "remoteAction")
+    return OnNativeOwner([request] { return CB1::Studio::RemoteAction(request); });
+  if (op == "remoteService")
+    return CB1::Studio::RemoteService(request);
   if(op=="studioState")return OnNativeOwner([]{return StudioState();});
   if(op=="circuitChoices" || op=="circuitSwitch")
     return OnNativeOwner([request]{return CDVPlaybackModes::StudioCircuitRequest(request);});
@@ -853,6 +868,8 @@ MHD_RESULT CHTTPStudioHandler::HandleRequest()
          !request.contains("op") || !request["op"].is_string())
         return Reply(Error("invalid-request").dump(),"application/json",MHD_HTTP_BAD_REQUEST);
       const auto& op=request["op"].get_ref<const std::string&>();
+      if (op.starts_with("remote") && !m_request.webserver->HasStudioSession(m_request))
+        return Reply(Error("studio-session-required").dump(),"application/json",MHD_HTTP_FORBIDDEN);
       if (CB1::Studio::SystemOperation(op))
       {
         if (!m_request.webserver->HasStudioSession(m_request))
@@ -869,6 +886,10 @@ MHD_RESULT CHTTPStudioHandler::HandleRequest()
   if(m_request.method!=GET && m_request.method!=HEAD)return Reply("Method not allowed","text/plain",MHD_HTTP_METHOD_NOT_ALLOWED);
   std::string asset;const char* type=nullptr;
   if(path=="/cb1" || path=="/cb1/" || path=="/cb1/index.html"){asset="index.html";type="text/html; charset=utf-8";}
+  else if(path=="/cb1/remote" || path=="/cb1/remote/"){asset="remote.html";type="text/html; charset=utf-8";}
+  else if(path=="/cb1/remote.js"){asset="remote.js";type="text/javascript; charset=utf-8";}
+  else if(path=="/cb1/remote.css"){asset="remote.css";type="text/css; charset=utf-8";}
+  else if(path=="/cb1/layout.css"){asset="layout.css";type="text/css; charset=utf-8";}
   else if(path=="/cb1/studio.js"){asset="studio.js";type="text/javascript; charset=utf-8";}
   else if(path=="/cb1/studio.css"){asset="studio.css";type="text/css; charset=utf-8";}
   else if(path=="/cb1/studio-analyzer.js"){asset="studio-analyzer.js";type="text/javascript; charset=utf-8";}
@@ -889,7 +910,7 @@ MHD_RESULT CHTTPStudioHandler::HandleRequest()
     if(n<=0)return Reply("Unavailable","text/plain",MHD_HTTP_INTERNAL_SERVER_ERROR);
     read+=static_cast<size_t>(n);
   }
-  if (asset=="index.html")
+  if (asset=="index.html" || asset=="remote.html")
   {
     constexpr std::string_view fallback="data-kodi-language=\"en_gb\"";
     if (const auto i=content.find(fallback); i!=std::string::npos)

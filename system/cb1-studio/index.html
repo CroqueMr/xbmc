@@ -5,13 +5,18 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>CB1 Studio</title>
   <link rel="stylesheet" href="/cb1/studio.css">
+  <link rel="stylesheet" href="/cb1/layout.css">
   <script src="/cb1/studio-language.js" defer></script>
   <script src="/cb1/studio-analyzer.js" defer></script>
   <script src="/cb1/studio.js" defer></script>
 </head>
 <body>
 <header id="studio-header" class="topbar" hidden>
-  <a class="brand" href="#profiles"><span>CB1</span> Studio</a>
+  <button type="button" class="brand" popovertarget="space-menu"><span>CB1</span> Studio <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+  <div id="space-menu" popover="auto">
+    <a id="open-remote" href="/cb1/remote/"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8 2h8q2 0 2 2v16q0 2-2 2H8q-2 0-2-2V4q0-2 2-2M12 6a2.5 2.5 0 1 0 .01 0M10 15h.2M14 15h.2M10 18h.2M14 18h.2"/></svg>CB1 Remote</a>
+    <button type="button" popovertarget="space-menu" popovertargetaction="hide" aria-current="true"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7h3m5 0h10M3 17h10m5 0h3M8.5 4.5a2.5 2.5 0 1 0 .01 0M15.5 14.5a2.5 2.5 0 1 0 .01 0"/></svg>CB1 Studio</button>
+  </div>
   <div class="topbar-session">
     <div class="playback-summary">
       <span id="playback-idle" role="status">Nothing playing</span>
@@ -34,7 +39,7 @@
       <div id="playback-profile-choices" class="playback-choices" aria-label="Profile" role="group" hidden></div>
       <p id="circuit-status" role="status" hidden></p>
     </section>
-    <span id="connection" class="status" role="status">Connecting</span><button id="sign-out" type="button" class="text-button" hidden>Sign out</button></div>
+    <span id="connection" class="status" role="status">Connecting</span><button id="studio-navigation" type="button" aria-label="Studio" popovertarget="studio-sidebar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button></div>
 </header>
 <main id="studio-login" class="login-layout" aria-labelledby="login-title">
   <div class="login-content">
@@ -57,13 +62,14 @@
   </div>
 </main>
 <div class="shell" id="studio-shell" hidden>
-  <aside class="sidebar">
+  <aside class="sidebar" id="studio-sidebar" popover="auto">
     <nav aria-label="Studio"><button data-page="profiles" aria-current="page">Profiles</button><button data-page="assignments">Circuit Profiles</button><button data-page="playback-settings">Playback Settings</button><button data-page="display">Display &amp; output settings</button><button data-page="logs">Logs</button><button data-page="system">System</button></nav>
     <div class="side-info">
       <div class="muted">Processing profiles</div>
       <label class="switch-row"><strong id="enabled-text">Unavailable</strong><input id="enabled" class="switch" type="checkbox" aria-label="Enable processing profiles" disabled></label>
     </div>
     <div class="studio-language"><select id="studio-language" aria-label="Language"></select></div>
+    <button id="sign-out" type="button" class="text-button" hidden>Sign out</button>
   </aside>
   <main id="main">
     <div id="notice" hidden><span id="notice-text" role="status"></span><button id="dismiss-notice" aria-label="Dismiss notification">×</button></div>
@@ -74,20 +80,28 @@
     <section id="editor" class="page" hidden>
       <div class="page-heading editor-heading"><div class="editor-identity"><button class="breadcrumb" id="back-profiles">‹ Profiles</button><div class="title-row"><h1 id="profile-name"></h1><span id="profile-route"></span><span id="draft-badge" class="badge" hidden></span><span id="live-trigger" aria-describedby="profile-live-compatibility"><button id="activate-live" class="primary" disabled>Start live edit</button></span><span id="profile-live-compatibility" role="status" hidden><strong id="profile-live-label"></strong><small id="profile-live-detail"></small></span></div></div>
         <div class="actions editor-actions">
-          <button id="export-json">Export JSON</button>
-          <button id="remove-profile" class="danger">Delete profile</button>
-          <button id="restore" disabled>Restore</button>
-          <button id="save-as">Save as new</button>
+          <button id="profile-more" type="button" aria-label="More" popovertarget="profile-options">•••</button>
+          <div id="profile-options">
+            <button id="export-json">Export JSON</button>
+            <button id="remove-profile" class="danger">Delete profile</button>
+            <button id="restore" disabled>Restore</button>
+            <button id="save-as">Save as new</button>
+          </div>
           <button class="primary" id="save-profile">Save profile</button>
         </div>
       </div>
       <div class="tabs" role="tablist" aria-label="Profile settings"><button role="tab" data-tab="tone" aria-selected="true">Tone mapping</button><button role="tab" data-tab="luminance" aria-selected="false">Luminance</button><button role="tab" data-tab="color" aria-selected="false">Color</button><button role="tab" data-tab="calibration" aria-selected="false">Calibration <span class="wide-text">&amp; CLF</span></button></div>
+      <div id="mobile-views" role="group" aria-label="Profile settings">
+        <button id="mobile-curve" aria-pressed="true" aria-controls="graph-panel">Tone curve</button>
+        <button id="mobile-image" aria-pressed="false" aria-controls="onscreen">Onscreen</button>
+      </div>
       <div class="editor-grid">
         <div class="editor-work">
         <section class="panel graph" id="graph-panel">
           <div class="panel-heading"><h2 class="section-heading"><svg aria-hidden="true" viewBox="0 0 30 24"><path d="M3 20c7 0 9-5 12-10s6-7 12-7"/></svg>Tone curve</h2><div class="segmented graph-views" role="group" aria-label="Tone curve view"><button id="graph-source" aria-pressed="false">Source to display</button><button id="graph-output" aria-pressed="true">Adjustments only</button></div></div>
           <div class="graph-readout" aria-label="Curve legend">
             <span class="graph-key legend-editable" id="legend-editable">Editable</span>
+              <span class="graph-key" id="legend-composed" hidden></span>
             <div class="scene-stats" id="scene-stats" hidden>
               <span class="graph-key scene-live"><span>Live</span> <strong id="scene-live-values">—</strong></span>
             </div>

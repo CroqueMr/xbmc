@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en" data-kodi-language="en_gb">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#111a19">
+  <title>CB1 Remote</title>
+  <link rel="stylesheet" href="/cb1/remote.css">
+  <script defer src="/cb1/remote.js"></script>
+</head>
+<body>
+  <form id="login" hidden>
+    <h1><span>CB1</span> Remote</h1>
+    <input required type="password" id="password" autocomplete="current-password">
+    <button class="primary" type="submit"></button>
+    <a href="/cb1/">CB1 Studio</a>
+  </form>
+  <main hidden></main>
+  <dialog aria-labelledby="heading">
+    <header></header>
+    <section></section>
+  </dialog>
+  <div id="feedback" role="status" popover="manual"></div>
+</body>
+</html>
