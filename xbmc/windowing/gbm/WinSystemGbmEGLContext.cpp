@@ -873,19 +873,27 @@ std::vector<uint64_t> CWinSystemGbmEGLContext::OutputModifiers(uint32_t format)
   return modifiers;
 }
 
-namespace
+bool CWinSystemGbmEGLContext::UsesSDRScanout(const VideoPicture* picture) const
 {
-bool IsOrdinarySDR(const VideoPicture* picture)
-{
-  return picture && picture->hdrType == StreamHdrType::HDR_TYPE_NONE &&
-      picture->color_transfer != AVCOL_TRC_SMPTE2084 &&
-      picture->color_transfer != AVCOL_TRC_ARIB_STD_B67;
+  if (!picture)
+    return false;
+
+#ifdef HAVE_DVBRIDGE
+  // Configure runs before the first import can select the SDR converter.
+  // Only a known non-PQ sink rules out native HDR10 at this point.
+  if (picture->hdrType == StreamHdrType::HDR_TYPE_HDR10 &&
+      picture->color_transfer == AVCOL_TRC_SMPTE2084 && !picture->doviSourceInfo.profile)
+    return NativeVideoRoute() && GetDisplayInfo() && !GetDisplayHDRCapabilities().SupportsHDR10();
+#endif
+
+  return picture->hdrType == StreamHdrType::HDR_TYPE_NONE &&
+         picture->color_transfer != AVCOL_TRC_SMPTE2084 &&
+         picture->color_transfer != AVCOL_TRC_ARIB_STD_B67;
 }
-} // namespace
 
 int CWinSystemGbmEGLContext::VideoOutputBitDepth(const VideoPicture* picture) const
 {
-  if (IsOrdinarySDR(picture))
+  if (UsesSDRScanout(picture))
   {
     // Decoding precision does not select the SDR HDMI surface.
     const bool wide = WantsNativeSDRBT2020(picture) && NativeSDRBT2020Colorspace();
@@ -1446,8 +1454,8 @@ bool CWinSystemGbmEGLContext::SetVideoOutputDepth(const VideoPicture* videoPictu
     }
   }
   const int requestedDepth = depth ? *depth : VideoOutputBitDepth(videoPicture);
-  const bool nativeDeepSDR = !m_dvOutputSurface && IsOrdinarySDR(videoPicture) &&
-      !m_nativeSDRDeepSurfaceBlocked && requestedDepth == 10;
+  const bool nativeDeepSDR = !m_dvOutputSurface && !m_nativeSDRDeepSurfaceBlocked &&
+                             requestedDepth == 10 && UsesSDRScanout(videoPicture);
   const auto reject = [this,videoPicture,nativeDeepSDR]() {
     if (m_dvOutputSurface) RejectDVOutputSurface();
     else if (nativeDeepSDR && !m_nativeSDRDeepSurfaceBlocked)
