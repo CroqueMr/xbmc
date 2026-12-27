@@ -1063,7 +1063,7 @@ button.graph-key[aria-pressed=false]::before { opacity:.35; }
 .onscreen-info[data-presented="true"] #onscreen-output-format{color:var(--green)}
 @media(max-width:600px){.onscreen-info{column-gap:14px}}
 
-#editor .compact-sliders :is(.tonal-slider,.compressor-field) input[type=range] { display:none; }
+#editor .compact-sliders :is(.tonal-slider,.compressor-field) input[type=range] { display:block; min-width:0; }
 #editor .tonal-panel .compact-sliders .tonal-slider { grid-template-columns:1fr; }
 #editor .tonal-slider .tonal-number, #editor .compressor-field .recipe-adjust { justify-self:start; width:max-content; }
 #editor .compact-sliders .compressor-field:has(input[type=range]) { grid-template-columns:1fr; }

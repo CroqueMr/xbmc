@@ -933,14 +933,6 @@ function startStudio() {
   $('open-remote').addEventListener('click',handle(e=>{
     e.preventDefault();$('space-menu').hidePopover();return navigate('remote');
   }));
-  const phoneLayout=matchMedia('(max-width:900px)');
-  function positionActions(){
-    const options=$('profile-options');
-    if(phoneLayout.matches)options.setAttribute('popover','auto');
-    else options.removeAttribute('popover');
-  }
-  positionActions();
-  phoneLayout.addEventListener('change',positionActions);
   $('profile-options').addEventListener('click',e=>{
     if(e.target.closest('button')&&$('profile-options').matches(':popover-open'))$('profile-options').hidePopover();
   });
@@ -948,6 +940,7 @@ function startStudio() {
     $('editor').classList.toggle('show-image',image);
     $('mobile-image').setAttribute('aria-pressed',String(image));
     $('mobile-curve').setAttribute('aria-pressed',String(!image));
+    $('mobile-graph-settings').hidden=image||tab!=='tone';
     if(!image&&draft&&tab==='tone')requestAnimationFrame(()=>{renderGraph();queueSliderLayout();});
   }
   bind('mobile-image',()=>mobileView(true));
@@ -1066,8 +1059,10 @@ function startStudio() {
   }
   function renderEditor(){
     $('profile-name').textContent=draft.name;
-    $('mobile-curve').textContent=t(tab==='tone'?'Tone curve':({color:'Color',calibration:'Calibration & CLF',luminance:'Luminance'}[tab]||'Profile settings'));
+    $('mobile-image').textContent=t('Preview');
+    $('mobile-curve').textContent=t(tab==='tone'?'Curve':({color:'Color',calibration:'Calibration & CLF',luminance:'Luminance'}[tab]||'Profile settings'));
     all('.tabs button').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.tab===tab)));
+    $('mobile-graph-settings').hidden=tab!=='tone'||$('editor').classList.contains('show-image');
     $('graph-panel').hidden=tab!=='tone';$('tone-controls').hidden=tab!=='tone';$('tweak-panel').hidden=tab==='tone';
     renderInputPeak();renderOutput();renderQuick();renderTweaks();renderLive();renderGraph();
   }
@@ -1295,8 +1290,6 @@ function startStudio() {
           return field.clientWidth-number.offsetWidth<46||label.scrollWidth>label.clientWidth+1||
             label.offsetHeight>lineHeight+1;
         });
-        if(compact&&row.contains(document.activeElement)&&document.activeElement.type==='range')
-          document.activeElement.parentElement.querySelector('input[type=number]')?.focus({preventScroll:true});
         row.classList.toggle('compact-sliders',compact);
       }
     });
@@ -1359,13 +1352,18 @@ function startStudio() {
     const controls=$('compressor-controls');
     $('dynamic-compression-controls').hidden=!dynamic;
     for(const [field,label] of dynamicFields){
-      const input=$('dynamic-compression-'+field),percent=field==='strength';
+      const input=$('dynamic-compression-'+field),slider=$('dynamic-compression-range-'+field),percent=field==='strength';
       input.max=percent?100:compressionThresholdLimit(draft.targetNits);
+      slider.max=input.max;
       const value=a?.dynamicCompression?.[field];
-      if(input!==document.activeElement)
+      if(input!==document.activeElement&&slider!==document.activeElement){
         input.value=Number.isFinite(value)?decimalValue(percent?value*100:value):'';
-      input.disabled=toneLocked()||!dynamic;
+        slider.value=input.value||0;
+      }
+      input.disabled=slider.disabled=toneLocked()||!dynamic;
       input.labels[0].textContent=t(label);
+      slider.setAttribute('aria-label',t(label));
+      slider.setAttribute('aria-valuetext',input.value);
       syncBaseSteps(input);
     }
     controls.hidden=!compressor;
@@ -1680,17 +1678,29 @@ function startStudio() {
   }
   $('dynamic-compression-controls').innerHTML=dynamicFields.map(([key,label,unit,min,max,step])=>
     '<div class="compressor-field"><label for="dynamic-compression-'+key+'">'+label+'</label>'+
+    '<input type="range" id="dynamic-compression-range-'+key+'" min="'+min+'" max="'+max+'" step="'+step+'" aria-label="'+label+'">'+
     '<div class="recipe-adjust"><span class="recipe-value"><input type="number" id="dynamic-compression-'+key+
     '" min="'+min+'" max="'+max+'" step="any"><span>'+unit+'</span></span></div></div>').join('');
   for(const [key,label,,min,,step] of dynamicFields){
-    const id='dynamic-compression-'+key, input=$(id);
+    const id='dynamic-compression-'+key, input=$(id),slider=$('dynamic-compression-range-'+key);
     bindBaseSteps(id,key==='thresholdNits'?'anchorNits':'strength',label.toLowerCase(),undefined,step);
+    slider.addEventListener('input',()=>{
+      if(slider.disabled)return;
+      input.value=decimalValue(slider.valueAsNumber);
+      slider.setAttribute('aria-valuetext',input.value);
+      syncBaseSteps(input);
+    });
+    slider.addEventListener('change',()=>{
+      if(!slider.disabled)input.dispatchEvent(new Event('change'));
+    });
     bind(id,e=>{
       if(e.target.disabled||toneLocked()||draft?.advanced?.baseCurve!==dynamicCompression)return;
       const raw=e.target.valueAsNumber,percent=key==='strength';
       const current=draft.advanced.dynamicCompression[key];
       const value=Number.isFinite(raw)?Math.max(min,Math.min(Number(input.max),raw))/(percent?100:1):current;
       input.value=decimalValue(value*(percent?100:1));
+      slider.value=input.value;
+      slider.setAttribute('aria-valuetext',input.value);
       return changeTone(candidate=>{candidate.advanced.dynamicCompression[key]=value;});
     },'change');
   }
@@ -1896,8 +1906,8 @@ function startStudio() {
       const fields=$('tonal-filters');
       const folded=Array.from(fields.querySelectorAll('.fold-band'),b=>b.getAttribute('aria-expanded')==='false');
       fields.innerHTML=tonalRows(locked);
-      if(folded.length===a.tonalRanges.length)fields.querySelectorAll('.fold-band').forEach((b,i)=>{
-        if(folded[i])b.setAttribute('aria-expanded','false');
+      fields.querySelectorAll('.fold-band').forEach((b,i)=>{
+        if(folded[i]??true)b.setAttribute('aria-expanded','false');
       });
       for(const slider of fields.querySelectorAll('input[type=range]'))
         slider.style.setProperty('--progress',slider.valueAsNumber/10+'%');
@@ -1932,10 +1942,13 @@ function startStudio() {
       block('highlight','Highlights',[['default','Default'],['soft','Soft highlights'],['detail','Highlight detail'],['custom','Custom']])+
       '<div class="legacy-tonal"><button id="use-tonal"'+(toneLocked()?' disabled':'')+'>Use tonal ranges…</button></div>';
   }
-  bind('add-tonal',()=>{
+  bind('add-tonal',async()=>{
     if(!hasTonal()||draft.advanced.tonalRanges.length>=maxTonalFilters)return;
-    const ref=currentRef();
-    return changeTone(candidate=>candidate.advanced.tonalRanges.push(makeFilter('around','',true,resolvedFilterPeak(ref),filterBlack(ref))));
+    const ref=currentRef(),count=draft.advanced.tonalRanges.length;
+    await changeTone(candidate=>candidate.advanced.tonalRanges.push(makeFilter('around','',true,resolvedFilterPeak(ref),filterBlack(ref))));
+    if(draft?.advanced?.tonalRanges?.length===count+1)
+      $('tonal-filters').querySelector('[data-range="'+count+'"] .fold-band')?.setAttribute('aria-expanded','true');
+    queueSliderLayout();
   });
   $('quick-controls').addEventListener('toggle',e=>{
     if(!e.target.matches('.filter-options'))return;
@@ -2265,6 +2278,7 @@ function startStudio() {
       graphInput.innerHTML=options;graphInput.dataset.options=options;
     }
     graphInput.value=peak??'';
+    $('mobile-graph-settings').textContent=$('desktop-graph-settings').textContent=Number.isFinite(peak)?nits(peak):t('Input peak');
     const metadata=$('input-peak-metadata');
     metadata.textContent=detached||kind==='Mastering peak'?'':t(kind);
     metadata.hidden=!metadata.textContent;
@@ -2430,33 +2444,6 @@ function startStudio() {
   };
   curveGraph.addEventListener('pointerleave',clearGraphHover);
   curveGraph.addEventListener('pointercancel',clearGraphHover);
-  function positionPeakTag(graph,points,layout,max,outputMax){
-    const tag=graph.querySelector('.frame-peak-tag'),dot=graph.querySelector('.frame-peak-dot');
-    const rect=tag.querySelector('rect');
-    const {left,top,plotWidth,plotHeight}=layout;
-    const right=left+plotWidth,bottom=top+plotHeight;
-    const width=Math.ceil(Math.max(...Array.from(tag.querySelectorAll('text'),text=>text.getComputedTextLength())))+16;
-    const height=rect.height.baseVal.value;
-    const x=dot.cx.baseVal.value,y=dot.cy.baseVal.value;
-    const px=input=>left+input/max*plotWidth,py=output=>bottom-output/outputMax*plotHeight;
-    const bounded=edge=>Math.max(left+1,Math.min(edge,right-width-1));
-    const columns=[x+9,x-width-9,left+1,right-width-1].map(bounded);
-    // Keep the entire label clear of the active curve, including steep segments beside the peak.
-    const options=[...new Set(columns)].map(edge=>{
-      const from=(edge-left)/plotWidth*max,to=(edge+width-left)/plotWidth*max;
-      const span=[curvePointAt(points,from),curvePointAt(points,to),
-        ...points.filter(p=>px(p[0])>=edge&&px(p[0])<=edge+width)].filter(Boolean).map(p=>py(p[1]));
-      return {edge,above:Math.min(y-22,...span)-height-2,
-        below:Math.max(y+8,...span)+2};
-    });
-    const above=options.slice(0,2).find(option=>option.above>=top+1);
-    const below=options.find(option=>option.below+height<=bottom-1);
-    const clearAbove=above??(!below&&options.find(option=>option.above>=top+1));
-    const anchor=clearAbove||below||options[0];
-    const yTag=clearAbove?anchor.above:below?anchor.below:Math.max(top+1,Math.min(y-height-1,bottom-height-1));
-    rect.setAttribute('width',width);
-    tag.setAttribute('transform','translate('+anchor.edge+' '+yTag+')');
-  }
   function attachGraphHover(graph,points,layout,max,outputMax){
     const group=graph.querySelector('.curve-hover'),peak=graph.querySelector('.frame-peak-dot');
     if(!group)return null;
@@ -2530,7 +2517,7 @@ function startStudio() {
     const scene=dynamic&&ctx?.baseKey===key&&ctx.scene?.[0]>0?ctx.scene:null;
     const scenePeak=scene?.[0];
     $('graph-panel').classList.toggle('dynamic-graph',dynamic);
-    $('scene-stats').hidden=!dynamic;
+    $('scene-stats').hidden=!scene;
     const count=draft.advanced?.tonalRanges?.filter(b=>b.enabled).length||0;
     const composed=dynamic&&count>0;
     $('legend-editable').hidden=dynamic;
@@ -2544,9 +2531,17 @@ function startStudio() {
     svg+='<defs><clipPath id="curve-clip"><rect x="'+left+'" y="'+top+'" width="'+width+'" height="'+height+'"/></clipPath></defs><g clip-path="url(#curve-clip)">';
     const base=sourceAxis&&draft.advanced?.tonalRanges?.length?ctx?.basePoints:null;
     const showBase=Boolean(base?.length);
-    $('graph-neutral').textContent=t(showBase?'Base mapping':sourceAxis?'Neutral':'No adjustments');
+    const dynamicBase=dynamic&&composed&&showBase;
+    const points=graphSample(ctx)??previewPoints;
+    $('legend-dtm-base').hidden=!dynamicBase;
+    $('legend-dtm-base').textContent=t('DTM only');
+    $('graph-neutral').textContent=t(showBase&&!dynamicBase?'Base mapping':sourceAxis?'Neutral':'No adjustments');
+    if(dynamicBase&&points.length){
+      svg+='<polygon class="dtm-filter-fill" points="'+coordinates([...points,...[...base].reverse()])+'"/>';
+      svg+='<polyline class="dtm-base-line" points="'+coordinates(base)+'"/>';
+    }
     if(graphToggles[0]){
-      if(showBase)svg+='<polyline class="baseline" points="'+coordinates(base)+'"/>';
+      if(showBase&&!dynamicBase)svg+='<polyline class="baseline" points="'+coordinates(base)+'"/>';
       else {
         const diagonal=Math.min(max,outputMax);
         svg+='<path class="baseline" d="M '+x(0)+' '+y(0)+' L '+x(diagonal)+' '+y(diagonal)+'"/>';
@@ -2569,7 +2564,6 @@ function startStudio() {
       const r=references[i],pts=r?.ready&&graphSample(r);
       if(graphToggles[i+1]&&pts?.length)svg+='<polyline class="reference-line ref-'+(i+1)+(selectedSlot===i+1?' selected-line':'')+'" points="'+coordinates(pts)+'"/>';
     }
-    const points=graphSample(ctx)??previewPoints;
     if(points.length){
       const split=scenePeak<max?curvePointAt(points,scenePeak):null;
       if(split){
@@ -2610,19 +2604,16 @@ function startStudio() {
     const scenePoint=scenePeak<=max?curvePointAt(points,scenePeak):null;
     const framePoint=dynamic?scenePoint:
       studioFramePeakPoint(peakCurve,frame,receipt,max,outputMax,sourceDomain);
+    const readout=$('graph-peak-value');
+    readout.hidden=!framePoint;
     if(framePoint){
       const [input,output]=framePoint;
       const value=num(input)+' → '+num(output)+' '+t('nits');
-      svg+='<circle class="frame-peak-dot" cx="'+x(input).toFixed(2)+'" cy="'+y(output).toFixed(2)+'" r="3.25"/>';
-      if(dynamic){
-        const average=Number.isFinite(scene?.[2])?' · '+t('Average')+' '+num(scene[2])+' '+t('nits'):'';
-        const caption=width<350?esc(value)+'<title>'+esc(t('DTM scene peak')+average)+'</title>':
-          '<tspan class="frame-peak-label">'+esc(t('DTM scene peak'))+'</tspan> · '+esc(value+average);
-        svg+='<text class="frame-peak-readout" x="'+(right-3)+'" y="'+(bottom-10)+'" text-anchor="end">'+caption+'</text>';
-      }else svg+='<g class="frame-peak-tag"><rect height="36" rx="4"/>'+
-        '<text class="frame-peak-label" x="8" y="14">'+esc(t('Peak brightness'))+'</text>'+
-        '<text x="8" y="30">'+esc(value)+'</text></g>';
-    }
+      readout.textContent=t('Peak')+' '+value;
+      readout.title=(dynamic?t('DTM scene peak'):t('Peak brightness'))+
+        (dynamic&&Number.isFinite(scene?.[2])?' · '+t('Average')+' '+num(scene[2])+' '+t('nits'):'');
+      svg+='<circle class="frame-peak-dot" cx="'+x(input).toFixed(2)+'" cy="'+y(output).toFixed(2)+'" r="3.25"><title>'+esc(value)+'</title></circle>';
+    }else readout.textContent='';
     if(points.length){
       const badge='<g class="curve-hover-value"><rect width="124" height="22" rx="5"/><text x="62" y="15" text-anchor="middle"/></g>';
       svg+='<g class="curve-hover" visibility="hidden" aria-hidden="true"><path/>'+badge+badge+'<circle r="5"/></g>';
@@ -2630,7 +2621,6 @@ function startStudio() {
     if(graphMarkup!==svg){
       graph.innerHTML=svg;
       graphMarkup=svg;
-      if(framePoint&&!dynamic)positionPeakTag(graph,peakCurve,layout,max,outputMax);
       drawGraphHover=attachGraphHover(graph,points,layout,max,outputMax);
       drawGraphHover?.();
     }
@@ -2704,11 +2694,13 @@ function startStudio() {
       const disabled=selectedSlot!==0||isLegacy()||unsupported;
       const attrs=' min="'+formatTweak(d.minimum)+'" max="'+formatTweak(d.maximum)+'" step="'+(d.discrete?1:'any')+'" data-tweak="'+esc(k)+'"'+(disabled?' disabled':'');
       const value=tweakValue(k,d),display=sliderReadout(value,k),label=k==='gamma'?'Gamma Correction':title(k);
-      return '<div class="tweak-field"><label class="slider-line" for="tweak-number-'+k+'">'+esc(label)+
-        '<input type="number" id="tweak-number-'+k+'" aria-label="'+esc(label)+'"'+attrs+' value="'+display+
-        '"></label><input type="range" id="tweak-range-'+k+'" aria-label="'+esc(label)+'"'+attrs+
-        ' value="'+formatTweak(value)+'" aria-valuetext="'+display+'"><small class="tweak-help">'+
-        esc(unsupported?'Unavailable on selected circuit':tweakHelp(d))+'</small></div>';
+      const stepButton=(direction,caption,verb)=>'<button type="button" class="tweak-step" data-tweak-step="'+direction+'" data-tweak-key="'+esc(k)+'" aria-label="'+esc(t(verb)+' '+label)+'"'+(disabled||(direction<0?value<=d.minimum:value>=d.maximum)?' disabled':'')+'>'+caption+'</button>';
+      return '<div class="tweak-field"><label for="tweak-number-'+k+'">'+esc(label)+'</label>'+
+        '<div class="tweak-track">'+stepButton(-1,'−','Decrease')+
+        '<input type="range" id="tweak-range-'+k+'" aria-label="'+esc(label)+'"'+attrs+
+        ' value="'+formatTweak(value)+'" aria-valuetext="'+display+'">'+stepButton(1,'+','Increase')+'</div>'+
+        '<input type="number" id="tweak-number-'+k+'" aria-label="'+esc(label)+'"'+attrs+' value="'+display+'">'+
+        '<small class="tweak-help">'+esc(unsupported?'Unavailable on selected circuit':tweakHelp(d))+'</small></div>';
     }).join(''):'<p class="muted">No native descriptors reported.</p>';
     const overrides=tab==='calibration'&&draft.advanced&&(draft.advanced.referenceWhiteNits>0||draft.blackNits>=0);
     $('reset-group').disabled=selectedSlot!==0||isLegacy()||(!fields.length&&!overrides);
@@ -2729,6 +2721,8 @@ function startStudio() {
     $('tweak-number-'+k).value=display;
     slider.value=formatTweak(v);
     slider.setAttribute('aria-valuetext',display);
+    for(const button of $('tweak-number-'+k).closest('.tweak-field').querySelectorAll('[data-tweak-step]'))
+      button.disabled=Number(button.dataset.tweakStep)<0?v<=d.minimum:v>=d.maximum;
     markDirty();
     if($('clf-lut'))$('clf-lut').disabled=true;if($('clf-calibration'))$('clf-calibration').disabled=true;
     for(const [key,desc] of Object.entries(catalogue.descriptors))if(desc.requiresNonNeutral===k){
@@ -2736,6 +2730,19 @@ function startStudio() {
       if(input&&!input.disabled)input.closest('.tweak-field').querySelector('small').textContent=tweakHelp(desc);
     }
   }
+  $('tweak-controls').addEventListener('click',e=>{
+    const button=e.target.closest('[data-tweak-step]');
+    if(!button||button.disabled)return;
+    const key=button.dataset.tweakKey,d=catalogue.descriptors[key],input=$('tweak-number-'+key);
+    if(!d||input.disabled)return;
+    let increment=.1;
+    if(d.discrete||/hue$/i.test(key))increment=1;
+    else if(key==='blackLevel')increment=.01;
+    if(Number.isFinite(d.step)&&d.step>0)increment=d.step;
+    const value=tweakValue(key,d)+Number(button.dataset.tweakStep)*increment;
+    input.value=String(Math.max(d.minimum,Math.min(d.maximum,value)));
+    changeTweak({target:input});
+  });
   $('tweak-controls').addEventListener('input',e=>{if(e.target.type==='range')changeTweak(e);});
   $('tweak-controls').addEventListener('change',e=>{if(e.target.type==='number')changeTweak(e);});
   bind('reset-group',()=>{
@@ -2883,13 +2890,16 @@ function startStudio() {
       equalId(live.receipt.generation,p?.generation));
     $('playback-live').hidden=!liveConfirmed;
     if(!shown){if(playbackOpen())playbackMenu.hidePopover();return;}
-    $('playback-input').textContent=shown.source||t('Unavailable');
+    $('playback-input').textContent=player?.title||shown.source||t('Unavailable');
+    $('playback-trigger').dataset.hasTitle=String(Boolean(player?.title));
+    $('playback-menu-input').textContent=shown.source||t('Unavailable');
     $('playback-output').textContent=studioFormatSummary(signal?.output?.format||shown.output)||t('Output pending');
+    $('playback-menu-output').textContent=$('playback-output').textContent;
     $('playback-route').textContent=shown.route;
     $('playback-route').hidden=!shown.route;
     const sameFormat=shown.source&&shown.source===studioFormatSummary(signal?.output?.format||shown.output);
     $('playback-trigger').dataset.sameFormat=String(Boolean(sameFormat));
-    $('playback-active').textContent=shown.label.replace(/^(Dolby Vision)\s+(?=\S)/i,
+    $('playback-active').textContent=player?.title?shown.label:shown.label.replace(/^(Dolby Vision)\s+(?=\S)/i,
       (prefix,format)=>[shown.source,$('playback-output').textContent].includes(format)?'':prefix);
     $('playback-applied').textContent=t(shown.profile);
     $('playback-applied').hidden=liveConfirmed||!shown.profile;
@@ -3154,14 +3164,17 @@ function startStudio() {
     compatibility.hidden=!unavailable;
     $('profile-live-label').textContent=unavailable?t('Live Edit unavailable'):'';
     $('profile-live-detail').textContent=unavailable?(mismatch?t('Playback')+' '+activeRoute:t(why)):'';
-    $('draft-badge').hidden=!live&&!isLegacy();
+    $('draft-badge').hidden=Boolean(live)||!isLegacy();
     $('draft-badge').textContent=t(live?'Live draft':'Read only');
     $('draft-badge').classList.toggle('good',Boolean(live));
-    $('activate-live').disabled=Boolean(selectedSlot||live||why||pending||liveBusy||saveBusy||openingEditor);
-    $('activate-live').textContent=t('Start live edit');$('activate-live').hidden=Boolean(live);$('activate-live').title=t(why);
+    $('activate-live').disabled=Boolean(liveBusy||saveBusy||openingEditor||(!live&&(selectedSlot||why||pending)));
+    $('activate-live').textContent=t('Live Edit');
+    $('activate-live').hidden=false;
+    $('activate-live').setAttribute('aria-pressed',String(Boolean(live)));
+    $('activate-live').title=t(live?'Stop Live Edit':why||'Start live edit');
     $('live-trigger').title=t(why);
     $('live-trigger').tabIndex=why?0:-1;
-    $('live-trigger').setAttribute('aria-label',why?t('Live Edit unavailable')+'. '+t(why):t('Start live edit'));
+    $('live-trigger').setAttribute('aria-label',live?t('Stop Live Edit'):why?t('Live Edit unavailable')+'. '+t(why):t('Start live edit'));
     $('restore').disabled=Boolean(liveBusy||saveBusy||openingEditor||(!live&&(selectedSlot||!dirty)));
     $('original').disabled=Boolean(!present||liveBusy||live.receipt.restoring||saveBusy);
     $('adjusted').disabled=$('original').disabled;
@@ -3204,7 +3217,7 @@ function startStudio() {
       live={token:r.token,seq:r.seq??'0',receipt:r,sentVersion:version,serial:context.serial};setReceipt(r);
     }finally{liveBusy=false;renderLive();if(live&&live.sentVersion!==intentVersion&&live.rejectedVersion!==intentVersion)queueUpdate();}
   }
-  bind('activate-live',startLive);
+  bind('activate-live',()=>live?restoreLive():startLive());
   function queueUpdate(){clearTimeout(liveTimer);liveTimer=setTimeout(sendUpdate,110);}
   async function livePlaybackChanged(token,error){
     if(!['stale-token','stale-selection','no-active-circuit','native-owner-changed'].includes(error.message))return false;
@@ -3463,11 +3476,22 @@ function startStudio() {
   }
   function updatePlayer(){
     const p=state.player||{},enabled=p.playing&&!playerBusy&&!circuitSwitching&&!ownerRecovering;
-    $('elapsed').textContent=clock(p.time);$('duration').textContent=clock(p.duration);
+    $('elapsed').textContent=clock(p.time);
+    $('duration').textContent=Number.isFinite(p.duration)&&Number.isFinite(p.time)?'−'+clock(p.duration-p.time):'—';
+    $('duration').title=clock(p.duration);
+    const chapters=p.chapters||[],chapter=$('studio-chapter');
+    $('studio-chapters').hidden=!chapters.length;
+    const items=chapters.map((c,i)=>option(i,t('Chapter')+' '+(i+1)+' / '+chapters.length)).join('');
+    if(chapter.dataset.options!==items){chapter.innerHTML=items;chapter.dataset.options=items;}
+    const index=Math.max(0,chapters.findLastIndex(c=>c.time<=p.time+.05));
+    if(document.activeElement!==chapter)chapter.value=String(index);
+    chapter.disabled=!enabled||!p.canSeek||!chapters.length;
+    $('studio-prev-chapter').disabled=chapter.disabled||index===0;
+    $('studio-next-chapter').disabled=chapter.disabled||index===chapters.length-1;
     const timeline=$('timeline');
     if(!seekDragging&&document.activeElement!==timeline){timeline.max=p.duration||1;timeline.value=p.time||0;}
     timeline.disabled=!(enabled&&p.canSeek&&p.duration>0);
-    all('[data-play]').forEach(b=>{b.disabled=!enabled||(b.dataset.play==='pause'?!p.canPause:['back','forward'].includes(b.dataset.play)?!p.canSeek:false);if(b.dataset.play==='pause')b.textContent=t(p.paused?'Play':'Pause');});
+    all('[data-play]').forEach(b=>{b.disabled=!enabled||(b.dataset.play==='pause'?!p.canPause:['back','forward'].includes(b.dataset.play)?!p.canSeek:false);if(b.dataset.play==='pause'){const label=t(p.paused?'Play':'Pause');b.dataset.paused=String(Boolean(p.paused));b.setAttribute('aria-label',label);b.title=label;}});
     $('more-player').disabled=!enabled;
     if(!p.playing)clearCapture('Unavailable','No video playing in Kodi');
     if(page==='system'){
@@ -3495,10 +3519,17 @@ function startStudio() {
     return playback('stop');
   }
   document.querySelector('.player-actions').addEventListener('click',handle(e=>{
-    const k=e.target.dataset.play;if(k==='pause')return playback(state.player?.paused?'play':'pause');
+    const k=e.target.closest('[data-play]')?.dataset.play;if(k==='pause')return playback(state.player?.paused?'play':'pause');
     if(k==='back'||k==='forward')return playback('relative',k==='back'?-10:10);
     if(k==='stop')return stopPlayer();
   }));
+  function seekChapter(index){
+    const target=state.player?.chapters?.[index];
+    if(target&&state.player?.canSeek)return playback('seek',target.time);
+  }
+  bind('studio-chapter',e=>seekChapter(Number(e.target.value)),'change');
+  for(const [id,delta] of [['studio-prev-chapter',-1],['studio-next-chapter',1]])
+    bind(id,()=>seekChapter(Number($('studio-chapter').value)+delta));
   $('timeline').addEventListener('pointerdown',()=>seekDragging=true);
   $('timeline').addEventListener('pointerup',()=>seekDragging=false);
   $('timeline').addEventListener('pointercancel',()=>seekDragging=false);

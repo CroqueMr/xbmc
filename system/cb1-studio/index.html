@@ -27,6 +27,8 @@
     </div>
     <section id="playback-menu" popover="auto" aria-labelledby="playback-menu-title">
       <h2 id="playback-menu-title">Playback</h2>
+      <div class="playback-field"><span>Input</span><strong id="playback-menu-input"></strong></div>
+      <div class="playback-field"><span>Output</span><strong id="playback-menu-output"></strong></div>
       <div id="playback-view" class="playback-field" hidden><span>Input</span><strong id="playback-view-value"></strong></div>
       <button id="playback-circuit" class="playback-field" type="button" aria-expanded="false" aria-controls="playback-circuit-choices">
         <span>Circuit</span><span class="playback-menu-circuit"><span id="playback-route" hidden></span><strong id="playback-circuit-value"></strong></span>
@@ -39,7 +41,7 @@
       <div id="playback-profile-choices" class="playback-choices" aria-label="Profile" role="group" hidden></div>
       <p id="circuit-status" role="status" hidden></p>
     </section>
-    <span id="connection" class="status" role="status">Connecting</span><button id="studio-navigation" type="button" aria-label="Studio" popovertarget="studio-sidebar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button></div>
+    <span id="connection" class="status" role="status">Connecting</span><button id="studio-navigation" type="button" aria-label="Studio" popovertarget="studio-sidebar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span>Menu</span></button></div>
 </header>
 <main id="studio-login" class="login-layout" aria-labelledby="login-title">
   <div class="login-content">
@@ -84,12 +86,14 @@
     </section>
     <section id="editor" class="page" hidden>
       <div class="page-heading editor-heading"><div class="editor-identity">
-        <div class="title-row"><h1><button id="profile-name" type="button" popovertarget="editor-profiles"></button></h1><span id="profile-route"></span><span id="draft-badge" class="badge" hidden></span><span id="live-trigger" aria-describedby="profile-live-compatibility"><button id="activate-live" class="primary" disabled>Start live edit</button></span><span id="profile-live-compatibility" role="status" hidden><strong id="profile-live-label"></strong><small id="profile-live-detail"></small></span></div>
+        <div class="title-row"><h1><button id="profile-name" type="button" popovertarget="editor-profiles"></button></h1><span id="profile-route"></span><span id="draft-badge" class="badge" hidden></span></div>
+        <span id="profile-live-compatibility" role="status" hidden><strong id="profile-live-label"></strong><small id="profile-live-detail"></small></span>
         <div id="editor-playback" hidden><span>Not applied</span><button id="edit-playing" class="text-button" hidden></button></div>
       </div>
         <div class="actions editor-actions">
+          <span id="live-trigger" aria-describedby="profile-live-compatibility"><button id="activate-live" class="primary" disabled>Start live edit</button></span>
           <button id="profile-more" type="button" aria-label="More" popovertarget="profile-options">•••</button>
-          <div id="profile-options">
+          <div id="profile-options" popover="auto">
             <button id="export-json">Export JSON</button>
             <button id="remove-profile" class="danger">Delete profile</button>
             <button id="restore" disabled>Restore</button>
@@ -100,16 +104,21 @@
       </div>
       <div class="tabs" role="tablist" aria-label="Profile settings"><button role="tab" data-tab="tone" aria-selected="true">Tone mapping</button><button role="tab" data-tab="luminance" aria-selected="false">Luminance</button><button role="tab" data-tab="color" aria-selected="false">Color</button><button role="tab" data-tab="calibration" aria-selected="false">Calibration <span class="wide-text">&amp; CLF</span></button></div>
       <div id="mobile-views" role="group" aria-label="Profile settings">
-        <button id="mobile-curve" aria-pressed="true" aria-controls="graph-panel">Tone curve</button>
-        <button id="mobile-image" aria-pressed="false" aria-controls="onscreen">Onscreen</button>
+        <div class="mobile-view-segments">
+          <button id="mobile-curve" aria-pressed="true" aria-controls="graph-panel">Tone curve</button>
+          <button id="mobile-image" aria-pressed="false" aria-controls="onscreen">Onscreen</button>
+        </div>
+        <button id="mobile-graph-settings" type="button" popovertarget="graph-tools">Input peak</button>
       </div>
       <div class="editor-grid">
         <div class="editor-work">
         <section class="panel graph" id="graph-panel">
-          <div class="panel-heading"><h2 class="section-heading"><svg aria-hidden="true" viewBox="0 0 30 24"><path d="M3 20c7 0 9-5 12-10s6-7 12-7"/></svg>Tone curve</h2><div class="segmented graph-views" role="group" aria-label="Tone curve view"><button id="graph-source" aria-pressed="false">Source to display</button><button id="graph-output" aria-pressed="true">Adjustments only</button></div></div>
+          <div class="panel-heading"><h2 class="section-heading"><svg aria-hidden="true" viewBox="0 0 30 24"><path d="M3 20c7 0 9-5 12-10s6-7 12-7"/></svg>Tone curve</h2><button id="desktop-graph-settings" type="button" popovertarget="graph-tools">Input peak</button></div>
+
           <div class="graph-readout" aria-label="Curve legend">
             <span class="graph-key legend-editable" id="legend-editable">Editable</span>
               <span class="graph-key" id="legend-composed" hidden></span>
+              <span class="graph-key" id="legend-dtm-base" hidden>DTM</span>
             <div class="scene-stats" id="scene-stats" hidden>
               <span class="graph-key scene-live"><span>Live</span> <strong id="scene-live-values">—</strong></span>
             </div>
@@ -122,8 +131,11 @@
             <button id="graph-neutral" aria-pressed="true" class="graph-key legend-original">Neutral</button>
             <button id="legend-ref-1" aria-pressed="true" class="graph-key legend-ref-1" hidden disabled>Ref 1</button>
             <button id="legend-ref-2" aria-pressed="true" class="graph-key legend-ref-2" hidden disabled>Ref 2</button>
+            <span id="graph-peak-value" class="graph-peak-value" hidden></span>
           </div>
           <svg id="curve-graph" viewBox="0 0 620 360" role="img" aria-label="Input and output luminance in nits"></svg>
+          <div id="graph-tools" popover="auto">
+            <div class="segmented graph-views" role="group" aria-label="Tone curve view"><button id="graph-source" aria-pressed="false">Source to display</button><button id="graph-output" aria-pressed="true">Adjustments only</button></div>
           <div class="graph-controls graph-zoom">
             <label class="input-peak-name" for="graph-input-zoom">Input peak</label>
             <div class="segmented input-peak-mode" role="group" aria-label="Input peak mode">
@@ -136,6 +148,7 @@
               <button id="graph-near-black" aria-pressed="false" title="Set both axes to 10 nits">Near black</button>
               <button id="simulate-peak" type="button" aria-controls="simulate-peak-popover" aria-expanded="false" hidden>Simulate peak</button>
             </div>
+          </div>
           </div>
           <div id="simulate-peak-popover" popover="auto" class="peak-simulation" aria-labelledby="simulate-peak">
             <div class="simulation-field">
@@ -273,22 +286,23 @@
               <div class="picture" id="picture"><div id="video-viewport" hidden><img id="video-frame" alt="Current Kodi video frame, SDR browser view" hidden><canvas id="analyzer-overlay" hidden aria-hidden="true"></canvas></div><div id="capture-placeholder">No capture available</div></div>
             </div>
             <div class="onscreen-transport">
-              <div class="time-row"><strong id="elapsed">—</strong><span id="duration" class="muted">—</span></div><input type="range" id="timeline" min="0" max="1" step="1" value="0" aria-label="Seek playback" disabled>
-              <div class="player-actions"><button data-play="back" disabled>−10s</button><button data-play="pause" disabled>Pause</button><button data-play="forward" disabled>+10s</button><button data-play="stop" disabled>Stop</button><button id="more-player" class="mobile-only">More</button></div>
+              <div class="time-row"><strong id="elapsed">—</strong><div id="studio-chapters" hidden><button id="studio-prev-chapter" aria-label="Previous chapter" type="button">◀</button><select id="studio-chapter" aria-label="Chapters"></select><button id="studio-next-chapter" aria-label="Next chapter" type="button">▶</button></div><span id="duration" class="muted">—</span></div><input type="range" id="timeline" min="0" max="1" step="1" value="0" aria-label="Seek playback" disabled>
+              <div class="player-actions"><button data-play="back" aria-label="−10s" title="−10s" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.6 3.2v5h5M2.9 8A9.85 9.85 0 1 1 3.1 16.8"/><text x="12" y="16">10</text></svg></button><button data-play="pause" aria-label="Pause" title="Pause" disabled><svg viewBox="0 0 24 24" aria-hidden="true" class="pause-icon"><path d="M6 4h3v16H6zM15 4h3v16h-3z"/></svg><svg viewBox="0 0 24 24" aria-hidden="true" class="play-icon"><path d="M6 4l14 8-14 8Z"/></svg></button><button data-play="stop" aria-label="Stop" title="Stop" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h10q2 0 2 2v10q0 2-2 2H7q-2 0-2-2V7q0-2 2-2Z"/></svg></button><button data-play="forward" aria-label="+10s" title="+10s" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21.4 3.2v5h-5M21.1 8A9.85 9.85 0 1 0 20.9 16.8"/><text x="12" y="16">10</text></svg></button><button id="more-player" hidden>More</button></div>
             </div>
             <div class="onscreen-comparison">
               <div class="compare"><span class="control-label">View</span><div class="segmented view-segments" role="group" aria-label="View"><button id="original" aria-pressed="false" disabled>Original</button><button id="adjusted" aria-pressed="false" disabled>Adjusted</button></div></div>
               <div class="comparison-switch">
-                <span class="control-label">Compare</span>
+
                 <div class="comparison-controls">
-                  <div class="segmented profile-segments" role="group" aria-label="Adjusted profile"><button id="compare-view-editable" aria-pressed="true">Editable</button><button id="compare-view-1" aria-pressed="false" disabled>Ref 1</button><button id="compare-view-2" aria-pressed="false" disabled>Ref 2</button></div>
-                  <button id="compare-reference-trigger" type="button" aria-controls="compare-reference-menu" aria-expanded="false" aria-label="Change comparison references" title="Change comparison references"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 9.8l.6-2.7L8.7 1l2.2 2.2-6.1 6.1L2 9.8Zm5.3-7.4 2.2 2.2"/></svg></button>
+
+                  <button id="compare-reference-trigger" type="button" aria-controls="compare-reference-menu" aria-expanded="false" aria-label="Change comparison references" title="Change comparison references"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 1.5h4v9H1zM7 1.5h4v9H7z"/></svg><span>Compare</span></button>
                 </div>
               </div>
             </div>
           </div>
           <div id="compare-reference-menu" popover="auto" role="dialog" aria-labelledby="compare-reference-title">
             <h3 id="compare-reference-title">Compare references</h3>
+              <div class="segmented profile-segments" role="group" aria-label="Adjusted profile"><button id="compare-view-editable" aria-pressed="true">Editable</button><button id="compare-view-1" aria-pressed="false" disabled>Ref 1</button><button id="compare-view-2" aria-pressed="false" disabled>Ref 2</button></div>
               <div class="comparison-slots" aria-label="Saved comparison profiles">
                 <label class="compare-slot"><span>Ref 1</span><select id="compare-ref-1" aria-label="Reference 1"><option value="">None</option></select><small id="compare-ref-status-1" role="status"></small></label>
                 <label class="compare-slot"><span>Ref 2</span><select id="compare-ref-2" aria-label="Reference 2"><option value="">None</option></select><small id="compare-ref-status-2" role="status"></small></label>

@@ -3,7 +3,7 @@
   font:16px/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#f1f6f5;background:#0b0f11}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 [hidden]{display:none!important}
-body{margin:0;min-height:100dvh;background:radial-gradient(ellipse at 38% -8%,#20352f,transparent 58%),linear-gradient(145deg,#121b1c,#0a0d10)}
+body{margin:0;min-height:100dvh;background:linear-gradient(167deg,#203f3c 0%,#1a2e2b 30%,#111b1b 66%,#0b1011 100%)}
 button,a,input,select{font:inherit;color:inherit;touch-action:manipulation}
 button,a{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:44px;min-width:44px;padding:8px;
   color:inherit;text-decoration:none;background:none;border:none;cursor:pointer;border-radius:14px;letter-spacing:-.015em;user-select:none}
@@ -40,7 +40,7 @@ main>header{gap:4px;margin:0 -6px}
 .brand svg{height:16px;width:16px;color:var(--muted)}
 article{flex:1;min-height:0;display:flex;flex-direction:column;justify-content:space-evenly;gap:clamp(2px,1.4dvh,16px)}
 .art{display:grid;place-items:center;flex:1;min-height:0;container-type:size}
-.art div{height:min(91cqh,111cqw,430px);aspect-ratio:2/3;border-radius:16px;
+.art div{height:min(91cqh,96cqw,340px);aspect-ratio:300/384;border-radius:16px;
   background:linear-gradient(155deg,#405353,#20292b 65%,#354940);display:grid;place-items:center;
   box-shadow:inset 0 0 0 1px #ffffff12,0 13px 36px #0005;overflow:hidden}
 .art svg{width:26%;height:auto;color:#abc6bc}
@@ -65,8 +65,9 @@ time{color:#c3cecf}
 .transport{justify-content:space-evenly;gap:4px}
 .transport button{height:clamp(54px,9dvh,82px);aspect-ratio:1;border-radius:50%}
 .transport svg{width:31px;height:31px}
-.transport [data-do=toggle]{background:var(--accent);color:#102518}
-.transport [data-do=toggle] svg,.transport [data-do=stop] svg{fill:currentColor;width:36px;height:36px}
+.transport [data-do=toggle]{background:transparent;color:#f8fcfb}
+.transport [data-do=toggle] svg{fill:currentColor;width:clamp(40px,6.35dvh,54px);height:clamp(40px,6.35dvh,54px);stroke-width:1}
+.transport [data-do=stop] svg{fill:currentColor;width:clamp(30px,4.7dvh,39px);height:clamp(30px,4.7dvh,39px);stroke-width:1.55}
 .volume{gap:1px;margin:0 -6px;min-height:46px;color:#d7e0e0}
 .volume output{min-width:29px;font-size:.94rem;text-align:center}
 .volume [data-do=speaker]{font-size:.8rem;color:#c4cfcf}
@@ -76,7 +77,8 @@ time{color:#c3cecf}
 nav,.nav-tools,.segments{border-radius:24px;background:#ffffff0c;padding:4px;box-shadow:inset 0 1px #ffffff0f}
 nav button,.nav-tools button{flex:1;flex-direction:column;gap:3px;font-size:.72rem;line-height:1.15;padding:6px 3px;white-space:nowrap}
 nav svg,.nav-tools svg{width:21px;height:21px}
-.idle{align-items:center;text-align:center}
+.idle{align-items:center;text-align:left}
+.idle-title{align-self:stretch;width:100%}
 .wheel{align-self:center;position:relative;width:min(100%,36dvh,320px);aspect-ratio:1;background:#272e32;border-radius:50%;
   box-shadow:inset 0 1px #ffffff14,0 8px 20px #0002;flex:none}
 .wheel button{position:absolute;width:36%;height:28%;border-radius:50%;touch-action:none;-webkit-touch-callout:none}
@@ -85,7 +87,8 @@ nav svg,.nav-tools svg{width:21px;height:21px}
 .wheel button[data-do=left],.wheel button[data-do=right]{width:28%;height:36%;top:32%}
 .wheel button[data-do=left]{left:1%}
 .wheel button[data-do=right]{right:1%}
-.wheel button[data-do=ok]{inset:30%;width:40%;height:40%;background:#394445;font-size:1.22rem;font-weight:600}
+.wheel::before{content:"";position:absolute;inset:23.5%;pointer-events:none;background:#101517;border-radius:50%;box-shadow:0 1px 1px #ffffff12}
+.wheel button[data-do=ok]{inset:27.5%;width:45%;height:45%;background:#3a4246;font-size:1.29rem;font-weight:640;z-index:1}
 .wheel button:active{background:#445754}
 .wheel svg{width:30px;height:30px}
 dialog{background:linear-gradient(160deg,#212e2e 0%,var(--panel) 46%);color:inherit;border:0;box-shadow:0 -1px #ffffff19;
@@ -170,4 +173,63 @@ dialog:has(section[inert]) #heading{color:var(--muted)}
   dialog.spaces{animation-name:descend}
   @keyframes arrive{from{transform:translateY(12%);opacity:.2}}
   @keyframes descend{from{transform:translateY(-12%);opacity:.2}}
+}
+
+/* The compact icon strip and playback controls use the same proportions on both remotes. */
+main > header > button:not(.brand){background:#ffffff0b;border-radius:50%;padding:0}
+main > header > button:not(.brand):hover{background:#ffffff15}
+main > nav{
+  height:50px;min-height:50px;padding:0 6px;border-radius:28px;
+  background:linear-gradient(170deg,#2c393a,#20292b 70%);
+  box-shadow:inset 0 1px #ffffff31,inset 0 -1px 1px #ffffff12,0 4px 13px #0002
+}
+main > nav button{min-width:44px;height:100%;padding:0;color:#e3eae9;border-radius:28px}
+main > nav button span{display:none}
+main > nav button svg{width:24px;height:24px;stroke-width:1.75}
+main > nav button:hover:not(:disabled),main > nav button:active:not(:disabled){background:transparent;color:#e3eae9}
+main > nav button:active:not(:disabled) svg{transform:scale(.93)}
+main > nav button:focus-visible{outline-offset:-3px}
+.tools :is([data-do=info],[data-do=quick]) svg{color:var(--accent)}
+.transport{display:grid;grid-template-columns:repeat(4,1fr);justify-items:center;gap:0;max-width:430px;width:100%;align-self:center}
+.transport button{padding:0;width:clamp(44px,90%,68px);height:clamp(50px,7dvh,65px);border-radius:29px;background:transparent;color:#f8fcfb}
+.transport button:active:not(:disabled){color:var(--accent)}
+.wheel svg{width:32px;height:32px;stroke-width:2.6}
+.wheel{box-shadow:inset 0 1px 1px #ffffff18,0 6px 12px #0001}
+@media(max-width:779px) and (min-height:470px){
+  main{padding-inline:clamp(16px,6.65vw,34px);gap:clamp(4px,1.4dvh,16px)}
+  main > nav{margin-inline:calc(10px - clamp(16px,6.65vw,34px))}
+  .idle{justify-content:space-between;padding-top:clamp(12px,2dvh,22px);padding-bottom:clamp(16px,15dvh,132px)}
+  .idle .wheel{width:min(100%,36dvh,320px)}
+}
+@media(min-width:780px){
+  main > nav{height:56px;min-height:56px}
+  .idle-title{text-align:left}
+}
+@media(max-height:540px){
+  .transport button{height:44px}
+  .transport [data-do=toggle] svg{width:38px;height:38px}
+  .transport [data-do=stop] svg{width:30px;height:30px}
+  main > nav{height:44px;min-height:44px}
+}
+
+.tools [data-do=analyzer] svg{color:var(--accent)}
+main > header [data-do=power][aria-pressed=true]{color:#ff8b89}
+.title h1{font-size:clamp(1.7rem,8vw,2.1rem);font-weight:660}
+@media(min-width:780px){
+  main{width:min(94%,1160px);padding-inline:clamp(28px,4.4vw,56px);column-gap:clamp(34px,6.3vw,92px)}
+  .title h1{font-size:clamp(1.7rem,3vw,2.4rem)}
+  .art div{height:min(91cqh,104cqw,420px)}
+}
+input[type=range]{background:none}
+input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:4px;background:linear-gradient(to right,var(--fill,#e8eded) var(--level,0%),#ffffff30 0)}
+input[type=range]::-webkit-slider-thumb{margin-top:-5px}
+input[type=range]::-moz-range-track{height:6px;border-radius:4px;background:linear-gradient(to right,var(--fill,#e8eded) var(--level,0%),#ffffff30 0)}
+
+.art img{object-fit:contain}
+.times [data-do=chapters]{font-weight:620;font-size:.86rem}
+.times [data-do=chapters]:not([hidden])::after{content:"";width:6px;height:6px;border:solid var(--muted);border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg);margin-left:3px}
+@media(max-width:779px) and (min-height:680px){
+  main{padding-top:max(14px,env(safe-area-inset-top))}
+  main article.movie{margin-bottom:clamp(10px,2.4dvh,23px)}
+  main > .volume{margin-bottom:clamp(8px,2dvh,18px)}
 }
