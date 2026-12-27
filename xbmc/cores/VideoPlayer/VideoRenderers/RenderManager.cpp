@@ -679,6 +679,14 @@ void CRenderManager::ResetHDR10AIQueue()
     m_clockSync.Reset();
     m_dvdClock.SetVsyncAdjust(0);
   }
+#ifdef HAVE_DVBRIDGE
+  else if (m_aiStartPts != DVD_NOPTS_VALUE)
+  {
+    // Pausing ends phase tracking before a seek discards its scanout queue.
+    m_clockSync.m_cb1Latency.Reset();
+    m_clockSync.m_cb1LatencyActive = false;
+  }
+#endif
   m_aiStartPts = DVD_NOPTS_VALUE;
   m_aiEnd = false;
   m_aiDraining = false;
@@ -1954,35 +1962,54 @@ void CRenderManager::PrepareNextRender()
       m_dvdClock.IsPaused() && !(m_pRenderer && m_pRenderer->VideoBypassesFramebuffer());
 
   bool cb1Async = false;
+  bool generatedFirst = false;
+  bool generatedClock = false;
+  bool resetPhase = false;
   bool adaptive = false;
   std::optional<double> completionAge;
 #ifdef HAVE_DVBRIDGE
-  std::optional<uint64_t> selectionAnchor;
-  if (auto* window = dynamic_cast<KODI::WINDOWING::GBM::CWinSystemGbmDVContext*>(CServiceBroker::GetWinSystem()))
+#if defined(CB1_HAS_HDR10_AI) && defined(HAS_GLES)
+  uint64_t selectionAnchor = 0;
+#endif
+  auto* window = dynamic_cast<KODI::WINDOWING::GBM::CWinSystemGbmDVContext*>(CServiceBroker::GetWinSystem());
+  if (window)
   {
     cb1Async = window->CB1AsyncPlayback();
+#if defined(CB1_HAS_HDR10_AI) && defined(HAS_GLES)
+    if (aiLookahead)
+    {
+      generatedFirst = window->GeneratedFirstDraw();
+      generatedClock = m_clockSync.m_enabled && window->GeneratedSegmentClock();
+    }
+#endif
     if (cb1Async && !isPaused && m_dvdClock.GetClockSpeed() == 1.0)
       completionAge = window->CB1PresentationAge();
     if (cb1Async)
     {
       const auto presented = window->CB1PresentedPicture();
-      if (presented)
+      if (presented && !generatedClock)
         m_clockSync.m_cb1Latency.Completed(presented->first, presented->second);
 #if defined(CB1_HAS_HDR10_AI) && defined(HAS_GLES)
       // The phase below already removes the age of this scanout. Measure from
       // the same origin so a late GUI tick is not subtracted a second time.
-      if (aiLookahead && m_clockSync.m_enabled && window->GeneratedSegmentClock())
+      if (generatedClock)
       {
         const bool current = presented && completionAge && *completionAge >= 0 &&
                              *completionAge < frametime;
-        // A zero timestamp skips the sample when this refresh has no valid anchor.
+        // Without a fresh flip the scheduler can only use elapsed time.
         selectionAnchor = current ? presented->second : 0;
       }
 #endif
     }
     adaptive = window->CB1AdaptiveScanout() && !isPaused && m_dvdClock.GetClockSpeed() == 1.0;
   }
-  m_clockSync.m_cb1LatencyActive = cb1Async;
+  // At matched rates the generated page queue gives the current depth.
+  // Mixing one- and two-refresh delays from different queues misses a flip.
+  const bool wasGenerated = m_clockSync.m_cb1Phase && !m_clockSync.m_cb1LatencyActive;
+  resetPhase = m_clockSync.m_cb1Phase && wasGenerated != generatedClock;
+  if (generatedClock && !wasGenerated)
+    m_clockSync.m_cb1Latency.Reset();
+  m_clockSync.m_cb1LatencyActive = cb1Async && !generatedClock;
 #endif
 
   UpdateDisplayLatency();
@@ -1996,7 +2023,12 @@ void CRenderManager::PrepareNextRender()
 
   const bool physicalPhase = cb1Async && m_clockSync.m_enabled && !isPaused &&
       m_dvdClock.GetClockSpeed() == 1.0;
-  if (m_clockSync.m_cb1Phase != physicalPhase)
+  // An audio rebase after a seek invalidates the phase samples taken before it.
+#if defined(CB1_HAS_HDR10_AI) && defined(HAVE_DVBRIDGE) && defined(HAS_GLES)
+  if (generatedClock && physicalPhase && window->m_generatedCadence.ClockRegressed(frameOnScreen))
+    resetPhase = true;
+#endif
+  if (m_clockSync.m_cb1Phase != physicalPhase || resetPhase)
   {
     m_clockSync.m_error = 0;
     m_clockSync.m_errCount = 0;
@@ -2005,6 +2037,8 @@ void CRenderManager::PrepareNextRender()
     m_dvdClock.SetVsyncAdjust(0);
   }
 
+  constexpr double ptsRounding = DVD_TIME_BASE * 0.001;
+  double ptsTolerance = 0;
   if (m_clockSync.m_enabled)
   {
     // Keep calibrating, as Kodi does; missing anchors never contribute CPU phase.
@@ -2022,7 +2056,10 @@ void CRenderManager::PrepareNextRender()
       if (m_clockSync.m_errCount > 30)
       {
         const double mean = m_clockSync.m_error / m_clockSync.m_errCount;
-        const double average = physicalPhase ? std::remainder(mean, frametime) : mean;
+        // Wrap at the same boundary used to select adjacent rounded PTS below.
+        const double bias = generatedClock ? ptsRounding : 0.0;
+        const double average =
+            physicalPhase ? std::remainder(mean + bias, frametime) - bias : mean;
         m_clockSync.m_syncOffset = average;
         m_clockSync.m_error = 0;
         m_clockSync.m_errCount = 0;
@@ -2040,7 +2077,7 @@ void CRenderManager::PrepareNextRender()
       const double picturePeriod = nextFramePts - m_Queue[m_presentsource].pts;
       const double repeats = std::round(picturePeriod / frametime);
       // Adjacent PTS in a millisecond time base can alternate between 41 and 42 ms.
-      const double tolerance = 0.001 * (repeats == 1 ? DVD_TIME_BASE : frametime);
+      const double tolerance = repeats == 1 ? ptsRounding : 0.001 * frametime;
       const double expected = repeats == 1 ? frametime : picturePeriod;
       if (repeats >= 1 && std::abs(picturePeriod - repeats * frametime) < tolerance &&
           (m_queued.size() == 1 ||
@@ -2049,6 +2086,9 @@ void CRenderManager::PrepareNextRender()
         // Use the same scanout phase as clock calibration. A late GUI tick
         // inside this refresh must not make the following picture due.
         renderPts -= std::fmod(*completionAge, frametime);
+        // A rounded timestamp must neither hold nor skip an adjacent picture.
+        if (generatedClock && repeats == 1)
+          ptsTolerance = tolerance;
       }
     }
   }
@@ -2057,10 +2097,22 @@ void CRenderManager::PrepareNextRender()
     m_dvdClock.SetVsyncAdjust(0);
   }
 
+  bool held = false;
 #ifdef CB1_HAS_HDR10_AI
   // The clock and output latency may still belong to the old picture.
   // The first selection must use the head whose lookahead is ready.
   if (priming) renderPts = m_Queue[m_queued.front()].pts;
+#if defined(HAVE_DVBRIDGE) && defined(HAS_GLES)
+  if (generatedClock && physicalPhase && !priming && !m_forceNext && nextFramePts != DVD_NOPTS_VALUE)
+  {
+    const bool queued = window->GeneratedPageQueued();
+    // A queued page gives us one refresh of lead only while its anchor is current.
+    held = window->m_generatedCadence.Schedule(frameOnScreen, nextFramePts,
+                                               nextFramePts - renderPts - ptsTolerance,
+                                               queued, selectionAnchor) ||
+           (queued && !selectionAnchor);
+  }
+#endif
 #endif
 
   CLog::LogFC(LOGDEBUG, LOGAVTIMING,
@@ -2077,7 +2129,7 @@ void CRenderManager::PrepareNextRender()
     combined = true;
   }
 
-  if (renderPts >= nextFramePts || m_forceNext)
+  if ((!held && renderPts + ptsTolerance >= nextFramePts) || m_forceNext)
   {
     // see if any future queued frames are already due
     auto iter = m_queued.begin();
@@ -2087,7 +2139,8 @@ void CRenderManager::PrepareNextRender()
     const double latePts = renderPts;
     // A Kodi render tick can run partway through the current scanout.
     const double scanoutPts = frameOnScreen - std::max(0.0, completionAge.value_or(0.0));
-    while (iter != m_queued.end())
+    // The first generated draw must consume the head whose analysis was started.
+    while (!generatedFirst && iter != m_queued.end())
     {
       // the slot for rendering in time is [pts .. (pts +  x * frametime)]
       // renderer/drivers have internal queues, being slightly late here does not mean that
@@ -2104,7 +2157,7 @@ void CRenderManager::PrepareNextRender()
 #endif
       // Preparation lead does not make the next picture late on screen.
       if ((adaptive && scanoutPts < next.pts + duration) ||
-          latePts < next.pts + x * frametime)
+          latePts < next.pts + x * frametime + ptsTolerance)
         break;
       idx = *iter;
       ++iter;
@@ -2147,9 +2200,8 @@ void CRenderManager::PrepareNextRender()
       m_playerPort->UpdateVideoRender(m_pRenderer->VideoBypassesFramebuffer());
     }
 #ifdef HAVE_DVBRIDGE
-    if (cb1Async)
-      m_clockSync.m_cb1Latency.Selected(
-          m_Queue[idx].pts, selectionAnchor.value_or(DVBRIDGE::MonotonicNowNs()));
+    if (m_clockSync.m_cb1LatencyActive)
+      m_clockSync.m_cb1Latency.Selected(m_Queue[idx].pts, DVBRIDGE::MonotonicNowNs());
 #endif
     m_presentpts = m_Queue[idx].pts - m_displayLatency;
     m_presentevent.notifyAll();
@@ -2157,7 +2209,8 @@ void CRenderManager::PrepareNextRender()
     m_playerPort->UpdateRenderBuffers(m_queued.size(), m_discard.size(), m_free.size());
   }
   // CB1 one-ahead scanout presents single pictures; it has no blend frame to prepare.
-  else if (!combined && !cb1Async && renderPts > (nextFramePts - frametime))
+  else if (!combined && !cb1Async && !generatedClock && !generatedFirst &&
+           renderPts > (nextFramePts - frametime))
   {
     m_lateframes = 0;
     m_presentstep = PRESENT_FLIP;

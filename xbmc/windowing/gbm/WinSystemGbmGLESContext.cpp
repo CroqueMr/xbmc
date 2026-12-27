@@ -107,9 +107,17 @@ using namespace std::chrono_literals;
 
 #ifdef HAVE_DVBRIDGE
 #ifdef CB1_HAS_HDR10_AI
+bool CWinSystemGbmGLESContext::GeneratedFirstDraw() const
+{
+  return m_generatedOwner && !m_generatedPhysical &&
+         DVBRIDGE::AwaitingCurveSwitch(m_generatedOwner->revision) &&
+         m_generatedOwner->generation ==
+             CServiceBroker::GetDataCacheCore().GetVideoProcessingGeneration();
+}
+
 bool CWinSystemGbmGLESContext::GeneratedSegmentClock() const
 {
-  if (!m_generatedReprime || !m_generatedOwner || !m_generatedPhysical ||
+  if (!m_generatedOwner || !m_generatedPhysical ||
       !CB1AsyncAvailable() || !DVBRIDGE::GeneratedProbationAsync(*m_generatedOwner, m_generatedQualified))
     return false;
 
@@ -123,8 +131,12 @@ float CWinSystemGbmGLESContext::GetDisplayLatency()
 {
 #ifdef CB1_HAS_HDR10_AI
   // A drained segment restarts with a synchronous page and no queued successor.
-  if (!m_generatedQualified && GeneratedSegmentClock())
-    return 1000.0f / m_DRM->GetCurrentMode().fRefreshRate;
+  if (GeneratedSegmentClock())
+  {
+    if (!CB1AsyncPlayback())
+      return 0.0f;
+    return (GeneratedPageQueued() ? 2000.0f : 1000.0f) / m_DRM->GetCurrentMode().fRefreshRate;
+  }
 #endif
   // Native policy changes commit synchronously without changing the configured queue depth.
   const bool authored = CB1AsyncAvailable() && !m_hdrConversion && !m_dvBridge->Advanced() &&
@@ -1489,6 +1501,8 @@ void CWinSystemGbmGLESContext::PresentFrame(bool rendered, bool videoLayer)
         page=GeneratedPage{*selection,submitted.identity.picture,submitted.identity.revision,
             m_dvContext->HDR10AI().LastSubmitted(),
             terminal ? std::min(lead,m_generatedEnd-submitted.identity.picture) : lead,terminal,{}};
+        if (m_generatedOwner && *m_generatedOwner == *selection)
+          page->release = m_generatedCadence.TakeRelease(m_preparedRenderPts);
         if (m_pilotSource && m_pilotSource->binding.picture==submitted.identity.picture &&
             m_pilotSource->binding.stream==selection->stream && m_pilotSource->binding.revision==selection->sourceRevision &&
             m_pilotSource->sourceInfo.informationGeneration==selection->generation)
@@ -4106,7 +4120,8 @@ void CWinSystemGbmGLESContext::CompleteGeneratedPage(const GeneratedPage& page, 
     FinishGeneratedCadence(false,"model-revision");
     return;
   }
-  const auto result=m_generatedCadence.Observe(page.picture,page.frontier,page.requiredLead,timing,now,page.terminal);
+  const auto result=m_generatedCadence.Observe(page.picture,page.frontier,page.requiredLead,timing,now,
+                                              page.terminal,page.release);
   if (result==CB1::GeneratedDVCadence::Event::Refuse)
     FinishGeneratedCadence(false,m_generatedCadence.reason);
   else if (result==CB1::GeneratedDVCadence::Event::Admit && !m_generatedQualified)
@@ -4251,7 +4266,6 @@ bool CWinSystemGbmGLESContext::PrepareHDR10AIQueue(const VideoPicture& picture,
           RejectGeneratedDVCurve(picture,preferences,"prior-receipt");
           return false;
         }
-        m_generatedReprime = newSegment && m_generatedQualified;
         m_generatedOwner=owner;
         m_generatedPhysical=m_generatedQualified=false;
         m_generatedModel=0;

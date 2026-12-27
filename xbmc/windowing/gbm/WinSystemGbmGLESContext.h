@@ -219,14 +219,20 @@ public:
     uint64_t picture{}, model{}, frontier{}, requiredLead{};
     bool terminal{};
     std::optional<CDVBridgeGLES::Layer> pilotSource;
+    uint64_t release{};
   };
   std::optional<DVBRIDGE::GeneratedCurveSelection> m_generatedOwner;
   std::optional<GeneratedPage> m_generatedPage;
   std::optional<CDVBridgeGLES::Layer> m_pilotSource;
   bool GuidedPilotPlaying() const;
   bool GeneratedSegmentClock() const;
+  bool GeneratedFirstDraw() const;
+  bool GeneratedPageQueued() const
+  {
+    return m_generatedPage && m_generatedOwner && m_generatedPage->selection == *m_generatedOwner;
+  }
   CB1::GeneratedDVCadence m_generatedCadence;
-  bool m_generatedPhysical{}, m_generatedQualified{}, m_generatedReprime{};
+  bool m_generatedPhysical{}, m_generatedQualified{};
   uint64_t m_generatedModel{}, m_generatedEnd{};
   void CompleteGeneratedPage(const GeneratedPage& page, CB1::CadenceTiming timing);
   bool FinishGeneratedCadence(bool admitted, const char* reason);
