@@ -434,7 +434,8 @@ void CVideoPlayerVideo::Process()
 #ifdef CB1_HAS_HDR10_AI
     TryStartHDR10AI();
     // Display pause messages can clear onlyPrioMsgs while a startup picture still needs a slot.
-    if (!onlyPrioMsgs && !m_paused && m_syncState == IDVDStreamPlayer::SYNC_STARTING &&
+    // Keep a pending picture ahead of new decoder input across GENERAL_RESYNC.
+    if (!onlyPrioMsgs && !m_paused && m_syncState != IDVDStreamPlayer::SYNC_WAITSYNC &&
         m_outputSate == OUTPUT_AGAIN && m_picture.videoBuffer && m_renderManager.HDR10AILookahead())
       onlyPrioMsgs = true;
 #endif
@@ -1246,11 +1247,15 @@ CVideoPlayerVideo::EOutputState CVideoPlayerVideo::OutputPicture(const VideoPict
   int orientation = sorient != 0 ? (sorient + m_hints.orientation) % 360
                                  : m_hints.orientation;
 
+  bool retryAfterSync = false;
   if (!m_renderManager.Configure(*pPicture,
                                 static_cast<float>(config_framerate),
                                 orientation,
-                                m_pVideoCodec->GetAllowedReferences()))
+                                m_pVideoCodec->GetAllowedReferences(),
+                                m_syncState == IDVDStreamPlayer::SYNC_STARTING ? &retryAfterSync : nullptr))
   {
+    if (retryAfterSync)
+      return OUTPUT_AGAIN;
     CLog::Log(LOGERROR, "{} - failed to configure renderer", __FUNCTION__);
     return OUTPUT_ABORT;
   }

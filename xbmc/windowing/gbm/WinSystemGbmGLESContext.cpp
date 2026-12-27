@@ -4188,6 +4188,7 @@ bool CWinSystemGbmGLESContext::PrepareHDR10AIQueue(const VideoPicture& picture,
   // The ordinary commit retires the prior renderer before AI can prime it again.
   if (m_dvOrdinaryFrame || m_dvEndPending || m_dvStopPending) return false;
   if (queue.empty() || !(queue.front().binding == binding)) return false;
+  if (m_generatedPage && m_generatedEnd && binding.picture > m_generatedEnd) return false;
   {
     std::lock_guard lock(m_dvCapabilityMutex);
     if (binding.stream != m_aiActivation.stream ||
@@ -4221,10 +4222,13 @@ bool CWinSystemGbmGLESContext::PrepareHDR10AIQueue(const VideoPicture& picture,
       const DVBRIDGE::GeneratedCurveSelection owner{picture.doviSourceInfo.informationGeneration,
           preferences.revision,binding.stream,binding.revision,static_cast<size_t>(*circuit),
           curve->profile_id,curve->profile_revision};
+      // Only a fully drained segment permits a new model under the same selection.
+      const bool newSegment = m_generatedOwner && owner == *m_generatedOwner &&
+                              m_generatedEnd && binding.picture > m_generatedEnd;
       if (!DVBRIDGE::GeneratedRecoveryPending(owner.generation,owner.revision) &&
-          (!m_generatedOwner || owner!=*m_generatedOwner))
+          (!m_generatedOwner || owner!=*m_generatedOwner || newSegment))
       {
-        if (!DVBRIDGE::BeginGeneratedProbation(owner))
+        if (!DVBRIDGE::BeginGeneratedProbation(owner,newSegment))
         {
           RejectGeneratedDVCurve(picture,preferences,"prior-receipt");
           return false;

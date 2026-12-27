@@ -11,6 +11,7 @@ HDR10AISource::~HDR10AISource() { cb1_hdr10_ai_destroy(&m_context); }
 void HDR10AISource::ReleaseRetired()
 {
   m_job = m_active = m_fallback = m_resetPending = false;
+  m_ended = false;
   m_lease.reset();
   m_prepared.reset();m_committed.reset();
   m_preparedHDR10Plus.reset();m_committedHDR10Plus.reset();m_lastSubmittedHDR10Plus.reset();m_metadataOnly=false;
@@ -98,6 +99,7 @@ cb1_ai_status HDR10AISource::Begin(pl_gpu gpu, const char* bundle,
   m_resetPending = false;
   m_job = false;
   m_lastSubmitted = 0;
+  m_ended = false;
   if (!m_active)
   {
     cb1_hdr10_ai_destroy(&m_context);
@@ -175,7 +177,11 @@ cb1_ai_status HDR10AISource::Seal(double pts)
 
 void HDR10AISource::End()
 {
-  if (m_context && Active()) cb1_hdr10_ai_end(m_context);
+  if (m_context && Active() && !m_ended)
+  {
+    cb1_hdr10_ai_end(m_context);
+    m_ended = true;
+  }
 }
 
 HDR10AISource::Decision HDR10AISource::Prediction(DVBRIDGE::SourceBinding binding,

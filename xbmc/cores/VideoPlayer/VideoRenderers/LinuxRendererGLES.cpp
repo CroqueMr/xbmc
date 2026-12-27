@@ -1912,6 +1912,7 @@ HDR10AIQueuePreparation CLinuxRendererGLES::CaptureHDR10AIQueue(
             layer.binding.stream == binding.stream && layer.binding.revision == binding.revision;
       }) && ((end && layers.size() == queue.size()) ||
              layers.back().pts >= layers.front().pts + 1.0 - 1e-9);
+  end = end && buffered && layers.size() == queue.size();
   if (preferences.hdr10Source == DVBRIDGE::HDR10SourceMode::Native ||
       preferences.hdr10Source == DVBRIDGE::HDR10SourceMode::SDR)
   {

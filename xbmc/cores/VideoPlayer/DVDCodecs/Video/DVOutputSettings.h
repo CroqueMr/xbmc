@@ -673,7 +673,7 @@ inline void ArmGeneratedProbation(const GeneratedCurveSelection& frame)
   pendingCurveSwitch->generatedProbation = true;
 }
 
-inline bool BeginGeneratedProbation(const GeneratedCurveSelection& frame)
+inline bool BeginGeneratedProbation(const GeneratedCurveSelection& frame, bool newSegment)
 {
   std::lock_guard lock(OutputSettingsMutex());
   if (!frame.profile || !frame.profileRevision || !GeneratedSelectionCurrent(frame))
@@ -683,10 +683,11 @@ inline bool BeginGeneratedProbation(const GeneratedCurveSelection& frame)
   {
     auto& trial = *generatedTrial;
     const auto& prior = trial.candidate;
-    if (prior == frame) return true;
-    if (prior.stream == frame.stream && prior.revision == frame.revision &&
-        prior.circuit == frame.circuit && prior.profile == frame.profile &&
-        prior.profileRevision == frame.profileRevision && frame.generation > prior.generation)
+    if (prior == frame && !newSegment) return true;
+    if (prior == frame ||
+        (prior.stream == frame.stream && prior.revision == frame.revision &&
+         prior.circuit == frame.circuit && prior.profile == frame.profile &&
+         prior.profileRevision == frame.profileRevision && frame.generation > prior.generation))
     {
       trial.candidate = frame;
       trial.presented = trial.admitted = false;
