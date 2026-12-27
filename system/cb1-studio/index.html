@@ -52,26 +52,33 @@
       <label for="studio-password">Password</label>
       <div class="login-field">
         <input id="studio-password" type="password" autocomplete="current-password" maxlength="1024" placeholder="Enter password" aria-describedby="login-error" required>
-        <button id="login-reveal" type="button" aria-controls="studio-password">Show</button>
+        <button id="login-reveal" type="button" aria-controls="studio-password" aria-label="Show" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M2 12s3.7-7 10-7 10 7 10 7-3.7 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>
+            <path class="conceal" d="M4 3l16 18"/>
+          </svg>
+        </button>
       </div>
       <p id="login-error" class="bad login-error" role="status"></p>
-      <button id="login-submit" class="primary" type="submit"><span id="login-submit-text">Sign in</span><span aria-hidden="true">→</span></button>
+      <button id="login-submit" class="primary" type="submit"><span id="login-submit-text">Sign in</span></button>
     </form>
     <details id="login-help" class="login-help" hidden>
-      <summary>Forgot your password? <strong>Reset it in Kodi.</strong></summary>
+      <summary>Forgot your password?</summary>
       <p>Go to Settings → Player → CB1 Studio &amp; Remote in Kodi.</p>
     </details>
   </div>
 </main>
 <div class="shell" id="studio-shell" hidden>
   <aside class="sidebar" id="studio-sidebar" popover="auto">
-    <nav aria-label="Studio"><button data-page="editor">Editor</button><button data-page="assignments">Circuit Profiles</button><button data-page="playback-settings">Playback Settings</button><button data-page="display">Display &amp; output settings</button><button data-page="logs">Logs</button><button data-page="system">System</button></nav>
+    <nav aria-label="Studio"><button data-page="editor"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5"/></svg>Editor</button><button data-page="assignments"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7h17l-4-4M21 17H4l4 4"/></svg>Circuit Profiles</button><button data-page="playback-settings"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 4l14 8-14 8Z"/></svg>Playback Settings</button><button data-page="display"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4.5 4h15Q22 4 22 6.5V15q0 2.5-2.5 2.5h-15Q2 17.5 2 15V6.5Q2 4 4.5 4ZM8 21h8"/></svg>Display &amp; output settings</button><button data-page="logs"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.1M3 12h.1M3 18h.1"/></svg>Logs</button><button data-page="system"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10 2h4l.7 2.6 2 .9 2.3-1.2 2.5 3.8-1.9 1.8v4.2l1.9 1.8-2.5 3.8-2.3-1.2-2 .9L14 22h-4l-.7-2.6-2-.9L5 19.7l-2.5-3.8 1.9-1.8V9.9L2.5 8.1 5 4.3l2.3 1.2 2-.9zM12 8.5a3.5 3.5 0 1 0 .01 0"/></svg>System</button></nav>
     <div class="side-info">
       <div class="muted">Processing profiles</div>
       <label class="switch-row"><strong id="enabled-text">Unavailable</strong><input id="enabled" class="switch" type="checkbox" aria-label="Enable processing profiles" disabled></label>
     </div>
-    <div class="studio-language"><select id="studio-language" aria-label="Language"></select></div>
-    <button id="sign-out" type="button" class="text-button" hidden>Sign out</button>
+    <div class="studio-account">
+      <div class="studio-language"><select id="studio-language" aria-label="Language"></select></div>
+      <button id="sign-out" type="button" class="text-button" hidden>Sign out</button>
+    </div>
   </aside>
   <section id="editor-profiles" popover="auto" aria-labelledby="editor-profiles-title">
     <div class="panel-heading"><h2 id="editor-profiles-title">Profiles</h2><button id="picker-new" class="text-button">New profile</button></div>
@@ -94,10 +101,10 @@
           <span id="live-trigger" aria-describedby="profile-live-compatibility"><button id="activate-live" class="primary" disabled>Start live edit</button></span>
           <button id="profile-more" type="button" aria-label="More" popovertarget="profile-options">•••</button>
           <div id="profile-options" popover="auto">
-            <button id="export-json">Export JSON</button>
-            <button id="remove-profile" class="danger">Delete profile</button>
-            <button id="restore" disabled>Restore</button>
-            <button id="save-as">Save as new</button>
+            <button id="export-json"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12M6 9l6 6 6-6M3 16v4h18v-4"/></svg>Export JSON</button>
+            <button id="remove-profile" class="danger"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></svg>Delete profile</button>
+            <button id="restore" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 5l-6 6 6 6M3 11h11a6 6 0 0 1 6 6v2"/></svg>Restore</button>
+            <button id="save-as"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 8h10q2 0 2 2v9q0 2-2 2H9q-2 0-2-2v-9q0-2 2-2M3 15V5a2 2 0 0 1 2-2h10"/></svg>Save as new</button>
           </div>
           <button class="primary" id="save-profile">Save profile</button>
         </div>
@@ -108,12 +115,20 @@
           <button id="mobile-curve" aria-pressed="true" aria-controls="graph-panel">Tone curve</button>
           <button id="mobile-image" aria-pressed="false" aria-controls="onscreen">Onscreen</button>
         </div>
+        <button id="mobile-player" type="button" aria-label="Playback" aria-expanded="false" aria-controls="onscreen">•••</button>
         <button id="mobile-graph-settings" type="button" popovertarget="graph-tools">Input peak</button>
       </div>
       <div class="editor-grid">
         <div class="editor-work">
         <section class="panel graph" id="graph-panel">
-          <div class="panel-heading"><h2 class="section-heading"><svg aria-hidden="true" viewBox="0 0 30 24"><path d="M3 20c7 0 9-5 12-10s6-7 12-7"/></svg>Tone curve</h2><button id="desktop-graph-settings" type="button" popovertarget="graph-tools">Input peak</button></div>
+          <div class="panel-heading">
+            <h2 class="section-heading"><svg aria-hidden="true" viewBox="0 0 30 24"><path d="M3 20c7 0 9-5 12-10s6-7 12-7"/></svg>Tone curve</h2>
+            <button id="simulate-peak" type="button" aria-controls="peak-simulation" aria-expanded="false" aria-label="Simulate peak" title="Simulate peak" hidden>
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 20C8 14 9 8 15 6Q18 5 19 5" stroke-dasharray="3 3"/><circle cx="20" cy="5" r="2.5"/></svg>
+              <span>Simulate peak</span>
+            </button>
+            <button id="desktop-graph-settings" type="button" popovertarget="graph-tools">Input peak</button>
+          </div>
 
           <div class="graph-readout" aria-label="Curve legend">
             <span class="graph-key legend-editable" id="legend-editable">Editable</span>
@@ -146,13 +161,12 @@
             <span id="input-peak-metadata" class="input-peak-metadata"></span>
             <div class="graph-axis-actions">
               <button id="graph-near-black" aria-pressed="false" title="Set both axes to 10 nits">Near black</button>
-              <button id="simulate-peak" type="button" aria-controls="simulate-peak-popover" aria-expanded="false" hidden>Simulate peak</button>
             </div>
           </div>
           </div>
-          <div id="simulate-peak-popover" popover="auto" class="peak-simulation" aria-labelledby="simulate-peak">
+          <div id="peak-simulation" class="peak-simulation" role="group" aria-labelledby="simulate-peak" hidden>
             <div class="simulation-field">
-              <label for="simulated-peak">Peak</label>
+              <label for="simulated-peak">Simulated peak</label>
               <input id="simulated-peak" type="range" min="1" step="1">
               <output id="simulated-peak-value" for="simulated-peak"></output>
             </div>
@@ -176,6 +190,8 @@
                     <div id="base-curve-options" popover="auto" class="filter-options" role="listbox" aria-label="Base mapping"></div>
                   </div>
                 </div>
+                <button id="fold-base" type="button" aria-expanded="true" aria-labelledby="base-mapping-heading"
+                        aria-controls="compressor-controls dynamic-compression-controls dynamic-expansion-controls adaptation-speed-control sdr-output-gamma-control expansion-start-control"></button>
                 <div class="recipe-fields" id="base-fields">
                   <div class="output-peak-fields">
                     <label class="compact" for="output-peak-nits">Output peak</label>
@@ -263,7 +279,8 @@
             </div>
           </div>
           <div class="quick-grid" id="quick-controls"></div>
-          <div class="tonal-actions" id="tonal-actions" hidden><button id="add-tonal">+ Add adjustment</button></div>
+          <div class="tonal-actions" id="tonal-actions" hidden><button id="add-tonal" popovertarget="add-filter-menu">+ Add adjustment</button></div>
+          <div id="add-filter-menu" popover="auto" aria-label="Add adjustment"></div>
         </div>
 
       </div>
@@ -301,7 +318,10 @@
             </div>
           </div>
           <div id="compare-reference-menu" popover="auto" role="dialog" aria-labelledby="compare-reference-title">
-            <h3 id="compare-reference-title">Compare references</h3>
+            <div class="sheet-heading">
+              <h2 id="compare-reference-title">Compare references</h2>
+              <button type="button" aria-label="Close" popovertarget="compare-reference-menu" popovertargetaction="hide">×</button>
+            </div>
               <div class="segmented profile-segments" role="group" aria-label="Adjusted profile"><button id="compare-view-editable" aria-pressed="true">Editable</button><button id="compare-view-1" aria-pressed="false" disabled>Ref 1</button><button id="compare-view-2" aria-pressed="false" disabled>Ref 2</button></div>
               <div class="comparison-slots" aria-label="Saved comparison profiles">
                 <label class="compare-slot"><span>Ref 1</span><select id="compare-ref-1" aria-label="Reference 1"><option value="">None</option></select><small id="compare-ref-status-1" role="status"></small></label>
@@ -315,20 +335,23 @@
               <h2><button id="analyzer-toggle" type="button" aria-expanded="false" aria-controls="analyzer-body"><svg aria-hidden="true" viewBox="0 0 30 24"><path d="M3 9v6 M9 5v14 M15 2v20 M21 5v14 M27 9v6"/></svg>Video Analyzer</button></h2>
               <span id="analyzer-status" class="muted" role="status" hidden></span>
             </div>
+            <div class="scope-shortcuts" role="group" aria-label="Video Analyzer">
+              <button type="button" aria-controls="analyzer-histogram"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 19V9m4 10V4m4 15v-7m4 7V7m4 12v-4"/></svg>Histogram</button>
+              <button type="button" aria-controls="analyzer-history"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 5v15h20M5 15l4-6 4 4 6-9"/></svg>Luminance</button>
+              <button type="button" aria-controls="analyzer-waveform"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12h3l3-7 4 14 4-13 3 6h3"/></svg>Waveform</button>
+              <button type="button" aria-controls="analyzer-chromaticity"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 20L9 3l12 13zM10 12a2 2 0 1 1 4 0 2 2 0 1 1-4 0"/></svg>CIE</button>
+            </div>
             <div id="analyzer-readings" class="analyzer-readings" aria-label="Luminance" hidden>
+              <button id="analyzer-highlight-mask" aria-pressed="false" title="Highlight clipping"><span>Highlight clipping</span> <b id="analyzer-highlight-percent">—</b></button>
+              <button id="analyzer-shadow-mask" aria-pressed="false" title="Shadow clipping"><span>Shadow clipping</span> <b id="analyzer-shadow-percent">—</b></button>
               <span class="analyzer-stat"><span>Frame peak</span>
                 <span class="analyzer-input"><span>Input</span> <b id="analyzer-input-peak">—</b></span>
                 <span class="analyzer-output"><span>Output</span> <b id="analyzer-output-peak">—</b></span> nits
               </span>
-              <span class="analyzer-divider" aria-hidden="true"></span>
               <span class="analyzer-stat"><span>Mean</span>
                 <span class="analyzer-input"><span>Input</span> <b id="analyzer-input-mean">—</b></span>
                 <span class="analyzer-output"><span>Output</span> <b id="analyzer-output-mean">—</b></span> nits
               </span>
-              <span class="analyzer-divider" aria-hidden="true"></span>
-              <button id="analyzer-highlight-mask" aria-pressed="false" title="Highlight clipping"><span>Highlight clipping</span> <b id="analyzer-highlight-percent">—</b></button>
-              <span class="analyzer-divider" aria-hidden="true"></span>
-              <button id="analyzer-shadow-mask" aria-pressed="false" title="Shadow clipping"><span>Shadow clipping</span> <b id="analyzer-shadow-percent">—</b></button>
             </div>
             <div id="analyzer-window-controls" class="segmented" role="group" aria-label="Video Analyzer" hidden>
               <button id="analyzer-live" aria-pressed="true">Live</button><button id="analyzer-freeze" aria-pressed="false">Freeze</button>
@@ -336,6 +359,12 @@
             <button id="analyzer-chevron" type="button" aria-label="Video Analyzer" aria-expanded="false" aria-controls="analyzer-body"><i aria-hidden="true"></i></button>
           </header>
           <div id="analyzer-body" hidden>
+            <div class="scope-tabs" role="group" aria-label="Video Analyzer">
+              <button type="button" aria-pressed="true" aria-controls="analyzer-histogram">Histogram</button>
+              <button type="button" aria-pressed="false" aria-controls="analyzer-history">Luminance</button>
+              <button type="button" aria-pressed="false" aria-controls="analyzer-waveform">Waveform</button>
+              <button type="button" aria-pressed="false" aria-controls="analyzer-chromaticity">CIE</button>
+            </div>
             <div class="analyzer-chart-list">
               <section class="analyzer-chart">
                 <header><h3>Histogram</h3><select id="analyzer-histogram-scale" aria-label="Histogram"><option value="20">20 nits</option><option value="100">100 nits</option><option value="200">200 nits</option><option value="400">400 nits</option><option value="1000" selected>1,000 nits</option><option value="2000">2,000 nits</option><option value="4000">4,000 nits</option><option value="10000">10,000 nits</option></select></header>
@@ -346,7 +375,7 @@
                 <canvas id="analyzer-history" aria-label="Luminance"></canvas>
               </section>
               <section class="analyzer-chart">
-                <header><h3>Waveform <small id="analyzer-scope-unit"></small></h3><select id="waveform-view" aria-label="Waveform"><option value="luma">Luma</option><option value="overlay" selected>RGB Overlay</option><option value="parade">RGB Parade</option></select></header>
+                <header><h3><span>Waveform</span> <small id="analyzer-scope-unit"></small></h3><select id="waveform-view" aria-label="Waveform"><option value="luma">Luma</option><option value="overlay" selected>RGB Overlay</option><option value="parade">RGB Parade</option></select></header>
                 <canvas id="analyzer-waveform" aria-label="Waveform"></canvas>
               </section>
               <section class="analyzer-chart">

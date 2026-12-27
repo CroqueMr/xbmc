@@ -3,6 +3,7 @@
 #include "CB1StudioProtocol.h"
 #if defined(HAVE_DVBRIDGE) && defined(TARGET_LINUX) && !defined(TARGET_ANDROID)
 #include "dialogs/CB1BootTargets.h"
+#include <netinet/in.h>
 #endif
 #include <algorithm>
 #include <atomic>
@@ -95,6 +96,33 @@ bool IsStudioAsset(const std::string& path)
 }
 Json Error(const char* reason) { return {{"version",1},{"ok",false},{"reason",reason}}; }
 #if defined(HAVE_DVBRIDGE)
+constexpr std::string_view REMOTE_API = "/cb1/remote/api";
+
+bool LocalRemotePeer(const HTTPRequest& request)
+{
+#if defined(TARGET_LINUX) && !defined(TARGET_ANDROID)
+  const auto* info = MHD_get_connection_info(request.connection, MHD_CONNECTION_INFO_CLIENT_ADDRESS);
+  if (!info || !info->client_addr)
+    return false;
+
+  const auto* peer = info->client_addr;
+  const auto localV4 = [](const unsigned char* ip) {
+    return ip[0] == 127 || ip[0] == 10 || (ip[0] == 192 && ip[1] == 168) ||
+           (ip[0] == 172 && ip[1] >= 16 && ip[1] <= 31) || (ip[0] == 169 && ip[1] == 254);
+  };
+  if (peer->sa_family == AF_INET)
+    return localV4(reinterpret_cast<const unsigned char*>(&reinterpret_cast<const sockaddr_in*>(peer)->sin_addr));
+  if (peer->sa_family == AF_INET6)
+  {
+    const auto& ip = reinterpret_cast<const sockaddr_in6*>(peer)->sin6_addr;
+    if (IN6_IS_ADDR_V4MAPPED(&ip))
+      return localV4(ip.s6_addr + 12);
+    return IN6_IS_ADDR_LOOPBACK(&ip) || IN6_IS_ADDR_LINKLOCAL(&ip) || (ip.s6_addr[0] & 0xfe) == 0xfc;
+  }
+#endif
+  return false;
+}
+
 std::string StudioCookie(const HTTPRequest& request, std::string_view token, unsigned lifetime)
 {
   std::string cookie = "cb1_session=" + std::string(token) +
@@ -790,10 +818,12 @@ int CHTTPStudioHandler::Preflight(const HTTPRequest& request)
   const auto& path = request.pathUrl;
   if (IsStudioAsset(path))
     return request.method == GET || request.method == HEAD ? MHD_HTTP_OK : MHD_HTTP_METHOD_NOT_ALLOWED;
-  if (path != "/cb1/api" && path != "/cb1/login" && path != "/cb1/logout")
+  if (path != "/cb1/api" && path != REMOTE_API && path != "/cb1/login" && path != "/cb1/logout")
     return MHD_HTTP_NOT_FOUND;
   if (request.method != POST)
     return MHD_HTTP_METHOD_NOT_ALLOWED;
+  if (path == REMOTE_API && !LocalRemotePeer(request))
+    return MHD_HTTP_FORBIDDEN;
   if (path == "/cb1/api" && !request.webserver->HasStudioSession(request) &&
       !request.webserver->IsAuthenticated(request, true))
     return MHD_HTTP_UNAUTHORIZED;
@@ -872,7 +902,7 @@ MHD_RESULT CHTTPStudioHandler::HandleRequest()
       return Reply(Error("invalid-request").dump(), "application/json", MHD_HTTP_BAD_REQUEST);
     }
   }
-  if(path=="/cb1/api")
+  if (path == "/cb1/api" || path == REMOTE_API)
   {
     if(m_request.method!=POST)return Reply("Method not allowed","text/plain",MHD_HTTP_METHOD_NOT_ALLOWED);
     const auto header=[&](const char* n){return HTTPRequestHandlerUtils::GetRequestHeaderValue(m_request.connection,MHD_HEADER_KIND,n);};
@@ -885,7 +915,13 @@ MHD_RESULT CHTTPStudioHandler::HandleRequest()
          !request.contains("op") || !request["op"].is_string())
         return Reply(Error("invalid-request").dump(),"application/json",MHD_HTTP_BAD_REQUEST);
       const auto& op=request["op"].get_ref<const std::string&>();
-      if (op.starts_with("remote") && !m_request.webserver->HasStudioSession(m_request))
+      // Remote never inherits Studio privileges, even when both tabs are open.
+      if (path == REMOTE_API)
+      {
+        if (!CB1::Studio::RemoteOperation(op))
+          return Reply(Error("request-refused").dump(), "application/json", MHD_HTTP_FORBIDDEN);
+      }
+      else if (op.starts_with("remote") && !m_request.webserver->HasStudioSession(m_request))
         return Reply(Error("studio-session-required").dump(),"application/json",MHD_HTTP_FORBIDDEN);
       if (CB1::Studio::SystemOperation(op))
       {

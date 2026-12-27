@@ -58,15 +58,16 @@ function compatibleReference(editable,reference,a,b) {
     a.black>=0 && a.white>a.black && a.white<=peak &&
     Math.abs(a.black-b.black)<.000001 && Math.abs(a.white-b.white)<.001;
 }
-function graphAxis(max,pixelWidth=620,pixelHeight=0,outputMax=max,locale='en-US') {
+function graphAxis(max,pixelWidth=620,pixelHeight=0,outputMax=max,locale='en-US',compact=false) {
   const width=Math.min(pixelHeight?1600:620,Math.max(260,Math.round(pixelWidth||620)));
-  const height=Math.max(195,Math.round(pixelHeight||width*360/620)),top=24,bottom=42,right=12;
+  const height=Math.max(compact?150:195,Math.round(pixelHeight||width*360/620));
+  const top=compact?8:24,bottom=compact?26:42,right=compact?18:12;
   const ticks=limit=>{
     const precision=Math.min(2,Math.max(0,2-Math.floor(Math.log10(limit/4))));
     return Array.from({length:5},(_,i)=>(limit*i/4).toLocaleString(locale,{maximumFractionDigits:precision}));
   };
   const labels=ticks(outputMax),inputLabels=ticks(max);
-  const left=56; // Keep room for the widest tick when a zoom changes.
+  const left=compact?(width<500?40:48):56; // Keep room for the widest tick when a zoom changes.
   return {max,width,height,left,top,plotWidth:width-left-right,plotHeight:height-top-bottom,labels,inputLabels};
 }
 function referenceSampleKey(profile,levels) {
@@ -517,6 +518,7 @@ function startStudio() {
     if(epoch!==languageEpoch)return;
     languageTag=bcp(locale);
     languageStrings={...bundled[family],...bundled[locale]};
+    sheetTitles();
     nativeStrings=new Map();localStrings=new Map();loadNativeLocale(native);
     document.documentElement.lang=languageTag;
     staticLabels.forEach(refresh=>refresh());
@@ -602,8 +604,8 @@ function startStudio() {
   const ruleDrafts=new Map(),ruleBusy=new Set();
   let log=null,logSource='current',logPaused=false,logBusy=false,logEpoch=0,onConfirm=null;
   function dialog(name,body,action,fn){
-    $('dialog-title').textContent=name;$('dialog-body').innerHTML=body;$('dialog-confirm').textContent=action;
-    $('dialog-cancel').textContent='Cancel';onConfirm=fn;
+    $('dialog-title').textContent=t(name);$('dialog-body').innerHTML=body;$('dialog-confirm').textContent=t(action);
+    $('dialog-cancel').textContent=t('Cancel');onConfirm=fn;
     if(!$('dialog').open)$('dialog').showModal();
   }
   async function confirmAction(){
@@ -671,19 +673,19 @@ function startStudio() {
     return /^\d+$/.test(String(value))&&n>=1&&n<=10000?num(n):'…';
   }
   function ruleAbove(rules){
-    return rules.bands.length?'Above '+thresholdText(rules.bands.at(-1).maxNits)+' nits':'All known mastering peaks';
+    return rules.bands.length?t('Above {n} nits').replace('{n}',thresholdText(rules.bands.at(-1).maxNits)):t('All known mastering peaks');
   }
   function renderRuleEditor(c,rules,busy){
     const disabled=busy?' disabled':'',select=(key,label,id)=>'<select data-rule-field="'+key+'" aria-label="'+esc(label)+'"'+disabled+'>'+ruleOptions(c,id)+'</select>';
-    return '<div class="rule-editor"><div class="rule-explain"><h3>Mastering peak rules</h3><p class="muted">Uses the peak declared by the source. The profile is selected when playback starts.</p><p class="muted rule-static-label">'+esc(t('Fixed profile'))+'</p><strong>'+esc(assignedProfileLabel(catalogue,c.key))+'</strong></div>'+
-      '<div class="rule-content"><div class="rule-table"><span class="column-title">Mastering peak</span><span class="column-title">Processing profile</span><span></span>'+
-      rules.bands.map((b,i)=>'<label class="rule-range">'+(i?'<span class="muted" data-rule-from="'+(i-1)+'">Over '+esc(thresholdText(rules.bands[i-1].maxNits))+' · up to</span>':'Up to')+
+    return '<div class="rule-editor"><div class="rule-explain"><h3>'+esc(t('Mastering peak rules'))+'</h3><p class="muted">'+esc(t('Uses the peak declared by the source. The profile is selected when playback starts.'))+'</p><p class="muted rule-static-label">'+esc(t('Fixed profile'))+'</p><strong>'+esc(assignedProfileLabel(catalogue,c.key))+'</strong></div>'+
+      '<div class="rule-content"><div class="rule-table"><span class="column-title">'+esc(t('Mastering peak'))+'</span><span class="column-title">'+esc(t('Processing profile'))+'</span><span></span>'+
+      rules.bands.map((b,i)=>'<label class="rule-range">'+(i?'<span class="muted" data-rule-from="'+(i-1)+'">'+esc(t('Over {n} · up to').replace('{n}',thresholdText(rules.bands[i-1].maxNits)))+'</span>':esc(t('Up to')))+
         ' <input type="number" inputmode="numeric" min="1" max="10000" step="1" aria-label="Threshold '+(i+1)+' maximum nits" data-rule-max="'+i+'" value="'+esc(b.maxNits)+'"'+disabled+'> nits</label>'+
         select('band-'+i,'Profile for range '+(i+1),b.profile)+'<button class="rule-remove" data-rule-action="remove" data-index="'+i+'" aria-label="Remove threshold '+(i+1)+'"'+disabled+'>×</button>').join('')+
       '<strong class="rule-range" data-rule-above>'+esc(ruleAbove(rules))+'</strong>'+select('above','Profile above last threshold',rules.above)+'<span></span><div class="rule-separator"></div>'+
-      '<span class="rule-range">Unknown mastering peak</span>'+select('unknown','Profile for unknown mastering peak',rules.unknown)+'<span></span></div>'+
+      '<span class="rule-range">'+esc(t('Unknown mastering peak'))+'</span>'+select('unknown','Profile for unknown mastering peak',rules.unknown)+'<span></span></div>'+
       (rules.error?'<p class="bad rule-error" role="alert">'+esc(t(rules.error))+'</p>':'')+
-      '<div class="rule-actions"><button data-rule-action="add"'+(busy||rules.bands.length>=16?' disabled':'')+'>＋ Add threshold</button><div class="actions"><button data-rule-action="cancel"'+disabled+'>Cancel</button><button class="primary" data-rule-action="save"'+disabled+'>Save rules</button></div></div></div></div>';
+      '<div class="rule-actions"><button data-rule-action="add"'+(busy||rules.bands.length>=16?' disabled':'')+'>＋ '+esc(t('Add threshold'))+'</button><div class="actions"><button data-rule-action="cancel"'+disabled+'>'+esc(t('Cancel'))+'</button><button class="primary" data-rule-action="save"'+disabled+'>'+esc(t('Save rules'))+'</button></div></div></div></div>';
   }
   const assignmentDvTitle='Dolby Vision TV-Led metadata';
   const assignmentDvHelp='With a compatible profile, CB1 automatically adjusts the peak declared to the display. Adaptive HDR also recalculates the scene statistics (L1) and resets any L3 offsets.';
@@ -704,8 +706,8 @@ function startStudio() {
     const modeButtons='<div class="rule-modes" role="group" aria-label="'+esc(label)+' profile selection">'+
       ['static','peak'].map(m=>'<button data-rule-action="'+m+'" aria-pressed="'+(mode===m)+'"'+disabled+'>'+esc(t(m==='static'?'Fixed':'By mastering peak'))+'</button>').join('')+'</div>';
     const rules=editing||saved,issue=ruleProfiles(rules).map(id=>ruleProfileIssue(c,id,catalogue.profiles)).find(Boolean);
-    const summary='<div class="rule-summary"><span>'+(rules.bands.length+1)+' ranges · unknown'+(issue&&!editing?'<small class="bad">'+esc(issue)+'</small>':'')+'</span>'+
-      (editing?'<span class="good">Editing</span>':'<button data-rule-action="edit" aria-expanded="false"'+disabled+'>Edit rules</button>')+'</div>';
+    const summary='<div class="rule-summary"><span>'+(rules.bands.length+1)+' '+esc(t('ranges · unknown'))+(issue&&!editing?'<small class="bad">'+esc(issue)+'</small>':'')+'</span>'+
+      (editing?'<span class="good">'+esc(t('Editing'))+'</span>':'<button data-rule-action="edit" aria-expanded="false"'+disabled+'>'+esc(t('Edit rules'))+'</button>')+'</div>';
     const profileControl=mode==='peak'?summary:staticSelect;
     return '<div class="rule-circuit" data-rule-circuit="'+esc(key)+'"><div class="rule-row">'+caption+modeButtons+profileControl+'</div>'+
       (editing?renderRuleEditor(c,editing,busy):'')+'</div>';
@@ -781,7 +783,7 @@ function startStudio() {
     if(!editing)return;
     if(field.hasAttribute('data-rule-max')){
       editing.bands[Number(field.dataset.ruleMax)].maxNits=field.value;
-      container.querySelectorAll('[data-rule-from]').forEach(label=>label.textContent='Over '+thresholdText(editing.bands[Number(label.dataset.ruleFrom)].maxNits)+' · up to');
+      container.querySelectorAll('[data-rule-from]').forEach(label=>label.textContent=t('Over {n} · up to').replace('{n}',thresholdText(editing.bands[Number(label.dataset.ruleFrom)].maxNits)));
       container.querySelector('[data-rule-above]').textContent=ruleAbove(editing);
     }else if(field.hasAttribute('data-rule-field')){
       const key=field.dataset.ruleField;
@@ -936,7 +938,37 @@ function startStudio() {
   $('profile-options').addEventListener('click',e=>{
     if(e.target.closest('button')&&$('profile-options').matches(':popover-open'))$('profile-options').hidePopover();
   });
+  bind('mobile-player',()=>{
+    const open=$('editor').classList.toggle('show-player');
+    $('mobile-player').setAttribute('aria-expanded',String(open));
+  });
+  const scopeTabs=all('.scope-tabs button');
+  scopeTabs.forEach(button=>button.addEventListener('click',()=>{
+    scopeTabs.forEach(b=>b.setAttribute('aria-pressed',String(b===button)));
+    requestAnimationFrame(()=>analyzer?.draw());
+  }));
+  for(const shortcut of all('.scope-shortcuts button')){
+    shortcut.addEventListener('click',()=>{
+      const scope=shortcut.getAttribute('aria-controls');
+      $('analyzer-toggle').click();
+      $(scope).closest('.analyzer-chart').querySelector('select').focus();
+    });
+  }
+  function sheetHeading(id,label){
+    return '<div class="sheet-heading"><h2>'+esc(t(label))+'</h2><button type="button" aria-label="'+
+      esc(t('Close'))+'" popovertarget="'+id+'" popovertargetaction="hide">×</button></div>';
+  }
+  function sheetTitles(){
+    for(const [id,title] of [['studio-sidebar','CB1 Studio'],['profile-options','Profile actions'],['graph-tools','Input peak'],
+      ['playback-menu','Playback'],['editor-profiles','Profiles']]){
+      const root=$(id);
+      root.querySelector('.sheet-heading')?.remove();
+      root.insertAdjacentHTML('afterbegin',sheetHeading(id,title));
+    }
+  }
   function mobileView(image){
+    $('editor').classList.remove('show-player');
+    $('mobile-player').setAttribute('aria-expanded','false');
     $('editor').classList.toggle('show-image',image);
     $('mobile-image').setAttribute('aria-pressed',String(image));
     $('mobile-curve').setAttribute('aria-pressed',String(!image));
@@ -1030,6 +1062,8 @@ function startStudio() {
     const active=state.player?.playing?circuit(state.playback?.circuit):null;
     editCircuit=active?.route===draft.route?active.key:'';
     $('tonal-filters')?.replaceChildren();
+    $('fold-base').setAttribute('aria-expanded','true');
+    setSimulation(false);
     dynamic=null;tab=resume?.tab??'tone';mobileView(!!resume?.image);setFrameFit(resume?.fullFrame??true);previewPoints=[];previewMarkers={};previewContext=null;
     baseOptions=[];toneFeedback='';expansionFeedback='';
     graphToggles.fill(true);nearBlack=resume?.nearBlack??false;graphView=resume?.graphView??'source';
@@ -1060,7 +1094,7 @@ function startStudio() {
   function renderEditor(){
     $('profile-name').textContent=draft.name;
     $('mobile-image').textContent=t('Preview');
-    $('mobile-curve').textContent=t(tab==='tone'?'Curve':({color:'Color',calibration:'Calibration & CLF',luminance:'Luminance'}[tab]||'Profile settings'));
+    $('mobile-curve').textContent=t(tab==='tone'?'Curve':({color:'Color',calibration:'Calibration',luminance:'Luminance'}[tab]||'Profile settings'));
     all('.tabs button').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.tab===tab)));
     $('mobile-graph-settings').hidden=tab!=='tone'||$('editor').classList.contains('show-image');
     $('graph-panel').hidden=tab!=='tone';$('tone-controls').hidden=tab!=='tone';$('tweak-panel').hidden=tab==='tone';
@@ -1171,7 +1205,7 @@ function startStudio() {
       const current=references[i]?.id,other=references[1-i]?.id;
       const list=catalogue.profiles.filter(p=>!equalId(p.id,row.id)&&!equalId(p.id,other)&&p.route===draft.route&&
         Math.abs(currentRef(p).peak-currentRef().peak)<.001&&!p.curveEnabled);
-      $('compare-ref-'+(i+1)).innerHTML=option('','None',!current)+list.map(p=>option(p.id,p.name,equalId(p.id,current))).join('');
+      $('compare-ref-'+(i+1)).innerHTML=option('',t('None'),!current)+list.map(p=>option(p.id,p.name,equalId(p.id,current))).join('');
       if(current&&!list.some(p=>equalId(p.id,current)))$('compare-ref-'+(i+1)).insertAdjacentHTML('beforeend',option(current,references[i].profile?.name||'Saved snapshot',true));
     }
     renderComparisons();
@@ -1243,8 +1277,7 @@ function startStudio() {
   }
   bind('compare-reference-trigger',()=>{
     if(compareReferenceMenu.matches(':popover-open')){compareReferenceMenu.hidePopover();return;}
-    openCurvePopover(compareReferenceTrigger,compareReferenceMenu,true);
-    compareReferenceMenu.querySelector('select:not(:disabled)')?.focus({preventScroll:true});
+    compareReferenceMenu.showPopover({source:compareReferenceTrigger});
   });
   compareReferenceMenu.addEventListener('toggle',()=>
     compareReferenceTrigger.setAttribute('aria-expanded',String(compareReferenceMenu.matches(':popover-open'))));
@@ -1258,13 +1291,13 @@ function startStudio() {
   bind('compare-view-2',()=>chooseView(2));
   const isLegacy=()=>draft?.curveEnabled===true;
   const filters={
-    compressor:['Highlight Compressor','M3 19.5 C5 17 7 14 10 11 C13 8.5 17 7.5 21 6.5','Compress bright highlights above a soft knee'],
-    shadowLift:['Shadow Lift','M3 20 C5 14 8 11 13 9 L21 3','Lift shadows below a threshold with optional black lift'],
-    expansion:['Highlight Expansion','M3 20 C6 20 9 21 13 18 S18 10 21 6','Increase highlight separation progressively'],
-    lowShelf:['Low Shelf','M3 7 H8 C12 7 12.5 16 16.5 16 H21','Raise or lower shadows with a smooth transition'],
-    highShelf:['High Shelf','M3 16 H8 C12 16 12.5 7 16.5 7 H21','Raise or lower the bright range by a fixed gain'],
-    around:['Midtone Band','M3 16 C8 16 8.5 7 12 7 C15.5 7 16 16 21 16','Adjust a local range around a center'],
-    offset:['Luminance Offset','M3 20 L15 8 M8 20 L20 8 M16 17 V11 M13 14 H19','Shift the entire output curve by a fixed number of nits']
+    compressor:['Highlight Compressor','M2 20C8 14 9 8 15 6Q18 5 22 5','Compress bright highlights above a soft knee'],
+    shadowLift:['Shadow Lift','M2 19Q4 14 8 13T22 4','Lift shadows below a threshold with optional black lift'],
+    expansion:['Highlight Expansion','M2 20Q16 18 21 3','Increase highlight separation progressively'],
+    lowShelf:['Low Shelf','M2 7h5C12 7 12 17 17 17h5','Raise or lower shadows with a smooth transition'],
+    highShelf:['High Shelf','M2 17h5C12 17 12 7 17 7h5','Raise or lower the bright range by a fixed gain'],
+    around:['Midtone Band','M2 17C9 17 7 6 12 6S15 17 22 17','Adjust a local range around a center'],
+    offset:['Luminance Offset','M2 17L16 3M8 21L22 7','Shift the entire output curve by a fixed number of nits']
   };
   const legacyFilters={
     below:['Legacy Shadows',filters.lowShelf[1]],
@@ -1282,9 +1315,9 @@ function startStudio() {
       sliderLayoutFrame=0;
       for(const row of document.querySelectorAll('.tonal-row,#compressor-controls')){
         if(!row.getClientRects().length)continue;
-        const fields=[...row.querySelectorAll('.tonal-slider,.compressor-field:has(input[type=range])')];
+        const fields=[...row.querySelectorAll('.tonal-cell:has(.tonal-slider),.compressor-field:has(input[type=range])')];
         const compact=fields.some(field=>{
-          const number=field.querySelector('.tonal-number,.recipe-adjust');
+          const number=field.querySelector('.tonal-value,.recipe-adjust');
           const label=field.closest('.tonal-cell')?.querySelector('.tonal-field-label')??field.querySelector('label');
           const lineHeight=parseFloat(getComputedStyle(label).lineHeight);
           return field.clientWidth-number.offsetWidth<46||label.scrollWidth>label.clientWidth+1||
@@ -1315,6 +1348,11 @@ function startStudio() {
   const filterBlack=ref=>filtersUseSource(draft)||draft.route===2&&profileBases[2].some(([key,,peak])=>
     peak&&draft.advanced?.baseCurve===key)?0:ref.black;
   const toneLocked=()=>Boolean(selectedSlot||isLegacy()||toneBusy||circuitSwitching||pendingPreset('shadow')||pendingPreset('highlight'));
+  bind('fold-base',()=>{
+    const fold=$('fold-base');
+    fold.setAttribute('aria-expanded',String(fold.getAttribute('aria-expanded')!=='true'));
+    queueSliderLayout();
+  });
   function renderOutput(){
     if(!draft)return;
     const a=draft.advanced,number=$('output-peak-nits'),inherited=Boolean(a?.autoPeak);
@@ -1385,11 +1423,18 @@ function startStudio() {
     $('adaptation-speed-control').hidden=!speedAvailable;
     renderSpeed(a?.adaptationSpeed??1,!speedAvailable||toneLocked());
     queueSliderLayout();
+    const fold=$('fold-base');
+    if(fold.dataset.curve!==key){
+      fold.dataset.curve=key??'';
+      fold.setAttribute('aria-expanded','true');
+    }
+    fold.hidden=!hasTonal()||!$('base-fields').querySelector(':scope > :not(.output-peak-fields,[hidden])');
     const icon=$('base-compressor-icon');
     const baseGlyph=id=>!id||id===conversionIdentity?'M3 20 21 4':
-      id===libplaceboCompression?'M3 20 10 11 Q14 6 21 6 M12 14 Q17 10 21 10':
-      id===dynamicCompression?'M3 20C9 10 13 5 21 5 M10 15Q16 9 21 9':
-      id===st2094?'M3 20 10 12Q14 7 21 7':
+      id===libplaceboCompression?'M2 21L8 12C12 6 14 4 22 4':
+      id===dynamicCompression?filters.compressor[1]:
+      id===adaptativeHdr?'M2 21Q8 5 22 3M2 21Q17 19 22 3':
+      id===st2094?'M2 21L13 10Q16 7 22 7':
       id==='bt2408'?'M3 20 14 5H21':
       id==='sdr-reference'?'M3 20L11 10Q14 5 21 5':
       id==='sdr-bright-room'?'M3 20Q7 6 21 5':
@@ -1446,9 +1491,11 @@ function startStudio() {
       filterIcon(baseGlyph(key))+'<span>'+esc(selectedLabel)+'</span></button>';
     const staticOptions=choices.slice(0,-1).filter(([id])=>!isDynamicBase(id)).map(baseOption).join('');
     const dynamicOptions=choices.filter(([id])=>isDynamicBase(id)).map(baseOption).join('');
-    const options=staticOptions+savedOption+baseOption(choices.at(-1))+dynamicOptions;
+    const options='<div class="base-group"><div class="dynamic-base-group" role="presentation">'+esc(t('Fixed'))+'</div>'+
+      staticOptions+savedOption+baseOption(choices.at(-1))+'</div>'+
+      (dynamicOptions?'<div class="base-group">'+dynamicOptions+'</div>':'');
     if(baseOptionsMenu.dataset.options!==options){
-      baseOptionsMenu.innerHTML=options;baseOptionsMenu.dataset.options=options;
+      baseOptionsMenu.innerHTML=sheetHeading('base-curve-options','Base mapping')+options;baseOptionsMenu.dataset.options=options;
     }
     const label=basePicker.querySelector('span');
     if(label.textContent!==selectedLabel)label.textContent=selectedLabel;
@@ -1482,7 +1529,15 @@ function startStudio() {
     }catch(e){if(draft===origin&&version===draftVersion)toneFeedback='Change refused · '+e.message;}
     finally{toneBusy=false;if(draft){renderOutput();renderQuick();renderLive();}}
   }
+  function paintRange(slider){
+    const span=Number(slider.max)-Number(slider.min);
+    const position=span>0?(slider.valueAsNumber-Number(slider.min))/span*100:0;
+    slider.style.setProperty('--progress',position+'%');
+  }
+  $('editor').addEventListener('input',e=>{if(e.target.type==='range')paintRange(e.target);});
   function syncBaseSteps(input,value=input.valueAsNumber){
+    const slider=input.closest('.compressor-field')?.querySelector('input[type=range]');
+    if(slider)paintRange(slider);
     for(const button of input.closest('.recipe-adjust').querySelectorAll('[data-base-step]'))
       button.disabled=input.disabled||!Number.isFinite(value)||
         (button.dataset.baseStep==='1'?value>=Number(input.max):value<=Number(input.min));
@@ -1835,8 +1890,7 @@ function startStudio() {
       const dormant=!legacy&&!offset&&range.enabled&&(range.anchorNits>=resolvedPeak||
         (range.anchorNits<=black&&!(zeroStart&&range.anchorNits===0)));
       return '<div class="tonal-row" data-range="'+index+'">'+
-        '<div class="tonal-identity"><button type="button" class="fold-band" aria-expanded="true" aria-label="'+label+'">'+
-        filterIcon(icon)+'</button><div>'+control('name','Name','<input type="text" placeholder="'+label+'" value="'+esc(range.name??'')+'"')+picker+'</div></div>'+
+        '<div class="tonal-identity">'+filterIcon(icon)+'<button type="button" class="fold-band" aria-expanded="true" aria-label="'+label+'"></button><div>'+control('name','Name','<input type="text" placeholder="'+label+'" value="'+esc(range.name??'')+'"')+picker+'</div></div>'+
         (offset?number('offsetNits','Offset',-10,10,'nits')+'<span class="tonal-empty"></span>':
           lift?number('anchorNits','Shadows up to',shadowLiftMin(black),nextNits(resolvedPeak,-1),'nits'):
           number('anchorNits',range.type==='around'?'Center':expansion?'Start at':'Threshold',zeroStart?0:.01,legacy?nextNits(draft.targetNits,-1):10000,'nits'))+
@@ -1867,12 +1921,15 @@ function startStudio() {
     return filter;
   }
   const studioZoom=()=>Number(getComputedStyle(document.documentElement).zoom)||1;
-  function openCurvePopover(toggle,menu,alignEnd=false){
+  function openCurvePopover(toggle,menu){
     const rect=toggle.getBoundingClientRect(),zoom=studioZoom();
     menu.style.maxHeight='';
     menu.showPopover({source:toggle});
-    if(menu===baseOptionsMenu)return;
-    const left=alignEnd?rect.right/zoom-menu.offsetWidth:rect.left/zoom;
+    if(menu===baseOptionsMenu&&matchMedia('(max-width:900px)').matches){
+      menu.style.left=menu.style.top='';
+      return;
+    }
+    const left=rect.left/zoom;
     menu.style.left=Math.max(8,Math.min(left,document.documentElement.clientWidth/zoom-menu.offsetWidth-8))+'px';
     const above=rect.top/zoom-8,below=(window.innerHeight-rect.bottom)/zoom-8;
     const up=below<menu.offsetHeight&&above>below;
@@ -1899,11 +1956,13 @@ function startStudio() {
     el.classList.toggle('has-tonal',tonal);
     if(tonal){
       if(!$('tonal-filters')){
-        el.innerHTML='<div class="tonal-panel"><h2 class="tonal-title">'+esc(t('Curve adjustments'))+'</h2><div id="recipe-slot"></div><div id="tonal-filters"></div></div>';
+        el.innerHTML='<div class="tonal-panel"><div id="recipe-slot"></div><div id="tonal-filters"></div></div>';
         $('recipe-slot').append(output);
       }
       const locked=toneLocked();
       const fields=$('tonal-filters');
+      fields.setAttribute('role','group');
+      fields.setAttribute('aria-label',t('Curve adjustments'));
       const folded=Array.from(fields.querySelectorAll('.fold-band'),b=>b.getAttribute('aria-expanded')==='false');
       fields.innerHTML=tonalRows(locked);
       fields.querySelectorAll('.fold-band').forEach((b,i)=>{
@@ -1942,10 +2001,21 @@ function startStudio() {
       block('highlight','Highlights',[['default','Default'],['soft','Soft highlights'],['detail','Highlight detail'],['custom','Custom']])+
       '<div class="legacy-tonal"><button id="use-tonal"'+(toneLocked()?' disabled':'')+'>Use tonal ranges…</button></div>';
   }
-  bind('add-tonal',async()=>{
-    if(!hasTonal()||draft.advanced.tonalRanges.length>=maxTonalFilters)return;
+  const filterMenu=$('add-filter-menu');
+  const availableFilter=type=>hasTonal()&&!toneLocked()&&draft.advanced.tonalRanges.length<maxTonalFilters&&
+    Object.hasOwn(filters,type)&&(type!=='shadowLift'||!draft.advanced.tonalRanges.some(r=>r.type===type));
+  filterMenu.addEventListener('beforetoggle',e=>{
+    if(e.newState!=='open')return;
+    filterMenu.innerHTML=sheetHeading(filterMenu.id,'Add adjustment')+Object.entries(filters)
+      .filter(([type])=>availableFilter(type)).map(([type,[label,icon]])=>
+        '<button type="button" data-add-filter="'+type+'">'+filterIcon(icon)+esc(t(label))+'</button>').join('');
+  });
+  bind('add-filter-menu',async e=>{
+    const type=e.target.closest('[data-add-filter]')?.dataset.addFilter;
+    if(!type||!availableFilter(type))return;
+    filterMenu.hidePopover();
     const ref=currentRef(),count=draft.advanced.tonalRanges.length;
-    await changeTone(candidate=>candidate.advanced.tonalRanges.push(makeFilter('around','',true,resolvedFilterPeak(ref),filterBlack(ref))));
+    await changeTone(candidate=>candidate.advanced.tonalRanges.push(makeFilter(type,'',true,resolvedFilterPeak(ref),filterBlack(ref))));
     if(draft?.advanced?.tonalRanges?.length===count+1)
       $('tonal-filters').querySelector('[data-range="'+count+'"] .fold-band')?.setAttribute('aria-expanded','true');
     queueSliderLayout();
@@ -2264,6 +2334,16 @@ function startStudio() {
   const graphScales=[1,5,10,20,50,80,100,120,150,200,300,400,600,800,1000,1500,2000,3000,4000,6000,10000];
   const graphInput=$('graph-input-zoom'),inputAuto=$('input-peak-auto'),inputManual=$('input-peak-manual');
   const graphButtons=['graph-neutral','legend-ref-1','legend-ref-2'];
+  for(const info of [$('scene-stats'),document.querySelector('.dtm-legend-references')])
+    $('graph-tools').append(info);
+  const compactLegend=matchMedia('(max-width:620px)');
+  function placeNeutral(){
+    const neutral=$('graph-neutral');
+    if(compactLegend.matches)$('graph-tools').append(neutral);
+    else $('legend-ref-1').before(neutral);
+  }
+  compactLegend.addEventListener('change',placeNeutral);
+  placeNeutral();
   const graphToggles=[true,true,true];
   let nearBlack=false,graphView='source';
   function renderInputPeak(input=inputPeakFor(draft)){
@@ -2326,7 +2406,13 @@ function startStudio() {
   bind('graph-near-black',()=>{
     nearBlack=!nearBlack;renderGraph();
   });
-  const simulateButton=$('simulate-peak'), simulatePopover=$('simulate-peak-popover');
+  const simulateButton=$('simulate-peak'), simulationPanel=$('peak-simulation');
+  const mobileGraph=matchMedia('(max-width:900px)');
+  function placeSimulation(){
+    $(mobileGraph.matches?'mobile-graph-settings':'desktop-graph-settings').before(simulateButton);
+  }
+  mobileGraph.addEventListener('change',placeSimulation);
+  placeSimulation();
   const simulatedPeak=$('simulated-peak'), simulatedValue=$('simulated-peak-value');
   let simulatedProfile, simulatedResult, simulationTimer=0, simulationPending, simulationBusy=false;
   const simulatedAverage=$('simulated-average'), simulatedAverageValue=$('simulated-average-value');
@@ -2334,12 +2420,18 @@ function startStudio() {
     return JSON.stringify([draftVersion,ref.black,ref.white,ref.peak,ref.domain,ref.circuit,ref.source,
       ref.dynamicPeak?.[1]]);
   }
+  function setSimulation(open){
+    simulationPanel.hidden=!open;
+    simulateButton.setAttribute('aria-expanded',String(open));
+  }
   bind('simulate-peak',()=>{
-    if(simulatePopover.matches(':popover-open'))simulatePopover.hidePopover();
-    else openCurvePopover(simulateButton,simulatePopover,true);
+    setSimulation(simulationPanel.hidden);
+    renderGraph();
   });
-  simulatePopover.addEventListener('toggle',event=>{
-    simulateButton.setAttribute('aria-expanded',String(event.newState==='open'));
+  simulationPanel.addEventListener('keydown',event=>{
+    if(event.key!=='Escape')return;
+    setSimulation(false);
+    simulateButton.focus({preventScroll:true});
     renderGraph();
   });
   simulatedPeak.addEventListener('input',renderGraph);
@@ -2347,9 +2439,9 @@ function startStudio() {
 
   function simulationPoints(dynamic,max,ref){
     const limit=Math.min(10000,Math.floor(max));
-    simulateButton.hidden=!dynamic||nearBlack||limit<2;
-    if(simulateButton.hidden&&simulatePopover.matches(':popover-open'))simulatePopover.hidePopover();
-    if(simulateButton.hidden||!simulatePopover.matches(':popover-open'))return null;
+    simulateButton.hidden=tab!=='tone'||!dynamic||nearBlack||limit<2;
+    if(simulateButton.hidden&&!simulationPanel.hidden)setSimulation(false);
+    if(simulationPanel.hidden)return null;
     const usesAverage=usesSceneAverage(draft.advanced?.baseCurve);
     $('simulation-average-field').hidden=!usesAverage;
     simulatedPeak.max=limit;
@@ -2386,7 +2478,7 @@ function startStudio() {
   }
 
   async function sampleSimulation({profile,ref,context,key,peak,average}){
-    if(page!=='editor'||tab!=='tone'||draft!==profile||!simulatePopover.matches(':popover-open'))return;
+    if(page!=='editor'||tab!=='tone'||draft!==profile||simulationPanel.hidden)return;
     const selectedAverage=usesSceneAverage(draft.advanced?.baseCurve)?simulatedAverage.value:0;
     if(simulationContext(currentRef())+':'+simulatedPeak.value+':'+selectedAverage!==key)return;
     simulationBusy=true;
@@ -2494,7 +2586,9 @@ function startStudio() {
     graphButtons.forEach((id,index)=>$(id).setAttribute('aria-pressed',String(graphToggles[index])));
     $('graph-near-black').setAttribute('aria-pressed',String(nearBlack));
     if(!Number.isFinite(max)||max<=0||!Number.isFinite(outputMax)||outputMax<=0){graph.replaceChildren();graphMarkup='';drawGraphHover=null;return;}
-    const layout=graphAxis(max,graph.clientWidth,matchMedia('(min-width:1201px) and (min-height:840px)').matches?graph.clientHeight:0,outputMax,languageTag);
+    const layout=graphAxis(max,graph.clientWidth,graph.clientHeight,outputMax,languageTag,true);
+    for(const id of ['desktop-graph-settings','mobile-graph-settings'])
+      $(id).textContent=num(max)+' '+t('nits');
     const {left,top,plotWidth:width,plotHeight:height,labels,inputLabels}=layout;
     const bottom=top+height,right=left+width;
     const x=v=>left+v/max*width,y=v=>bottom-v/outputMax*height;
@@ -2522,11 +2616,12 @@ function startStudio() {
     const composed=dynamic&&count>0;
     $('legend-editable').hidden=dynamic;
     $('legend-composed').hidden=!composed;
-    if(composed)$('legend-composed').textContent='DTM + '+count+' · '+t('Curve adjustments');
+    if(composed)$('legend-composed').textContent='DTM + '+count+' '+t(count===1?'filter':'filters');
     if(dynamic)
       $('scene-live-values').textContent=Number.isFinite(scenePeak)?num(Math.round(scenePeak))+' '+t('nits'):'—';
-    const outputLabelY=(top+bottom)/2;
-    svg+='<text x="12" y="'+outputLabelY+'" text-anchor="middle" transform="rotate(-90 12 '+outputLabelY+')">'+esc(outputLabel)+'</text><text x="'+(left+width/2)+'" y="'+(layout.height-6)+'" text-anchor="middle">'+esc(inputLabel)+'</text><line class="axis axis-output" x1="'+left+'" y1="'+top+'" x2="'+left+'" y2="'+bottom+'"/><line class="axis axis-input" x1="'+left+'" y1="'+bottom+'" x2="'+right+'" y2="'+bottom+'"/>';
+    graph.setAttribute('aria-label',inputLabel+' → '+outputLabel);
+    const outputLabelY=top+10;
+    svg+='<text class="axis-caption" transform="translate('+(left+16)+' '+outputLabelY+') rotate(-90)" text-anchor="end">'+esc(t('Nits output'))+'</text><text class="axis-caption" x="'+(right-8)+'" y="'+(bottom-8)+'" text-anchor="end">'+esc(t('Nits input'))+'</text><line class="axis axis-output" x1="'+left+'" y1="'+top+'" x2="'+left+'" y2="'+bottom+'"/><line class="axis axis-input" x1="'+left+'" y1="'+bottom+'" x2="'+right+'" y2="'+bottom+'"/>';
     const coordinates=points=>points.filter(p=>Array.isArray(p)&&p.length===2&&p.every(Number.isFinite)).map(p=>x(p[0]).toFixed(2)+','+y(p[1]).toFixed(2)).join(' ');
     svg+='<defs><clipPath id="curve-clip"><rect x="'+left+'" y="'+top+'" width="'+width+'" height="'+height+'"/></clipPath></defs><g clip-path="url(#curve-clip)">';
     const base=sourceAxis&&draft.advanced?.tonalRanges?.length?ctx?.basePoints:null;
@@ -2536,6 +2631,12 @@ function startStudio() {
     $('legend-dtm-base').hidden=!dynamicBase;
     $('legend-dtm-base').textContent=t('DTM only');
     $('graph-neutral').textContent=t(showBase&&!dynamicBase?'Base mapping':sourceAxis?'Neutral':'No adjustments');
+    if(points.length){
+      const wash=dynamic?'#a9d7f3':'#6ce797';
+      svg+='<defs><linearGradient id="curve-wash" x2="0" y2="1"><stop stop-color="'+wash+'" stop-opacity=".19"/>'+
+        '<stop offset="1" stop-color="'+wash+'" stop-opacity=".008"/></linearGradient></defs>'+
+        '<polygon fill="url(#curve-wash)" points="'+coordinates([[points[0][0],0],...points,[points[points.length-1][0],0]])+'"/>';
+    }
     if(dynamicBase&&points.length){
       svg+='<polygon class="dtm-filter-fill" points="'+coordinates([...points,...[...base].reverse()])+'"/>';
       svg+='<polyline class="dtm-base-line" points="'+coordinates(base)+'"/>';
@@ -2572,15 +2673,17 @@ function startStudio() {
           '<polyline class="curve-line outside-scene" points="'+coordinates([split,...after])+'"/>';
       }else svg+='<polyline class="curve-line" points="'+coordinates(points)+'"/>';
     }
+    let simulatedDot='';
     if(simulated?.length){
       const peak=simulation.peak,point=curvePointAt(simulated,peak);
       if(point){
         const trace=simulated.filter(p=>p[0]<peak);
-        svg+='<polyline class="simulated-curve" points="'+coordinates([...trace,point])+'"/>'+
-          '<circle class="simulated-dot" cx="'+x(peak)+'" cy="'+y(point[1])+'" r="3.25"/>';
+        svg+='<polyline class="simulated-curve" points="'+coordinates([...trace,point])+'"/>';
+        if(point[1]>=0&&point[1]<=outputMax)
+          simulatedDot='<circle class="simulated-dot" cx="'+x(peak)+'" cy="'+y(point[1])+'" r="3.25"/>';
       }
     }
-    svg+='</g>';
+    svg+='</g>'+simulatedDot;
     for(const [name,value] of Object.entries(previewMarkers)){
       if(!Number.isFinite(value)||value<=0||value>max)continue;
       const xx=x(value),rightSide=value>max*.65;
@@ -2612,7 +2715,7 @@ function startStudio() {
       readout.textContent=t('Peak')+' '+value;
       readout.title=(dynamic?t('DTM scene peak'):t('Peak brightness'))+
         (dynamic&&Number.isFinite(scene?.[2])?' · '+t('Average')+' '+num(scene[2])+' '+t('nits'):'');
-      svg+='<circle class="frame-peak-dot" cx="'+x(input).toFixed(2)+'" cy="'+y(output).toFixed(2)+'" r="3.25"><title>'+esc(value)+'</title></circle>';
+      svg+='<circle class="frame-peak-dot" cx="'+x(input).toFixed(2)+'" cy="'+y(output).toFixed(2)+'" r="4.5"><title>'+esc(value)+'</title></circle>';
     }else readout.textContent='';
     if(points.length){
       const badge='<g class="curve-hover-value"><rect width="124" height="22" rx="5"/><text x="62" y="15" text-anchor="middle"/></g>';
@@ -2637,7 +2740,7 @@ function startStudio() {
     const driver=d.requiresNonNeutral,owner=catalogue.descriptors[driver];
     return owner&&Math.fround(tweakValue(driver,owner))===owner.neutral
       ? 'Applies when '+title(driver)+' differs from '+decimalValue(owner.neutral)
-      : d.units+' · neutral '+decimalValue(d.neutral);
+      : (d.units?d.units+' · ':'')+'neutral '+decimalValue(d.neutral);
   }
   function tweakSupported(k){
     if(live&&dynamic?.available&&state.playback?.circuit===editCircuit)
@@ -2649,9 +2752,9 @@ function startStudio() {
     el.hidden=tab!=='calibration'||!a;
     if(el.hidden)return;
     const ref=currentRef(),attrs=toneLocked()?' disabled':'';
-    const reference=(key,label,value,manual,effective,max)=>'<div class="ref"><label class="slider-line">'+label+
+    const reference=(key,label,value,manual,effective,max)=>'<div class="ref"><label class="slider-line">'+esc(t(label))+
       '<select data-reference-mode="'+key+'"'+attrs+' aria-label="'+label+' mode">'+
-      option('auto','Auto',!manual)+option('manual','Manual',manual)+'</select></label>'+
+      option('auto','Auto',!manual)+option('manual',t('Manual'),manual)+'</select></label>'+
       (manual?'<input type="number" step="any" min="0" max="'+max+'" aria-label="'+label+' in nits" data-reference="'+key+
         '" value="'+esc(key==='black'?sliderReadout(value,'blackNits'):decimalValue(value))+'"'+attrs+'>':'')+
       '<span>'+esc(key==='black'?(effective>0&&effective<.01?blackNits(effective):sliderReadout(effective,'blackNits')+' nits'):nits(effective))+'</span></div>';
@@ -2682,32 +2785,34 @@ function startStudio() {
   }));
   function renderTweaks(){
     const el=$('tweak-controls');if(tab==='tone'||!draft)return;
-    $('tweak-title').textContent=title(tab)+(selectedSlot?' · Editable values (read only)':'');
+    $('tweak-title').textContent=t(title(tab))+(selectedSlot?' · Editable values (read only)':'');
     renderReferenceControls();
     const fields=Object.entries(catalogue.descriptors).filter(([,d])=>d.stage===tab);
     el.innerHTML=fields.length?fields.map(([k,d])=>{
       const unsupported=!tweakSupported(k);
       if(k==='mapping'&&(draft.advanced||quickPending()||unsupported)){
         const help=draft.advanced||quickPending()?'This profile uses Quick tone mapping.':'Unavailable on this circuit.';
-        return '<div class="tweak-field"><span>'+esc(title(k))+'</span><small class="tweak-help">'+esc(help)+'</small></div>';
+        return '<div class="tweak-field"><span>'+esc(t(title(k)))+'</span><small class="tweak-help">'+esc(t(help))+'</small></div>';
       }
       const disabled=selectedSlot!==0||isLegacy()||unsupported;
       const attrs=' min="'+formatTweak(d.minimum)+'" max="'+formatTweak(d.maximum)+'" step="'+(d.discrete?1:'any')+'" data-tweak="'+esc(k)+'"'+(disabled?' disabled':'');
-      const value=tweakValue(k,d),display=sliderReadout(value,k),label=k==='gamma'?'Gamma Correction':title(k);
+      const value=tweakValue(k,d),display=sliderReadout(value,k),label=t(k==='gamma'?'Gamma Correction':title(k));
       const stepButton=(direction,caption,verb)=>'<button type="button" class="tweak-step" data-tweak-step="'+direction+'" data-tweak-key="'+esc(k)+'" aria-label="'+esc(t(verb)+' '+label)+'"'+(disabled||(direction<0?value<=d.minimum:value>=d.maximum)?' disabled':'')+'>'+caption+'</button>';
-      return '<div class="tweak-field"><label for="tweak-number-'+k+'">'+esc(label)+'</label>'+
+      return '<div class="tweak-field"><label title="'+esc(tweakHelp(d))+'" for="tweak-number-'+k+'">'+esc(label)+'</label>'+
         '<div class="tweak-track">'+stepButton(-1,'−','Decrease')+
         '<input type="range" id="tweak-range-'+k+'" aria-label="'+esc(label)+'"'+attrs+
         ' value="'+formatTweak(value)+'" aria-valuetext="'+display+'">'+stepButton(1,'+','Increase')+'</div>'+
         '<input type="number" id="tweak-number-'+k+'" aria-label="'+esc(label)+'"'+attrs+' value="'+display+'">'+
-        '<small class="tweak-help">'+esc(unsupported?'Unavailable on selected circuit':tweakHelp(d))+'</small></div>';
+        '<small class="tweak-help"'+(unsupported?'':' hidden')+'>'+esc(unsupported?'Unavailable on selected circuit':tweakHelp(d))+'</small></div>';
     }).join(''):'<p class="muted">No native descriptors reported.</p>';
+    for(const slider of el.querySelectorAll('input[type=range]'))paintRange(slider);
     const overrides=tab==='calibration'&&draft.advanced&&(draft.advanced.referenceWhiteNits>0||draft.blackNits>=0);
     $('reset-group').disabled=selectedSlot!==0||isLegacy()||(!fields.length&&!overrides);
     $('clf-controls').hidden=tab!=='calibration';
     if(tab==='calibration')$('clf-controls').innerHTML='<h2>CLF · 1D</h2><p class="muted">'+(draft.clf||draft.lut?'LUT imported into this profile.':'No CLF LUT in this profile.')+'</p><p class="muted">Only the native compatible 1D subset. A matching linear route, target and primaries contract is required.</p>'+
       (usesNativeBase(draft)?'<p class="muted">Select None under Base mapping to import CLF.</p>':'')+
       '<div class="actions"><button id="clf-import"'+(!circuit(editCircuit)?.lut||isLegacy()||usesNativeBase(draft)?' disabled':'')+'>Import CLF</button><button id="clf-lut"'+(!row.id||dirty||!(draft.clf||draft.lut)?' disabled':'')+'>Export LUT</button><button id="clf-calibration"'+(!row.id||dirty?' disabled':'')+'>Export calibration</button><button id="clf-clear"'+(isLegacy()||!(draft.clf||draft.lut)?' disabled':'')+'>Remove LUT</button></div>';
+    for(const node of all('#clf-controls p,#clf-controls button'))node.textContent=t(node.textContent);
     if(selectedSlot)all('#clf-controls button').forEach(b=>b.disabled=true);
   }
   function changeTweak(e){
@@ -2720,6 +2825,7 @@ function startStudio() {
     const display=sliderReadout(v,k),slider=$('tweak-range-'+k);
     $('tweak-number-'+k).value=display;
     slider.value=formatTweak(v);
+    paintRange(slider);
     slider.setAttribute('aria-valuetext',display);
     for(const button of $('tweak-number-'+k).closest('.tweak-field').querySelectorAll('[data-tweak-step]'))
       button.disabled=Number(button.dataset.tweakStep)<0?v<=d.minimum:v>=d.maximum;
@@ -2799,6 +2905,11 @@ function startStudio() {
   let presentedPlayback=null,playbackSection='';
   const playbackOpen=()=>playbackMenu.matches(':popover-open');
   function placePlaybackMenu(){
+    if(matchMedia('(max-width:900px)').matches){
+      playbackMenu.style.inset='';
+      playbackMenu.style.maxHeight='';
+      return;
+    }
     const anchor=$('playback-trigger').getBoundingClientRect(),zoom=studioZoom();
     playbackMenu.style.inset=Math.ceil(anchor.bottom/zoom+10)+'px '+Math.max(12,Math.round((document.documentElement.clientWidth-anchor.right)/zoom))+'px auto auto';
     playbackMenu.style.maxHeight=Math.max(100,(innerHeight-anchor.bottom)/zoom-22)+'px';
@@ -3180,7 +3291,7 @@ function startStudio() {
     $('adjusted').disabled=$('original').disabled;
     $('original').classList.toggle('selected',Boolean(present&&!adjusted));$('adjusted').classList.toggle('selected',Boolean(adjusted));
     $('original').setAttribute('aria-pressed',String(Boolean(present&&!adjusted)));$('adjusted').setAttribute('aria-pressed',String(Boolean(adjusted)));
-    $('adjusted').textContent='Adjusted';
+    $('adjusted').textContent=t('Adjusted');
     status('live-status',live?(waiting?(live.rejectedVersion===intentVersion?'Update refused · draft retained':'Pending · '+(live.receipt.reason||'Awaiting presentation')):adjusted?(selectedSlot?'Reference '+selectedSlot+' adjusted on TV':'Adjusted on TV'):'Original on TV'):'',Boolean(present));
     const canSave=!selectedSlot&&!isLegacy()&&!pending&&!saveBusy&&!liveBusy&&!openingEditor&&(!live||(adjusted&&!live.receipt.restoring));
     $('save-profile').disabled=profileChanged()||!canSave||!dirty&&!live;$('save-as').disabled=!canSave;
@@ -3490,6 +3601,12 @@ function startStudio() {
     $('studio-next-chapter').disabled=chapter.disabled||index===chapters.length-1;
     const timeline=$('timeline');
     if(!seekDragging&&document.activeElement!==timeline){timeline.max=p.duration||1;timeline.value=p.time||0;}
+    paintRange(timeline);
+    const stops=chapters.filter(c=>c.time>0&&c.time<p.duration).map(c=>{
+      const x=100*c.time/p.duration+'%';
+      return 'transparent calc('+x+' - 1px),#101b1c calc('+x+' - 1px) calc('+x+' + 1px),transparent calc('+x+' + 1px)';
+    });
+    timeline.style.setProperty('--chapters',stops.length?'linear-gradient(to right,'+stops.join(',')+')':'none');
     timeline.disabled=!(enabled&&p.canSeek&&p.duration>0);
     all('[data-play]').forEach(b=>{b.disabled=!enabled||(b.dataset.play==='pause'?!p.canPause:['back','forward'].includes(b.dataset.play)?!p.canSeek:false);if(b.dataset.play==='pause'){const label=t(p.paused?'Play':'Pause');b.dataset.paused=String(Boolean(p.paused));b.setAttribute('aria-label',label);b.title=label;}});
     $('more-player').disabled=!enabled;
@@ -3951,7 +4068,7 @@ function startStudio() {
   const systemReasons={'Unsupported update protocol':'32530','Below security floor':'32531',
     'Recovery policy must authorize the new security epoch':'32532','Revoked release':'32533','Already installed':'32534'};
   function releaseLabel(entry){
-    return [entry.version,t(entry.preview?'32511':'32510'),entry.action==='rollback'?t('32512'):''].filter(Boolean).join(' · ');
+    return [entry.version,t(entry.preview?'32511':'32510')].join(' · ');
   }
   function renderSystem(){
     if(page!=='system')return;
@@ -3976,7 +4093,7 @@ function startStudio() {
     if(!entry)return;
     const ready=systemState.ready?.id===entry.id&&systemState.ready.action===entry.action;
     const reason=entry.reason?t(systemReasons[entry.reason]||'32539'):'';
-    $('system-version-detail').textContent=[entry.archive_bytes?num(Math.round(entry.archive_bytes/1048576))+' MiB':'',reason].filter(Boolean).join(' · ');
+    $('system-version-detail').textContent=[entry.action==='rollback'?t('32512'):'',entry.archive_bytes?num(Math.round(entry.archive_bytes/1048576))+' MiB':'',reason].filter(Boolean).join(' · ');
     $('system-no-studio').hidden=entry.id!=='CB1-R1.4.1';
     $('system-release-notes').disabled=!String(entry.notes??'').trim();
     $('system-download').disabled=busy||Boolean(systemState.pending)||!entry.action;
@@ -4306,7 +4423,7 @@ function startStudio() {
     try{
       const source=logSource,r=await api('sharePrepare',{source});
       if(page!=='logs'||source!==logSource)return;
-      dialog('Create share link','<h3>Share '+esc(r.name)+' with LibreELEC’s paste service.</h3><p class="muted">Anyone with the link can read this log.</p><p class="muted">Review the log for private information before sharing.</p><div class="ref"><strong>'+esc(r.name)+'</strong><span>'+esc(r.length)+' bytes · frozen snapshot</span><span>'+esc(r.destination||'https://paste.libreelec.tv')+'</span></div>',
+      dialog('Create share link','<h3>'+esc(t('Share {file} with LibreELEC’s paste service.').replace('{file}',r.name))+'</h3><p class="muted">'+esc(t('Anyone with the link can read this log.'))+'</p><p class="muted">'+esc(t('Review the log for private information before sharing.'))+'</p><div class="ref"><strong>'+esc(r.name)+'</strong><span>'+esc(r.length)+' '+esc(t('bytes · frozen snapshot'))+'</span><span>'+esc(r.destination||'https://paste.libreelec.tv')+'</span></div>',
         'Create link',async()=>{
           const result=await api('shareCreate',{token:r.token,confirm:true});
           const url=new URL(result.url);if(url.protocol!=='https:'||url.hostname!=='paste.libreelec.tv')throw Error('Unexpected share service URL.');
@@ -4334,6 +4451,11 @@ function startStudio() {
   function showLoginFields(visible){
     for(const id of ['login-intro','login-form','login-help'])$(id).hidden=!visible;
     $('login-wait').hidden=visible;
+    if(visible){
+      $('studio-password').type='password';
+      $('login-reveal').setAttribute('aria-pressed','false');
+      $('login-reveal').setAttribute('aria-label',t('Show'));
+    }
   }
   function waitForStudioOwner(){
     if(ownerRecovering)return;
@@ -4409,7 +4531,8 @@ function startStudio() {
   bind('login-reveal',()=>{
     const field=$('studio-password'),visible=field.type==='password';
     field.type=visible?'text':'password';
-    $('login-reveal').textContent=visible?'Hide':'Show';
+    $('login-reveal').setAttribute('aria-pressed',String(visible));
+    $('login-reveal').setAttribute('aria-label',t(visible?'Hide':'Show'));
   });
   $('login-form').addEventListener('submit',async e=>{
     e.preventDefault();

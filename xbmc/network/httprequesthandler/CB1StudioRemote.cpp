@@ -150,6 +150,14 @@ Json RemoteAction(const Json& request)
   if (!player->IsPlayingVideo() || player->CurvePreviewToken() ||
       !request.contains("serial") || request["serial"] != player->PlaybackOpenSerial())
     return Failure("stale-player");
+  if (action == "audioReset" || action == "subsReset")
+  {
+    if (action == "audioReset")
+      player->SetAVDelay(0.0f);
+    else
+      player->SetSubTitleDelay(0.0f);
+    return accepted;
+  }
   if (action == "chapter")
   {
     if (!value.is_number_integer() || value < 1 || value > player->GetChapterCount() ||

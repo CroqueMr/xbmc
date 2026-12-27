@@ -24,6 +24,10 @@ inline constexpr std::array<std::string_view,26> SERVICE_OPERATIONS{
   "liveStart","liveUpdate","liveCompare","liveRestore","liveReceipt","liveSave"};
 inline constexpr std::array<std::string_view,18> STUDIO_OPERATIONS{
   "remoteState","remoteAction","remoteService","studioState","catalogue","capture","videoAnalyzer","playback","bypass","logRead","logDownload","sharePrepare","shareCreate","settingsRead","settingsApply","buildInfo","circuitChoices","circuitSwitch"};
+inline bool RemoteOperation(std::string_view op)
+{
+  return op == "remoteState" || op == "remoteAction" || op == "remoteService" || op == "playback";
+}
 inline bool ServiceOperation(std::string_view op)
 { return std::find(SERVICE_OPERATIONS.begin(),SERVICE_OPERATIONS.end(),op)!=SERVICE_OPERATIONS.end(); }
 inline bool AllowedOperation(std::string_view op)
