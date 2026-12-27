@@ -10,6 +10,53 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class NativeHDR10(unittest.TestCase):
+    def test_lookahead_reopens_after_the_last_picture_of_a_segment(self):
+        renderer = ROOT / "xbmc/cores/VideoPlayer/VideoRenderers"
+        header = (renderer / "HDR10AISource.h").read_text()
+        source = (renderer / "HDR10AISource.cpp").read_text()
+        current = header[header.index("  bool Current("):header.index("  bool OwnsPrediction(")]
+        end = source[source.index("void HDR10AISource::End()"):source.index("HDR10AISource::Decision HDR10AISource::Prediction(")]
+        program = r'''
+#include <cassert>
+namespace DVBRIDGE {
+struct SourceBinding { unsigned picture; };
+struct OutputPreferences {
+  unsigned revision = 1;
+  bool SameValues(const OutputPreferences&) const { return true; }
+};
+}
+void cb1_hdr10_ai_end(int* count) { ++*count; }
+struct HDR10AISource {
+  DVBRIDGE::OutputPreferences m_preferences;
+  unsigned m_lastSubmitted = 240;
+  bool m_ended = false;
+  int ends = 0;
+  int* m_context = &ends;
+  bool Active() const { return true; }
+  bool Matches(DVBRIDGE::SourceBinding) const { return true; }
+  void End();
+  @CURRENT@
+};
+@END@
+int main()
+{
+  HDR10AISource source;
+  assert(source.Current({241}, {}));
+  source.End();
+  source.End();
+  assert(source.ends == 1);
+  assert(source.Current({217}, {}));
+  assert(source.Current({240}, {}));
+  assert(!source.Current({241}, {}));
+  assert(!source.Current({240}, {2}));
+}
+'''.replace("@CURRENT@", current).replace("@END@", end)
+        with tempfile.TemporaryDirectory() as tmp:
+            binary = Path(tmp) / "lookahead-segment"
+            subprocess.run(["c++", "-std=c++20", "-x", "c++", "-", "-o", binary],
+                           input=program, text=True, check=True)
+            subprocess.run([binary], check=True)
+
     def test_shader_upscaler_preserves_limited_rgb(self):
         for backend in ("GL", "GLES"):
             with self.subTest(backend=backend):
@@ -67,7 +114,10 @@ int main()
   ready = true;
   assert(next() == wait);
   m_syncState = IDVDStreamPlayer::SYNC_INSYNC;
+  assert((next() == std::pair{1, 1ms}));
+  m_outputSate = OUTPUT_NORMAL;
   assert(next() == ordinary);
+  m_outputSate = OUTPUT_AGAIN;
   ready = false;
   m_syncState = IDVDStreamPlayer::SYNC_STARTING;
   m_picture.videoBuffer = false; // A flush released the pending picture.

@@ -50,7 +50,9 @@ public:
   bool ResetPending() const { return m_resetPending; }
   bool Current(DVBRIDGE::SourceBinding binding, const DVBRIDGE::OutputPreferences& preferences) const
   {
-    return Matches(binding) && preferences.revision == m_preferences.revision &&
+    // A renderer change can retain the stream and policy across two analysis segments.
+    return Matches(binding) && (!m_ended || binding.picture <= m_lastSubmitted) &&
+        preferences.revision == m_preferences.revision &&
         preferences.SameValues(m_preferences);
   }
   bool OwnsPrediction(DVBRIDGE::SourceBinding binding, const cb1_ai_identity& presented) const
@@ -115,6 +117,7 @@ private:
   double m_origin{}, m_jobPts{};
   bool m_active{}, m_job{}, m_fallback{}, m_resetPending{}, m_paused{};
   bool m_metadataOnly{};
+  bool m_ended{};
   const char* m_diagnosticStage{"none"};
   cb1_ai_status m_diagnosticStatus{CB1_AI_READY};
   bool m_diagnosticFailure{};

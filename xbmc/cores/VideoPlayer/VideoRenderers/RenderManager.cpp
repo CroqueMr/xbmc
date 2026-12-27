@@ -126,8 +126,11 @@ void CRenderManager::SetVideoSettings(const CVideoSettings& settings)
   }
 }
 
-bool CRenderManager::Configure(const VideoPicture& picture, float fps, unsigned int orientation, int buffers)
+bool CRenderManager::Configure(const VideoPicture& picture, float fps, unsigned int orientation,
+                               int buffers, bool* retryAfterSync)
 {
+  if (retryAfterSync)
+    *retryAfterSync = false;
 
   // check if something has changed
   {
@@ -165,18 +168,34 @@ bool CRenderManager::Configure(const VideoPicture& picture, float fps, unsigned 
   {
     std::unique_lock lock(m_presentlock);
     XbmcThreads::EndTime<> endtime(5000ms);
+#ifdef CB1_HAS_HDR10_AI
+    // The decoder cannot supply the next lookahead picture until Configure returns.
+    m_aiDraining = true;
+#endif
     m_forceNext = true;
-    while (m_presentstep != PRESENT_IDLE)
+    while (m_presentstep != PRESENT_IDLE && !endtime.IsTimePast())
     {
-      if(endtime.IsTimePast())
+#ifdef CB1_HAS_HDR10_AI
+      // Only the video worker can consume GENERAL_RESYNC after the first presentation.
+      if (retryAfterSync && !m_showVideo && m_aiGuiReady && m_pRenderer &&
+          m_pRenderer->HDR10AILookahead())
       {
-        CLog::Log(LOGWARNING, "CRenderManager::Configure - timeout waiting for state");
-        m_forceNext = false;
-        return false;
+        *retryAfterSync = true;
+        break;
       }
+#endif
       m_presentevent.wait(lock, endtime.GetTimeLeft());
     }
     m_forceNext = false;
+#ifdef CB1_HAS_HDR10_AI
+    m_aiDraining = false;
+#endif
+    if (m_presentstep != PRESENT_IDLE)
+    {
+      if (!retryAfterSync || !*retryAfterSync)
+        CLog::Log(LOGWARNING, "CRenderManager::Configure - timeout waiting for state");
+      return false;
+    }
   }
 
   {
@@ -517,7 +536,7 @@ bool CRenderManager::ExecuteHDR10AIQueuePreparation(
   const bool lookahead = renderer->HDR10AILookahead();
   const auto generation = m_aiQueueGeneration;
   const double startPts = m_Queue[queue.front()].pts + m_Queue[queue.front()].duration;
-  auto preparation = renderer->CaptureHDR10AIQueue(queue,m_aiEnd,paused,deadline);
+  auto preparation = renderer->CaptureHDR10AIQueue(queue, m_aiEnd || m_aiDraining, paused, deadline);
   m_aiStartupBuffered = preparation.buffered;
   if (preparation.execute)
   {
@@ -656,6 +675,7 @@ void CRenderManager::ResetHDR10AIQueue()
   }
   m_aiStartPts = DVD_NOPTS_VALUE;
   m_aiEnd = false;
+  m_aiDraining = false;
   m_aiQueueReady = true;
   m_aiFullscreenRequested = m_aiGuiReady = m_aiFullscreenWanted = false;
 }
