@@ -27,7 +27,7 @@ int main()
   neutral[126] = 0x48;
   neutral[127] = 0xb1;
 
-  auto check = [&](bool enabled, bool joc, const auto& expected, bool atmos = false)
+  auto check = [](auto& input, bool enabled, bool joc, const auto& expected, bool atmos = false)
   {
     CAEStreamParser parser;
     parser.SetExpectedType(CAEStreamInfo::STREAM_TYPE_EAC3);
@@ -35,9 +35,9 @@ int main()
     parser.SetAtmosDialnorm(atmos);
     uint8_t* output = nullptr;
     unsigned int size = 0;
-    for (unsigned int offset = 0; offset < packet.size() && !size; offset += 16)
+    for (unsigned int offset = 0; offset < input.size() && !size; offset += 16)
     {
-      assert(parser.AddData(packet.data() + offset, 16, &output, &size) == 16);
+      assert(parser.AddData(input.data() + offset, 16, &output, &size) == 16);
     }
     assert(size == expected.size());
     assert(std::equal(expected.begin(), expected.end(), output));
@@ -49,22 +49,22 @@ int main()
     {
       assert(report.level == 27);
       // A damaged dependent rolls back the independent substream too.
-      assert(report.applied == (expected[5] != packet[5]));
+      assert(report.applied == !std::equal(expected.begin(), expected.end(), input.begin()));
     }
     parser.Reset();
     assert(report.field == Field::NONE);
     delete[] output;
   };
-  check(false, false, packet);
-  check(true, true, packet);
-  check(true, false, neutral);
+  check(packet, false, false, packet);
+  check(packet, true, true, packet);
+  check(packet, true, false, neutral);
   auto neutralAtmos = packet;
   std::copy_n(neutral.begin(), 64, neutralAtmos.begin());
-  check(false, true, neutralAtmos, true);
-  check(false, false, packet, true);
+  check(packet, false, true, neutralAtmos, true);
+  check(packet, false, false, packet, true);
   packet.back() ^= 1;
-  check(true, false, packet);
-  check(false, true, packet, true);
+  check(packet, true, false, packet);
+  check(packet, false, true, packet, true);
 
   // Standalone 5.1 with a second primary for lookahead. Rewriting the first
   // would produce the sync word 0x0b77 as CRC without the reserved-bit escape.
@@ -76,5 +76,26 @@ int main()
   neutral[61] = 1;
   neutral[62] = 0x8b;
   neutral[63] = 0x72;
-  check(true, false, std::span(neutral).first(64));
+  check(packet, true, false, std::span(neutral).first(64));
+
+  // Blu-ray 7.1 at 48 kHz: 640 kb/s AC-3 core plus 256 kb/s E-AC-3
+  // dependent carrying the side and rear channels (chanmap 0x1a00).
+  std::array<uint8_t, 3584> bluray{0x0b, 0x77, 0xfc, 0x2c, 0x24, 0x40, 0xeb, 0xd8};
+  const uint8_t surround[]{0x0b, 0x77, 0x41, 0xff, 0x3c, 0x86, 0xe0, 0x11, 0xa0};
+  std::copy_n(surround, sizeof(surround), bluray.begin() + 2560);
+  bluray[3582] = 0xa8;
+  bluray[3583] = 0x20;
+  auto neutralBluray = bluray;
+  neutralBluray[2] = 0x29;
+  neutralBluray[3] = 0x79;
+  neutralBluray[7] = 0xf8;
+  neutralBluray[2565] = 0x87;
+  neutralBluray[3582] = 0x11;
+  neutralBluray[3583] = 0xbc;
+  check(bluray, false, false, bluray);
+  check(bluray, false, false, bluray, true);
+  check(bluray, true, true, bluray);
+  check(bluray, true, false, neutralBluray);
+  bluray.back() ^= 1;
+  check(bluray, true, false, bluray);
 }
