@@ -474,7 +474,7 @@ bool CRenderManager::PrepareHDR10AILookahead(std::unique_lock<CCriticalSection>&
   // Reuse only existing slots whose renderer fence has already completed.
   if (m_pRenderer->HDR10AILookahead()) ReleaseDiscardedBuffers(true);
   auto queue = m_queued;
-  const bool paused = m_pRenderer->HDR10AILookahead() && m_showVideo &&
+  bool paused = m_pRenderer->HDR10AILookahead() && m_showVideo &&
       m_aiStartPts != DVD_NOPTS_VALUE && m_dvdClock.IsPaused();
   const bool pending = m_presentstep == PRESENT_FRAME &&
       (m_pRenderer->HDR10AIFramePending()
@@ -483,6 +483,12 @@ bool CRenderManager::PrepareHDR10AILookahead(std::unique_lock<CCriticalSection>&
 #endif
       );
   const bool selected = m_presentstep == PRESENT_FLIP && m_pRenderer->HDR10AILookahead();
+#ifdef HAVE_DVBRIDGE
+  // Recaching can stop the clock between priming and selecting the same first picture.
+  if (paused && selected && m_aiQueueReady && !m_aiGuiReady &&
+      !m_pRenderer->HDR10AIFrameCommitted() && CServiceBroker::GetDataCacheCore().GetSpeed() == 1.0f)
+    paused = false;
+#endif
   // A seek can retain the old scanout, but only the new queue may prime AI.
   if (m_aiStartPts != DVD_NOPTS_VALUE && (paused || pending || selected))
     queue.push_front(m_presentsource);
