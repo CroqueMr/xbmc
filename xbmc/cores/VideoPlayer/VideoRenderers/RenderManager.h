@@ -153,6 +153,7 @@ public:
   bool GetHDR10AIStartTime(double& pts);
   bool PrepareHDR10AIStartup(bool fullscreen);
   bool HDR10AIPriming();
+  bool HDR10AIReprimingBuffered();
   bool HDR10AIStartupBuffered();
   void EndHDR10AIQueue();
   void ResetHDR10AIQueue();
@@ -223,6 +224,8 @@ protected:
   bool m_aiQueuePreparationStale{};
   bool m_aiSameInputReconfigure{};
   bool m_aiStartupBuffered{};
+  bool m_aiSwitchPriming{};
+  bool m_aiSwitchPreparing{};
   bool m_aiFullscreenRequested{},m_aiGuiReady{},m_aiFullscreenWanted{};
   double m_aiStartPts{DVD_NOPTS_VALUE};
 #endif

@@ -2819,17 +2819,18 @@ bool CWinSystemGbmGLContext::RetainNativeDVOutput(const VideoPicture& picture)
 bool CWinSystemGbmGLContext::RetainHDR10DVOutput(const VideoPicture& picture)
 {
   // Source format and policy can change independently of the current scanout.
-  if (picture.hdrType != StreamHdrType::HDR_TYPE_HDR10 || picture.doviSourceInfo.profile ||
+  const bool plus = picture.hdrType == StreamHdrType::HDR_TYPE_HDR10PLUS;
+  if ((!plus && picture.hdrType != StreamHdrType::HDR_TYPE_HDR10) || picture.doviSourceInfo.profile ||
       !picture.stereoMode.empty() || !picture.doviSourceBinding.Valid() ||
       !m_dvState.Captured() || m_dvSelection.route != DVBRIDGE::OutputRoute::NativeDV ||
       m_dvStopPending || m_dvEndPending || m_dvActivating || m_dvRecoveryPending ||
       m_dvOrdinaryFrame || HasPendingDVOutputSurface() || !HDR10AIFrameCommitted())
     return false;
-  const auto preferences = DVBRIDGE::FrameOutputSettings();
+  const auto preferences = DVBRIDGE::FrameOutputSettings(plus);
   const auto mode = preferences.hdr10Source;
-  if ((mode != DVBRIDGE::HDR10SourceMode::ReferenceDV &&
-       mode != DVBRIDGE::HDR10SourceMode::EnhancedDV) ||
-      !m_dvContext->HDR10AI().Current(m_aiActivation, preferences))
+  const bool compatible = plus ? mode == DVBRIDGE::HDR10SourceMode::HDR10PlusDV :
+      mode == DVBRIDGE::HDR10SourceMode::ReferenceDV || mode == DVBRIDGE::HDR10SourceMode::EnhancedDV;
+  if (!compatible || !m_dvContext->HDR10AI().Current(m_aiActivation, preferences))
     return false;
 
   // Keep the accepted framebuffer and connector state, while resetting
