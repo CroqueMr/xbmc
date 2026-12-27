@@ -29,11 +29,13 @@ async function fixture(t) {
   await page.route(studio + '**', async route => {
     const file = route.request().url().slice(studio.length);
     if (file === 'login') return route.fulfill({json: {ok: true}});
-    if (file !== 'api') {
+    if (file !== 'api' && file !== 'remote/api') {
       const asset = file === 'remote/' ? 'remote.html' : file || 'index.html';
       return route.fulfill({path: path.join(assets, asset)});
     }
     const {op, command, start} = route.request().postDataJSON();
+    if (op.startsWith('remote')) assert.equal(file, 'remote/api');
+    if (file === 'remote/api') assert.ok(['remoteAction','remoteService','remoteState','playback'].includes(op));
     const key = command || op;
     requests.push(key);
     const status = failures.get(key);
@@ -70,7 +72,7 @@ test('Studio and Remote serialize reads and actions on the single Kodi owner', a
   const {page, requests} = await fixture(t);
   const overlaps = [];
   let busy;
-  await page.route(studio + 'api', async route => {
+  await page.route(studio + '**api', async route => {
     const {op} = route.request().postDataJSON();
     if (!['studioState', 'catalogue', 'circuitChoices', 'remoteState', 'remoteAction'].includes(op))
       return route.fallback();
@@ -84,8 +86,8 @@ test('Studio and Remote serialize reads and actions on the single Kodi owner', a
   await page.waitForSelector('#profile-name');
   await page.goto(studio + 'remote/');
   await page.waitForSelector('main [data-do=info]');
-  await page.waitForRequest(r => r.url() === studio + 'api' && r.postDataJSON().op === 'remoteState');
-  const done = page.waitForResponse(r => r.url() === studio + 'api' && r.request().postDataJSON().op === 'remoteAction');
+  await page.waitForRequest(r => r.url() === studio + 'remote/api' && r.postDataJSON().op === 'remoteState');
+  const done = page.waitForResponse(r => r.url() === studio + 'remote/api' && r.request().postDataJSON().op === 'remoteAction');
   await page.click('main [data-do=info]');
   await done;
   assert.equal(requests.filter(key => key === 'remoteAction').length, 1);
@@ -112,6 +114,13 @@ test('Remote return survives login and interrupted reads without overwriting a n
   failures.set('profile', 401);
   await page.click('dialog a[href="/cb1/"]');
   await page.fill('#studio-password', 'test');
+  const reveal = page.locator('#login-reveal');
+  assert.equal(await reveal.locator('svg').count(), 1);
+  for (const type of ['text', 'password']) {
+    await reveal.click();
+    assert.equal(await page.getAttribute('#studio-password', 'type'), type);
+    assert.equal(await page.inputValue('#studio-password'), 'test');
+  }
   failures.set('profile', 503);
   await page.click('#login-submit');
   await page.waitForSelector('#tweak-number-contrast');
@@ -180,10 +189,10 @@ test('Remote leaves the controls when Kodi disables the shared setting', async t
   await page.goto(studio + 'remote/');
   await page.click('[data-do=tracks]');
   failures.set('remoteState', 404);
-  await page.waitForSelector('#login:not([hidden])');
+  await page.waitForSelector('#reconnect:not([hidden])');
+  assert.equal(await page.locator('input[type=password]').count(), 0);
   assert.equal(await page.isVisible('dialog'), false);
-  assert.match(await page.textContent('#feedback'), /CB1 Studio & Remote/);
-  assert.equal(await page.isVisible('#reconnect'), false);
+  assert.match(await page.textContent('#reconnect'), /CB1 Studio & Remote/);
 });
 
 test('Remote keeps LG optional and targets the paired display', async t => {
@@ -193,7 +202,7 @@ test('Remote keeps LG optional and targets the paired display', async t => {
   const address = '192.168.1.10';
   const context = [address, 'hdmi2', 'cinema'];
   const changes = [];
-  await page.route(studio + 'api', async route => {
+  await page.route(studio + 'remote/api', async route => {
     const req = route.request().postDataJSON();
     if (req.op !== 'remoteService' || req.command === 'poster') return route.fallback();
     const {command, value} = req;
@@ -216,7 +225,8 @@ test('Remote keeps LG optional and targets the paired display', async t => {
   await page.click('[data-do=settings]');
   assert.equal(await page.isVisible('main [data-do=power]'), false);
   await page.check('[data-config=enabled]');
-  await page.click('[data-do=discover]');
+  await page.waitForSelector('#devices button');
+  assert.match(await page.innerText('#devices'), /192\.168\.1\.10/);
   await page.click('#devices button');
   await page.click('dialog [data-do=tv]');
   await page.press('[data-control=backlight]', 'ArrowRight');
@@ -237,8 +247,68 @@ test('Remote keeps LG optional and targets the paired display', async t => {
   assert.equal(tv.enabled, false);
 });
 
+test('LG discovery is optional and a manual LAN address survives failed pairing', async t => {
+  const {page} = await fixture(t);
+  await page.setViewportSize({width: 360, height: 740});
+  await page.addInitScript(() => localStorage.setItem('cb1-studio-language', 'fr_FR'));
+  const tv = {enabled: false, pending: false, paired: false, address: ''};
+  const attempts = [];
+  let scans = 0;
+  await page.route(studio + 'remote/api', async route => {
+    const {op, command, value} = route.request().postDataJSON();
+    if (op !== 'remoteService' || command === 'poster') return route.fallback();
+    if (command === 'configure') tv.enabled = value;
+    if (command === 'discover') {
+      scans++;
+      if (scans === 1) return route.fulfill({json: {ok: true, devices: []}});
+      return route.fulfill({json: {ok: false, reason: 'service-unavailable'}});
+    }
+    if (command === 'pair') {
+      attempts.push(value);
+      if (attempts.length === 1) return route.fulfill({json: {ok: false, reason: 'tv-offline'}});
+      tv.pending = true;
+    }
+    if (command === 'cancelPair') tv.pending = false;
+    return route.fulfill({json: {ok: true, ...tv}});
+  });
+  await page.goto(studio+'remote/');
+  await page.click('[data-do=settings]');
+  await page.waitForSelector('[data-config=enabled]');
+  assert.equal(scans, 0);
+  await page.check('[data-config=enabled]');
+  await page.getByText(/Aucune TV trouvée/).waitFor();
+  await page.hover('#pair button');
+  assert.equal(await page.locator('#pair button').evaluate(el => getComputedStyle(el).backgroundColor),
+    'rgb(144, 239, 177)');
+  if (process.env.CB1_UI_SCREENSHOTS)
+    await page.screenshot({path: path.join(process.env.CB1_UI_SCREENSHOTS, 'lg-pairing.png')});
+  assert.equal(scans, 1);
+  const field = page.getByLabel('Adresse IP de la TV');
+  await field.fill('10.0.0.36');
+  await page.click('[data-do=discover]');
+  await page.getByText(/Recherche indisponible/).waitFor();
+  assert.equal(await field.inputValue(), '10.0.0.36');
+  for (const invalid of ['127.0.0.1','192.168.0.300','8.8.8.8','172.32.0.1','192.168.0.1:3001']) {
+    await field.fill(invalid);
+    await page.click('#pair button');
+    assert.equal(await field.evaluate(el => el.validity.valid), false);
+  }
+  assert.deepEqual(attempts, []);
+  await field.fill('172.16.0.35');
+  await field.press('Enter');
+  await page.waitForSelector('#feedback:text-is("TV indisponible")');
+  assert.equal(await field.inputValue(), '172.16.0.35');
+  await page.click('#pair button');
+  await page.getByText(/Acceptez la demande/).waitFor();
+  assert.deepEqual(attempts, ['172.16.0.35','172.16.0.35']);
+  await page.click('[data-do=cancelPair]');
+  assert.equal(await field.inputValue(), '172.16.0.35');
+  assert.equal(await page.evaluate(() => document.querySelector('dialog section').scrollWidth <=
+    document.querySelector('dialog section').clientWidth), true);
+});
+
 test('Responsive Studio preserves all tabs and puts the analyzer at the bottom', async t => {
-  const {page, player} = await fixture(t);
+  const {page, player, requests} = await fixture(t);
   const screens = process.env.CB1_UI_SCREENSHOTS;
   for (const [width, height] of [[1440,900],[820,1180],[390,844]]) {
     await page.setViewportSize({width,height});
@@ -246,6 +316,16 @@ test('Responsive Studio preserves all tabs and puts the analyzer at the bottom',
     await page.waitForSelector('#profile-name');
     await page.waitForSelector('#playback-trigger');
     assert.equal(await page.textContent('#playback-input'), player.title);
+    await page.click('#studio-navigation');
+    const language=await page.locator('#studio-language').boundingBox();
+    const logout=await page.locator('#sign-out').boundingBox();
+    assert.ok(language.x+language.width<=logout.x && Math.abs(language.y-logout.y)<1);
+    await page.keyboard.press('Escape');
+    await page.click('#playback-trigger');
+    const fields=await page.locator('#playback-menu .playback-field:visible').evaluateAll(rows=>
+      rows.map(row=>row.children[1].getBoundingClientRect().x));
+    assert.ok(fields.length>=2 && Math.max(...fields)-Math.min(...fields)<1);
+    await page.keyboard.press('Escape');
     const checkWidth = async () => {
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 2));
     };
@@ -266,8 +346,29 @@ test('Responsive Studio preserves all tabs and puts the analyzer at the bottom',
     for (const button of ['#export-json','#remove-profile','#restore','#save-as'])
       assert.equal(await page.isVisible(button),true);
     await page.keyboard.press('Escape');
+    const shortcuts=page.locator('.scope-shortcuts button:visible');
+    assert.equal(await shortcuts.count(),width>900?4:0);
+    if(width>900){
+      assert.ok(!requests.includes('videoAnalyzer'));
+      const targets=['analyzer-histogram-scale','analyzer-scale','waveform-view','analyzer-domain'];
+      for(const [index,id] of targets.entries()){
+        await shortcuts.nth(index).click();
+        assert.equal(await shortcuts.count(),0);
+        assert.equal(await page.evaluate(()=>document.activeElement.id),id);
+        assert.equal(await page.locator('.analyzer-chart:visible').count(),4);
+        await page.click('#analyzer-toggle');
+      }
+    }
     await page.click('#analyzer-toggle');
     assert.equal(await page.isVisible('#analyzer-body'),true);
+    const tabs = await page.isVisible('.scope-tabs');
+    assert.equal(await page.isVisible('.analyzer-chart:first-child header h3'), !tabs);
+    assert.ok(await page.isVisible('#analyzer-histogram-scale'));
+    assert.ok(await page.evaluate(() => {
+      const first = document.querySelector('#analyzer-highlight-mask');
+      const peak = document.querySelector('#analyzer-input-peak');
+      return Boolean(first.compareDocumentPosition(peak) & Node.DOCUMENT_POSITION_FOLLOWING);
+    }));
     if (screens) await page.screenshot({path:path.join(screens,'v28-'+width+'-analyzer.png')});
     await page.click('#analyzer-toggle');
     assert.equal(await page.isVisible('#analyzer-body'),false);
@@ -287,25 +388,60 @@ test('Responsive Studio preserves all tabs and puts the analyzer at the bottom',
 
 test('Remote keeps the compact strip and the native context action in idle and playback', async t => {
   const {page,player,requests} = await fixture(t);
+  player.canPause = true;
   const screens = process.env.CB1_UI_SCREENSHOTS;
   await page.setViewportSize({width:390,height:844});
   await page.goto(studio+'remote/');
   await page.waitForSelector('main [data-do=toggle]');
   assert.equal(await page.locator('main nav button[data-do=pad] span').isVisible(),false);
   assert.equal(await page.locator('main [data-do=toggle]').evaluate(el=>getComputedStyle(el).backgroundColor),'rgba(0, 0, 0, 0)');
-  if (screens) await page.screenshot({path:path.join(screens,'v28-390-remote.png')});
+  const checkTransport = async container => {
+    const sizes = await page.locator(container+' .transport :is([data-do=toggle],[data-do=stop]) path')
+      .evaluateAll(paths => paths.map(path => {
+        const {width, height} = path.getBoundingClientRect();
+        return [width, height, getComputedStyle(path).strokeWidth];
+      }));
+    assert.equal(sizes.length, 2);
+    assert.deepEqual(sizes[0],sizes[1]);
+  };
+  for (const [width,height] of [[1440,900],[844,390],[390,844]]) {
+    await page.setViewportSize({width,height});
+    await checkTransport('main');
+    if (screens) await page.screenshot({path:path.join(screens,'v28-'+width+'-remote.png')});
+  }
   await page.click('main [data-do=pad]');
   await page.waitForSelector('dialog .wheel');
+  await checkTransport('dialog');
   await page.click('dialog [data-do=context]');
   await page.click('dialog [data-do=close]');
   player.playing=false;
   await page.waitForSelector('main .wheel');
   assert.equal(await page.locator('main nav button[data-do=context]').count(),0);
-  const done=page.waitForRequest(r=>r.url()===studio+'api'&&r.postDataJSON().op==='remoteAction'&&r.postDataJSON().action==='context');
+  const done=page.waitForRequest(r=>r.url()===studio+'remote/api'&&r.postDataJSON().op==='remoteAction'&&r.postDataJSON().action==='context');
   await page.locator('main [data-do=ok]').click({delay:650});
   await done;
   if (screens) await page.screenshot({path:path.join(screens,'v28-390-idle.png')});
 });
+test('Remote keeps the selected track panel open when changing or resetting delay', async t => {
+  const {page,player} = await fixture(t);
+  player.audio=[{index:0,name:'English'}];
+  await page.setViewportSize({width:390,height:844});
+  await page.goto(studio+'remote/');
+  await page.click('main [data-do=tracks]');
+  for (const key of ['audio','subs']) {
+    await page.click('[data-do=tracksTab-'+key+']');
+    const pane=page.locator('dialog [data-track='+key+']');
+    const original=await pane.elementHandle();
+    for (const suffix of ['Later','Earlier','Reset']) {
+      const action=key+suffix;
+      const request=page.waitForRequest(r=>r.url()===studio+'remote/api'&&r.postDataJSON().action===action);
+      await pane.locator('[data-do='+action+']').click();
+      assert.equal((await request).postDataJSON().serial,player.serial);
+      assert.ok(await original.isVisible());
+    }
+  }
+});
+
 test('Dynamic source graph, base picker and adjustment sliders remain available on a phone', async t => {
   const {page,profile} = await fixture(t);
   profile.advanced.baseCurve='dynamic-compression';
@@ -331,6 +467,59 @@ test('Dynamic source graph, base picker and adjustment sliders remain available 
   await page.waitForSelector('#curve-graph .dtm-base-line');
   assert.equal(await page.isVisible('#legend-dtm-base'),true);
   assert.equal(await page.locator('#curve-graph .dtm-filter-fill').count(),1);
+  assert.deepEqual(await page.locator('#curve-graph .axis-caption').allTextContents(),['Nits output','Nits input']);
+  assert.ok((await page.locator('.mobile-view-segments').boundingBox()).height<=34);
+  assert.equal(await page.locator('#base-compressor-icon svg path').getAttribute('d'),'M2 20C8 14 9 8 15 6Q18 5 22 5');
+  // The graph must remain readable while a simulated peak is being edited.
+  await page.click('#simulate-peak');
+  await page.waitForSelector('#curve-graph .simulated-dot');
+  const firstPeak=await page.locator('.simulated-dot').getAttribute('cx');
+  const preview=page.waitForRequest(r=>r.url()===studio+'api'&&r.postDataJSON().op==='previewQuick'&&
+    r.postDataJSON().dynamicPeakNits?.[0]===450);
+  await page.locator('#simulated-peak').fill('450');
+  await preview;
+  await page.waitForFunction(x=>document.querySelector('.simulated-dot')?.getAttribute('cx')!==x,firstPeak);
+  assert.equal(await page.isVisible('#graph-tools'),false);
+  assert.ok(await page.isVisible('#fold-base'));
+  await page.click('#fold-base');
+  assert.equal(await page.getAttribute('#fold-base','aria-expanded'),'false');
+  assert.equal(await page.isVisible('#dynamic-compression-controls'),false);
+  for(const id of ['#base-curve','#output-peak-nits','#simulated-peak','.tonal-row .fold-band'])
+    assert.ok(await page.locator(id).first().isVisible());
+  await page.click('#fold-base');
+  assert.ok(await page.isVisible('#dynamic-compression-controls'));
+  assert.ok(await page.evaluate(()=>document.querySelector('#peak-simulation').getBoundingClientRect().top>=
+    document.querySelector('#curve-graph').getBoundingClientRect().bottom));
+  await page.setViewportSize({width:1440,height:900});
+  // The moving selection is a separate layer behind the buttons.
+  for(const id of ['frame-crop','frame-fit']){
+    const option=page.locator('#'+id);
+    await option.hover();
+    await option.click();
+    assert.equal(await option.getAttribute('aria-pressed'),'true');
+    assert.ok(await option.evaluate(button=>{
+      const group=button.parentElement;
+      const marker=getComputedStyle(group,'::before');
+      return parseFloat(getComputedStyle(button).borderRadius)>=button.offsetHeight/2 &&
+        (marker.content==='none'||parseFloat(marker.borderRadius)>=parseFloat(marker.height)/2);
+    }));
+  }
+  await page.click('#fold-base');
+  assert.equal(await page.isVisible('#dynamic-compression-controls'),false);
+  assert.equal(await page.isVisible('#adaptation-speed-control'),false);
+  for(const id of ['#base-curve','#output-peak-nits','#simulated-peak','.tonal-row .fold-band'])
+    assert.ok(await page.locator(id).first().isVisible());
+  assert.equal(await page.locator('#simulated-peak').inputValue(),'450');
+  assert.equal(await page.isDisabled('#save-profile'),true);
+  await page.click('#simulate-peak');
+  assert.equal(await page.locator('.simulated-curve').count(),0);
+  await page.click('#fold-base');
+  assert.ok(await page.isVisible('#dynamic-compression-controls'));
+  await page.setViewportSize({width:390,height:844});
+  await page.click('#add-tonal');
+  assert.equal(await page.locator('#add-filter-menu:popover-open [data-add-filter]').count(),7);
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('.tonal-row').count(),2);
   await page.click('#mobile-graph-settings');
   for(const control of ['#graph-source','#graph-output','#input-peak-auto','#input-peak-manual','#graph-input-zoom','#graph-near-black'])
     assert.equal(await page.isVisible(control),true);
@@ -338,6 +527,8 @@ test('Dynamic source graph, base picker and adjustment sliders remain available 
   await page.click('#base-curve');
   await page.waitForSelector('#base-curve-options:popover-open');
   assert.ok(await page.locator('#base-curve-options svg').count()>0);
+  assert.match(await page.locator('#base-curve-options').evaluate(menu=>
+    getComputedStyle(menu,'::backdrop').backdropFilter), /blur/);
   await page.keyboard.press('Escape');
   for(const id of ['#dynamic-compression-range-thresholdNits','#dynamic-compression-range-strength']){
     assert.equal(await page.isVisible(id),true);
@@ -350,8 +541,24 @@ test('Dynamic source graph, base picker and adjustment sliders remain available 
   const sliders=page.locator('.tonal-row input[type=range]');
   assert.ok(await sliders.count()>0);
   assert.ok(await sliders.first().isVisible());
+  for(const slider of await page.locator('.tonal-row input[type=range]:visible').all()){
+    const aligned=await slider.evaluate(input=>{
+      const label=input.closest('.tonal-cell').querySelector('.tonal-field-label').getBoundingClientRect();
+      const rail=input.getBoundingClientRect();
+      return rail.x>label.right && label.top<rail.bottom && label.bottom>rail.top;
+    });
+    assert.ok(aligned);
+  }
   if(process.env.CB1_UI_SCREENSHOTS){
     if(await folded.count()===1)await page.locator('.tonal-row .fold-band[aria-expanded=true]').first().click();
     await page.screenshot({path:path.join(process.env.CB1_UI_SCREENSHOTS,'v28-390-dynamic.png'),fullPage:true});
   }
+  await page.click('#add-tonal');
+  await page.click('[data-add-filter="shadowLift"]');
+  await page.waitForSelector('[data-range="2"] .fold-band[aria-expanded=true]');
+  await page.click('#add-tonal');
+  assert.equal(await page.locator('#add-filter-menu [data-add-filter="shadowLift"]').count(),0);
+  await page.click('[data-add-filter="compressor"]');
+  await page.waitForSelector('[data-range="3"] .fold-band[aria-expanded=true]');
+  assert.equal(await page.isVisible('#add-tonal'),false);
 });

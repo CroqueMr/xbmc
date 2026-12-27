@@ -3,6 +3,7 @@
 
 const paths = {
   down: 'M6 9l6 6 6-6',
+  refresh: 'M20 5v6h-6M20 11a8 8 0 1 0-1.6 6',
   up: 'M6 15l6-6 6 6',
   left: 'M15 6l-6 6 6 6',
   right: 'M9 6l6 6-6 6',
@@ -11,7 +12,7 @@ const paths = {
   home: 'M3 10.3 10.8 3.5q1.2-1 2.4 0l7.8 6.8V19a2 2 0 0 1-2 2h-4.5v-6a1 1 0 0 0-1-1h-3a1 1 0 0 0-1 1v6H5a2 2 0 0 1-2-2Z',
   more: 'M5 12h.1M12 12h.1M19 12h.1',
   close: 'M6 6l12 12M6 18L18 6',
-  pause: 'M6 4h3v16H6zM15 4h3v16h-3z',
+  pause: 'M5 5h4v14H5zM15 5h4v14h-4z',
   play: 'M6 4l14 8-14 8Z',
   stop: 'M7 5h10q2 0 2 2v10q0 2-2 2H7q-2 0-2-2V7q0-2 2-2Z',
   prev: 'M5 5v14M19 5L8 12l11 7z',
@@ -50,7 +51,7 @@ document.documentElement.lang = t('en','fr');
 function icon(key) {
   if (key === 'analyzer')
     return '<svg aria-hidden="true" viewBox="0 0 30 24"><path d="M3 9v6 M9 5v14 M15 2v20 M21 5v14 M27 9v6"/></svg>';
-  return `<svg aria-hidden="true" viewBox="0 0 24 24"><path d="${paths[key]}"/>${
+  return `<svg aria-hidden="true" data-icon="${key}" viewBox="0 0 24 24"><path d="${paths[key]}"/>${
     key.endsWith('10') ? '<text x="12" y="16">10</text>' : key==='screen' ? '<text x="12" y="13.5">LG</text>' : ''}</svg>`;
 }
 function button(action, key, label, caption = false, extra = '') {
@@ -63,24 +64,20 @@ const fmt = seconds => {
     [Math.floor(s/60)%60,s%60].map(n => String(n).padStart(2,'0')).join(':');
 };
 const main = $('main'), sheet = $('dialog'), body = $('dialog section');
-const login = $('#login');
-$('#password').placeholder = t('Studio password','Mot de passe Studio');
-$('#password').setAttribute('aria-label',$('#password').placeholder);
-$('#login button').textContent = t('Sign in','Connexion');
 
 let state = {}, player = {}, tv = {}, screen = '', trail = [];
+let pairAddress = '';
 let timer, messageTimer, active = true, updating = false, refreshingTV = false;
 let serviceReady = false, volumeTarget = '', titleKey, nextTV = 0;
 const paired = () => tv.enabled && tv.paired;
 const errors = {
-  'invalid-password': t('Incorrect password','Mot de passe incorrect'),
-  'login-limited': t('Try again later','Réessayez dans quelques instants'),
   'stale-player': t('Playback changed','La lecture a changé'),
   'keyboard-unavailable': t('Open the Kodi keyboard first','Ouvrez d’abord le clavier dans Kodi'),
   'passthrough': t('Volume controlled by the receiver','Volume géré par l’ampli'),
   'not-supported': t('Unavailable on this TV','Indisponible sur ce téléviseur'),
   'picture-changed': t('TV settings changed. Refresh first.','Les réglages ont changé. Actualisez la page.'),
   'not-confirmed': t('Change not confirmed by TV','Modification non confirmée par la TV'),
+  'forget-first': t('Forget the previous TV before pairing another one.','Oubliez la TV précédente avant d’en associer une autre.'),
   'pair-refused': t('Pairing declined','Association refusée'),
   'tv-changed': t('Check the TV and pair again','Vérifiez la TV et renouvelez l’association'),
   'mac-required': t('Enter the TV MAC address to wake it','Ajoutez l’adresse MAC de la TV pour la réveiller'),
@@ -97,7 +94,7 @@ function notify(message) {
   messageTimer = setTimeout(() => feedback.hidePopover(), 3200);
 }
 function report(error) {
-  if (active || error.message !== 'signed-out')
+  if (active || error.message !== 'unavailable')
     notify(errors[error.message] || t('Unable to complete the action','Action impossible'));
 }
 function reconnecting(waiting) {
@@ -115,7 +112,7 @@ function reconnecting(waiting) {
   }
   if (waiting) release();
 }
-function signOut() {
+function unavailable(message) {
   active = false;
   clearTimeout(timer);
   closeSheet();
@@ -123,32 +120,29 @@ function signOut() {
   main.hidden = true;
   main.innerHTML = '';
   player = state = tv = {};
+  pairAddress = '';
   displayedTV = undefined;
   serviceReady = false;
   volumeTarget = '';
   titleKey = undefined;
   query = '';
   results = [];
-  login.hidden = false;
-  $('#password').focus();
+  $('#reconnect').hidden = false;
+  $('#reconnect span').textContent = message;
 }
-async function post(path, payload) {
-  const response = await fetch('/cb1/'+path, {
-    method:'POST', credentials:'same-origin', cache:'no-store',
-    headers:{'Content-Type':'application/json', Authorization:''},
+async function post(payload) {
+  const response = await fetch('/cb1/remote/api', {
+    method:'POST', credentials:'omit', cache:'no-store',
+    headers:{'Content-Type':'application/json'},
     body:JSON.stringify(payload), signal:AbortSignal.timeout(6000)
   });
-  if (response.status === 404) {
-    signOut();
-    notify(t('Enable CB1 Studio & Remote in Kodi Settings.', 'Activez CB1 Studio & Remote dans les paramètres de Kodi.'));
-    throw Error('signed-out');
-  }
-  if (response.status === 401 && path !== 'login') {
-    signOut();
-    throw Error('signed-out');
+  if ([401,403,404].includes(response.status)) {
+    unavailable(response.status === 404
+      ? t('Enable CB1 Studio & Remote in Kodi Settings.', 'Activez CB1 Studio & Remote dans les paramètres de Kodi.')
+      : t('Connect to Kodi’s local network.', 'Connectez-vous au réseau local de Kodi.'));
+    throw Error('unavailable');
   }
   const data = await response.json();
-  if (data.reason === 'studio-session-required') { signOut(); throw Error('signed-out'); }
   if (!response.ok || !data.ok) throw Error(data.reason || 'disconnected');
   return data;
 }
@@ -156,10 +150,10 @@ async function post(path, payload) {
 let ownerTail = Promise.resolve();
 function api(op, args = {}) {
   const request = {version:1,op,...args};
-  if (op === 'remoteService') return post('api',request);
+  if (op === 'remoteService') return post(request);
   const next = ownerTail.then(() => {
     if (!active || (main.inert && op !== 'remoteState')) throw Error('disconnected');
-    return post('api',request);
+    return post(request);
   });
   ownerTail = next.catch(() => {});
   return next;
@@ -167,16 +161,6 @@ function api(op, args = {}) {
 const service = (command, args) => api('remoteService',{command,...args});
 const native = (action, value) => api('remoteAction',{serial:player.serial,action,value});
 const playback = (action, value) => api('playback',{serial:player.serial,action,value});
-login.onsubmit = async event => {
-  event.preventDefault();
-  try {
-    await post('login',{password:$('#password').value});
-    login.reset();
-    login.hidden = true;
-    active = true;
-    start();
-  } catch (error) { report(error); }
-};
 
 const labels = {
   back:t('Back','Retour'), home:t('Home','Accueil'), tracks:t('Tracks','Pistes'),
@@ -231,7 +215,6 @@ function render() {
     }
   }
   main.hidden = false;
-  login.hidden = true;
 }
 const chapterIndex = () => (player.chapters || []).findLastIndex(c => c.time <= player.time+.05);
 function fill(el) {
@@ -279,9 +262,9 @@ function refresh() {
     seek.max = Math.ceil(player.duration);
     seek.value = player.time;
     fill(seek);
-    $('.times time').textContent = fmt(player.time);
+    $('.times time').textContent = fmt(player.time).padStart(8,'00:');
   }
-  $('.times time:last-child').textContent = fmt(player.duration);
+  $('.times time:last-child').textContent = '−'+fmt(player.duration-player.time).padStart(8,'00:');
   const i = chapterIndex();
   $('.times div').hidden = !player.chapters?.length || !player.canSeek;
   const jump = $('[data-do=chapters]');
@@ -325,15 +308,21 @@ function openSheet(name, push = true) {
   showBody();
   if (!sheet.open) sheet.showModal();
   if (name === 'keyboard' && state.keyboard) $('#sendText').focus();
+  if (name === 'settings' && $('#devices')) discoverTVs();
 }
+let trackTab = 'audio';
 function tracks() {
-  return ['audio','subs'].map(key => {
+  const keys = ['audio','subs'];
+  const tabs = keys.map(key => button('tracksTab-'+key,'',labels[key],false,
+    'aria-pressed="'+(trackTab === key)+'"')).join('');
+  return '<div class="segments">'+tabs+'</div>'+keys.map(key => {
     const audio = key === 'audio', items = audio ? player.audio : player.subtitles;
-    return `<h3>${labels[key]}</h3>${audio ? '' : row('subOff',t('Off','Désactivés'))}
+    return `<div data-track="${key}" ${key === trackTab ? '' : 'hidden'}>${audio ? '' : row('subOff',t('Off','Désactivés'))}
       ${items.map(item => row(key+'-'+item.index,item.name,[item.language,item.codec,
         item.channels && item.channels+' ch',item.forced && t('Forced','Forcés'),item.sdh && 'SDH'].filter(Boolean).join(' · '))).join('')}
       ${items.length ? `<div class="row">${t('Delay','Décalage')}${button(key+'Earlier','less','−')}
-        <output data-delay="${key}"></output>${button(key+'Later','add','+')}</div>` : ''}`;
+        <output data-delay="${key}"></output>${button(key+'Later','add','+')}</div>
+        ${button(key+'Reset','',t('Reset delay','Réinitialiser le décalage'))}` : ''}</div>`;
   }).join('');
 }
 function syncTracks() {
@@ -362,9 +351,9 @@ function showBody() {
         <a class="row" href="/cb1/">${icon('adjust')}CB1 Studio ${icon('right')}</a>`;
       break;
     case 'keyboard':
-      body.innerHTML = `<form id="typing"><input maxlength="256" type="text" id="sendText" required
+      body.innerHTML = `<form id="typing"><label for="sendText">${t('Type in Kodi','Saisie sur Kodi')}</label><input maxlength="256" type="text" id="sendText" required
         autocomplete="off" placeholder="${t('Type in Kodi','Écrire dans Kodi')}">
-        <button class="primary">${t('Send','Envoyer')}</button></form>
+        <button class="primary">${t('Send to Kodi','Envoyer à Kodi')}</button></form>
         <p id="keyboardNote">${errors['keyboard-unavailable']}</p>`;
       break;
     case 'pad':
@@ -376,7 +365,8 @@ function showBody() {
       break;
     case 'library':
       body.innerHTML = `<label class="search">${icon('search')}<input id="query" type="search" maxlength="120"
-        value="${safe(query)}" placeholder="${t('Search your library','Rechercher dans la bibliothèque')}"></label>
+        value="${safe(query)}" aria-label="${t('Search your library','Rechercher dans la bibliothèque')}"
+        placeholder="${t('Search','Rechercher')}"></label>
         <div class="segments">${button('movie','',t('Movies','Films'))}
           ${button('episode','',t('Episodes','Épisodes'))}</div><div id="results"></div>`;
       search();
@@ -451,17 +441,56 @@ function selectItem(index) {
 const option = (v, label, active) => `<option value="${safe(v)}"${active ? ' selected' : ''}>${safe(label)}</option>`;
 const toggle = (name, label) => `<label class="row">${label}<input type="checkbox" data-config="${name}"
     role="switch" ${tv[name] ? 'checked' : ''}></label>`;
+async function discoverTVs() {
+  const devices = $('#devices');
+  const scan = $('[data-do=discover]');
+  if (!devices || scan.disabled) return;
+  scan.disabled = true;
+  devices.textContent = t('Searching the local network…','Recherche sur le réseau local…');
+  try {
+    const {devices: addresses} = await service('discover');
+    if (!devices.isConnected) return;
+    devices.innerHTML = addresses.map(ip => row('pair-'+ip, 'LG webOS', ip)).join('') ||
+      t('No TV found. Check that it’s on and connected to the same network.',
+        'Aucune TV trouvée. Vérifiez qu’elle est allumée et sur le même réseau.');
+  } catch {
+    devices.textContent = t('Search unavailable. Enter the TV’s IP address.',
+      'Recherche indisponible. Saisissez l’adresse IP de la TV.');
+  } finally {
+    scan.disabled = false;
+  }
+}
+async function pairTV(address) {
+  if (busyTV) return;
+  const field = $('#address');
+  field.value = address;
+  const octets = address.split('.');
+  const valid = octets.length === 4 && octets.every(n => /^(0|[1-9][0-9]{0,2})$/.test(n) && +n <= 255);
+  const local = octets[0] === '10' || (octets[0] === '192' && octets[1] === '168') ||
+    (octets[0] === '172' && +octets[1] >= 16 && +octets[1] <= 31);
+  field.setCustomValidity(valid && local ? '' :
+    t('Enter the TV’s local IPv4 address.','Saisissez l’adresse IPv4 locale de la TV.'));
+  if (!field.reportValidity()) return;
+  pairAddress = address;
+  field.disabled = true;
+  $('#pair button').disabled = true;
+  return changeTV('pair', {value:address});
+}
 function settings() {
   let html = serviceReady ? toggle('enabled',t('Control an LG TV','Contrôler une TV LG')) :
     row('checkService',t('Reconnect','Reconnecter'),errors['service-unavailable']);
   if (tv.enabled) {
     if (tv.pending) {
-      html += '<p>'+t('Accept the request on the TV.','Acceptez la demande sur la TV.')+'</p>'+
+      html += '<h3>'+safe(['LG webOS',pairAddress || tv.address].filter(Boolean).join(' · '))+'</h3>'+
+        '<p>'+t('Accept the request on the TV.','Acceptez la demande sur la TV.')+'</p>'+
         row('cancelPair',t('Cancel','Annuler'));
     } else if (!paired() || tv.revoked) {
-      html += row('discover',t('Find a TV','Rechercher une TV'))+
-        `<div id="devices"></div><form id="pair"><input id="address" placeholder="192.168.1.20" required
-          aria-label="IP" autocomplete="off" inputmode="decimal" value="${safe(tv.address)}">
+      html += `<div class="lg-search"><h3>LG webOS</h3>
+        <button type="button" data-do="discover">${icon('refresh')}${t('Search','Rechercher')}</button></div>
+        <div id="devices" role="status"></div>
+        <label for="address">${t('TV IP address','Adresse IP de la TV')}</label>
+        <form id="pair"><input id="address" placeholder="192.168.1.20" required
+          autocomplete="off" inputmode="decimal" value="${safe(pairAddress || tv.address)}">
           <button class="primary">${t('Pair','Associer')}</button></form>`;
     } else {
       const ports = tv.inputs?.length ? tv.inputs : ['HDMI_1','HDMI_2','HDMI_3','HDMI_4'];
@@ -478,7 +507,7 @@ function settings() {
     }
     if (paired()) html += row('forget',t('Forget this TV','Oublier la TV'));
   }
-  return html + row('logout',t('Sign out','Se déconnecter'));
+  return html;
 }
 const controls = {
   backlight:t('OLED pixel brightness','Luminosité des pixels OLED'), contrast:t('Contrast','Contraste'),
@@ -488,6 +517,14 @@ const controls = {
   colorTemperature:t('Colour temperature','Température de couleur'),colorGamut:'Gamut',
   peakBrightness:t('Peak brightness','Pic de luminosité'),dynamicToneMapping:'Dynamic Tone Mapping',
   realCinema:'Real Cinema',noiseReduction:t('Noise reduction','Réduction du bruit'),truMotionMode:'TruMotion'
+};
+const pictureLabels = {
+  dolbyHdrCinema:t('Dolby Vision Cinema','Dolby Vision Cinéma'),
+  dolbyHdrCinemaBright:t('Dolby Vision Cinema Home','Dolby Vision Accueil cinéma'),
+  dolbyHdrStandard:'Dolby Vision Standard',
+  on:t('On','Activé'),off:t('Off','Désactivé'),auto:'Auto',
+  high:t('High','Élevé'),medium:t('Medium','Moyen'),low:t('Low','Faible'),
+  wide:t('Wide','Étendu'),native:t('Native','Natif')
 };
 // Bind edits to the mode and value shown when the panel opened.
 let displayedTV;
@@ -506,9 +543,13 @@ function picture(fine) {
       const c = tv.picture[key];
       if (!c) continue;
       const field = c.options ? `<select data-control="${key}">${c.options.map(v =>
-        option(v,v.replace(/([a-z])([A-Z])/g,'$1 $2'),v === c.value)).join('')}</select>` :
+        option(v,pictureLabels[v] || v.replace(/([a-z])([A-Z])/g,'$1 $2'),v === c.value)).join('')}</select>` :
         `<input type="range" min="${c.min}" max="${c.max}" value="${c.value}" data-control="${key}"><output>${c.value}</output>`;
-      html += `<label class="row picture">${controls[key]}${field}</label>`;
+      html += c.options ? `<label class="row picture">${controls[key]}${field}</label>` :
+        `<div class="row picture"><label for="picture-${key}">${controls[key]}</label>${
+          button('pictureStep-'+key+'-down','less','− '+controls[key])}${
+          field.replace('<input ', '<input id="picture-'+key+'" ')}${
+          button('pictureStep-'+key+'-up','add','+ '+controls[key])}</div>`;
     }
     if (!fine && keys.some(k => !quick.includes(k))) html += row('fine',labels.fine);
     if (!keys.length) html += '<p>'+t('Picture controls unavailable in this mode','Réglages d’image indisponibles dans ce mode')+'</p>';
@@ -521,6 +562,7 @@ let busyTV = false, configRevision = 0;
 async function syncTV() {
   if (!active || refreshingTV || busyTV) return;
   const revision = configRevision, pending = tv.pending, online = tv.online;
+  const wasReady = serviceReady, wasRevoked = tv.revoked, wasPaired = paired();
   refreshingTV = true;
   try {
     let data = await service(paired() || pending ? 'status' : 'config');
@@ -537,6 +579,7 @@ async function syncTV() {
   } catch (error) {
     if (revision !== configRevision) return;
     tv.online = false;
+    if (!wasReady && screen === 'settings') report(error);
     if (pending) {
       tv.pending = false;
       report(error);
@@ -545,8 +588,13 @@ async function syncTV() {
     refreshingTV = false;
   }
   if (!active || revision !== configRevision) return;
-  if ((screen === 'settings' && pending !== tv.pending) ||
-      (['tv','fine'].includes(screen) && online !== tv.online)) rerender();
+  if (paired() && !tv.pending && !tv.revoked) pairAddress = '';
+  if (screen === 'settings' && (wasReady !== serviceReady || pending !== tv.pending ||
+      wasPaired !== paired() || wasRevoked !== tv.revoked)) {
+    rerender();
+    if ((!wasReady || wasRevoked !== tv.revoked) && $('#devices')) discoverTVs();
+  }
+  if (['tv','fine'].includes(screen) && online !== tv.online) rerender();
   refresh();
 }
 async function changeTV(command, args) {
@@ -565,7 +613,10 @@ async function changeTV(command, args) {
       await native('wake');
       notify(t('Wake requested','Réveil demandé'));
     }
-    if (command === 'forget' || !tv.enabled) volumeTarget = '';
+    if (command === 'forget' || !tv.enabled) {
+      volumeTarget = '';
+      pairAddress = '';
+    }
     nextTV = Date.now()+1000;
     if (command === 'configure' && data.enabled && data.paired && !previous.enabled) nextTV = 0;
   } catch (error) {
@@ -576,6 +627,7 @@ async function changeTV(command, args) {
   } finally {
     busyTV = false;
     if (['tv','fine','settings'].includes(screen)) rerender();
+    if (command === 'configure' && !previous.enabled && tv.enabled && $('#devices')) discoverTVs();
     refresh();
   }
 }
@@ -592,23 +644,13 @@ async function action(key) {
   if (type === 'return') return goBack();
   if (type === 'close') return closeSheet();
   if (['keyboard','spaces','settings','tv','fine','pad','library','tracks','chapters'].includes(key)) {
+    if (key === 'tracks') trackTab = player.audio.length ? 'audio' : 'subs';
     if (key === 'settings' && !serviceReady) await syncTV();
     return openSheet(key);
   }
-  if (key === 'logout') {
-    await post('logout',{});
-    try { sessionStorage.removeItem('cb1-studio-remote-return'); } catch {}
-    return signOut();
-  }
-  if (key === 'checkService') { await syncTV(); return rerender(); }
-  if (key === 'discover') {
-    const devices = $('#devices');
-    devices.textContent = '…';
-    const result = await service('discover');
-    devices.innerHTML = result.devices.map(ip => row('pair-'+ip,ip)).join('') || t('No TV found','Aucune TV trouvée');
-    return;
-  }
-  if (type === 'pair') return changeTV('pair',{value:index});
+  if (key === 'checkService') return syncTV();
+  if (key === 'discover') return discoverTVs();
+  if (type === 'pair') return pairTV(index);
   if (['undo','input','forget','cancelPair','status'].includes(key)) return changeTV(key);
   if (key === 'power') return changeTV(tv.online ? 'standby' : 'wake');
   if (key === 'speaker') {
@@ -619,6 +661,20 @@ async function action(key) {
   if (key === 'mute') return volume('mute',!vol.muted);
   if (key === 'upVol' || key === 'downVol')
     return volume('volume',Math.max(0,Math.min(100,Math.round(vol.volume)+(key === 'upVol' ? 1 : -1))));
+  if (type === 'tracksTab') {
+    trackTab = index;
+    each('[data-track]',panel => panel.hidden = panel.dataset.track !== index);
+    each('.tracks .segments button',b => b.setAttribute('aria-pressed',String(b.dataset.do === key)));
+    return;
+  }
+  if (type === 'pictureStep') {
+    const input = $(`input[data-control="${index}"]`);
+    if (!input || input.disabled) return;
+    if (key.endsWith('-up')) input.stepUp(); else input.stepDown();
+    input.dispatchEvent(new Event('input',{bubbles:true}));
+    input.dispatchEvent(new Event('change',{bubbles:true}));
+    return;
+  }
   if (key === 'movie' || key === 'episode') { kind = key; return search(); }
   if (key === 'more') {
     const more = $('[data-do=more]');
@@ -672,6 +728,7 @@ document.addEventListener('click', event => {
   if (b && !b.disabled && !(held && event.detail && b.closest('.wheel'))) action(b.dataset.do).catch(report);
 });
 document.addEventListener('input', ({target:el}) => {
+  if (el.id === 'address') el.setCustomValidity('');
   if (el.id === 'query') {
     query = el.value;
     return search(250);
@@ -679,7 +736,7 @@ document.addEventListener('input', ({target:el}) => {
   if (el.type !== 'range') return;
   el.dataset.busy = '1';
   fill(el);
-  if (el.closest('.timeline')) $('.times time').textContent = fmt(+el.value);
+  if (el.closest('.timeline')) $('.times time').textContent = fmt(+el.value).padStart(8,'00:');
   else el.parentElement.querySelector('output').textContent = el.value;
   el.dataset.target ||= source();
 });
@@ -706,7 +763,7 @@ document.addEventListener('change', ({target:el}) => {
 sheet.addEventListener('submit', event => {
   event.preventDefault();
   if (event.target.id === 'typing') native('text',$('#sendText').value).then(closeSheet).catch(report);
-  if (event.target.id === 'pair') changeTV('pair',{value:$('#address').value.trim()}).catch(report);
+  if (event.target.id === 'pair') pairTV($('#address').value.trim()).catch(report);
 });
 sheet.addEventListener('cancel', event => { event.preventDefault(); goBack(); });
 sheet.addEventListener('click', event => { if (event.target === sheet) closeSheet(); });
