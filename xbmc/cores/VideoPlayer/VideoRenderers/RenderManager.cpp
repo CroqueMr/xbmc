@@ -2091,13 +2091,6 @@ void CRenderManager::PrepareNextRender()
   double renderPts = frameOnScreen;
   if (!isPaused)
     renderPts += m_displayLatency;
-#if defined(CB1_HAS_HDR10_AI) && defined(HAVE_DVBRIDGE) && defined(HAS_GLES)
-  // The synchronous switch page has no queue latency, but its first
-  // asynchronous successor needs one refresh to reach scanout.
-  if (m_aiSwitchPriming && !priming && generatedClock && !cb1Async && !isPaused &&
-      !m_forceNext && m_dvdClock.GetClockSpeed() == 1.0)
-    renderPts += frametime;
-#endif
 
   const double nextFramePts =
       m_dvdClock.GetClockSpeed() < 0 ? renderPts : m_Queue[m_queued.front()].pts;
