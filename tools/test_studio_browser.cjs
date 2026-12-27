@@ -236,3 +236,122 @@ test('Remote keeps LG optional and targets the paired display', async t => {
   await page.waitForSelector('main [data-do=power]', {state: 'hidden'});
   assert.equal(tv.enabled, false);
 });
+
+test('Responsive Studio preserves all tabs and puts the analyzer at the bottom', async t => {
+  const {page, player} = await fixture(t);
+  const screens = process.env.CB1_UI_SCREENSHOTS;
+  for (const [width, height] of [[1440,900],[820,1180],[390,844]]) {
+    await page.setViewportSize({width,height});
+    await page.goto(studio);
+    await page.waitForSelector('#profile-name');
+    await page.waitForSelector('#playback-trigger');
+    assert.equal(await page.textContent('#playback-input'), player.title);
+    const checkWidth = async () => {
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 2));
+    };
+    for (const tab of ['tone','luminance','color','calibration']) {
+      const tabButton = page.locator('[data-tab='+tab+']');
+      await tabButton.click();
+      await tabButton.hover();
+      assert.equal(await tabButton.evaluate(el=>getComputedStyle(el).backgroundColor),'rgba(0, 0, 0, 0)');
+      assert.equal(await tabButton.evaluate(el=>getComputedStyle(el).borderBottomColor),await tabButton.evaluate(el=>getComputedStyle(el).color));
+      assert.equal(await page.isVisible('#graph-panel'),tab==='tone');
+      assert.equal(await page.isVisible('#tone-controls'),tab==='tone');
+      assert.equal(await page.isVisible('#tweak-panel'),tab!=='tone');
+      await checkWidth();
+      if (screens) await page.screenshot({path:path.join(screens,'v28-'+width+'-'+tab+'.png')});
+    }
+    await page.click('[data-tab=tone]');
+    await page.click('#profile-more');
+    for (const button of ['#export-json','#remove-profile','#restore','#save-as'])
+      assert.equal(await page.isVisible(button),true);
+    await page.keyboard.press('Escape');
+    await page.click('#analyzer-toggle');
+    assert.equal(await page.isVisible('#analyzer-body'),true);
+    if (screens) await page.screenshot({path:path.join(screens,'v28-'+width+'-analyzer.png')});
+    await page.click('#analyzer-toggle');
+    assert.equal(await page.isVisible('#analyzer-body'),false);
+    if (width <= 900) {
+      const area = await page.locator('#video-analyzer').boundingBox();
+      assert.ok(area.y + area.height <= height + 2 && area.y + area.height >= height - 3);
+    }
+    for (const panel of ['assignments','playback-settings','display','logs','system']) {
+      await page.click('#studio-navigation');
+      await page.click('[data-page='+panel+']');
+      await page.waitForSelector('#'+panel,{state:'visible'});
+      await checkWidth();
+      if (screens) await page.screenshot({path:path.join(screens,'v28-'+width+'-'+panel+'.png')});
+    }
+  }
+});
+
+test('Remote keeps the compact strip and the native context action in idle and playback', async t => {
+  const {page,player,requests} = await fixture(t);
+  const screens = process.env.CB1_UI_SCREENSHOTS;
+  await page.setViewportSize({width:390,height:844});
+  await page.goto(studio+'remote/');
+  await page.waitForSelector('main [data-do=toggle]');
+  assert.equal(await page.locator('main nav button[data-do=pad] span').isVisible(),false);
+  assert.equal(await page.locator('main [data-do=toggle]').evaluate(el=>getComputedStyle(el).backgroundColor),'rgba(0, 0, 0, 0)');
+  if (screens) await page.screenshot({path:path.join(screens,'v28-390-remote.png')});
+  await page.click('main [data-do=pad]');
+  await page.waitForSelector('dialog .wheel');
+  await page.click('dialog [data-do=context]');
+  await page.click('dialog [data-do=close]');
+  player.playing=false;
+  await page.waitForSelector('main .wheel');
+  assert.equal(await page.locator('main nav button[data-do=context]').count(),0);
+  const done=page.waitForRequest(r=>r.url()===studio+'api'&&r.postDataJSON().op==='remoteAction'&&r.postDataJSON().action==='context');
+  await page.locator('main [data-do=ok]').click({delay:650});
+  await done;
+  if (screens) await page.screenshot({path:path.join(screens,'v28-390-idle.png')});
+});
+test('Dynamic source graph, base picker and adjustment sliders remain available on a phone', async t => {
+  const {page,profile} = await fixture(t);
+  profile.advanced.baseCurve='dynamic-compression';
+  profile.advanced.dynamicCompression={thresholdNits:25,strength:.8};
+  profile.advanced.autoPeak=false;
+  profile.advanced.tonalRanges=[
+    {name:'Midtones',type:'around',anchorNits:120,gainStops:.5,widthStops:2,shape:'standard',enabled:true},
+    {name:'Shadows',type:'lowShelf',anchorNits:5,gainStops:.5,widthStops:1.5,shape:'standard',enabled:true}
+  ];
+  await page.route(studio+'api', async route=>{
+    const req=route.request().postDataJSON();
+    if(req.op!=='previewQuick')return route.fallback();
+    const base=[[0,0],[120,120],[500,400],[1000,600]];
+    const points=[[0,0],[120,155],[500,455],[1000,600]];
+    return route.fulfill({json:{ok:true,version:1,scope:'source-to-output-luminance',
+      points,sourcePoints:points,basePoints:base,outputPoints:[[0,0],[120,155],[600,600]],
+      sourcePeakNits:1000,resolvedPeakNits:600,gainScale:1,dynamicPeakNits:[850,80],
+      bases:[{key:'dynamic-compression',enabled:true},{key:'hdr-compressor',enabled:true}]}});
+  });
+  await page.setViewportSize({width:390,height:844});
+  await page.goto(studio);
+  await page.waitForSelector('#profile-name');
+  await page.waitForSelector('#curve-graph .dtm-base-line');
+  assert.equal(await page.isVisible('#legend-dtm-base'),true);
+  assert.equal(await page.locator('#curve-graph .dtm-filter-fill').count(),1);
+  await page.click('#mobile-graph-settings');
+  for(const control of ['#graph-source','#graph-output','#input-peak-auto','#input-peak-manual','#graph-input-zoom','#graph-near-black'])
+    assert.equal(await page.isVisible(control),true);
+  await page.keyboard.press('Escape');
+  await page.click('#base-curve');
+  await page.waitForSelector('#base-curve-options:popover-open');
+  assert.ok(await page.locator('#base-curve-options svg').count()>0);
+  await page.keyboard.press('Escape');
+  for(const id of ['#dynamic-compression-range-thresholdNits','#dynamic-compression-range-strength']){
+    assert.equal(await page.isVisible(id),true);
+    const rect=await page.locator(id).boundingBox();
+    assert.ok(rect.x>=0&&rect.x+rect.width<=390);
+  }
+  await page.waitForSelector('.tonal-row');
+  const folded=page.locator('.tonal-row .fold-band[aria-expanded=false]').first();
+  if(await folded.count())await folded.click();
+  const sliders=page.locator('.tonal-row input[type=range]');
+  assert.ok(await sliders.count()>0);
+  assert.ok(await sliders.first().isVisible());
+  if(process.env.CB1_UI_SCREENSHOTS){
+    if(await folded.count()===1)await page.locator('.tonal-row .fold-band[aria-expanded=true]').first().click();
+    await page.screenshot({path:path.join(process.env.CB1_UI_SCREENSHOTS,'v28-390-dynamic.png'),fullPage:true});
+  }
+});

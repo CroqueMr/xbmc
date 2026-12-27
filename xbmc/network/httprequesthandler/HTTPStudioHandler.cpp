@@ -4,6 +4,7 @@
 #if defined(HAVE_DVBRIDGE) && defined(TARGET_LINUX) && !defined(TARGET_ANDROID)
 #include "dialogs/CB1BootTargets.h"
 #endif
+#include <algorithm>
 #include <atomic>
 #include "ServiceBroker.h"
 #include "rendering/RenderSystem.h"
@@ -50,6 +51,10 @@
 #include "rendering/capture/CaptureService.h"
 #include "rendering/capture/StudioVideoAnalyzer.h"
 #include "rendering/capture/CaptureConvert.h"
+#include "GUIInfoManager.h"
+#include "guilib/GUIComponent.h"
+#include "guilib/WindowIDs.h"
+#include "guilib/guiinfo/GUIInfoLabels.h"
 #include "guilib/FFmpegImage.h"
 #include "guilib/TextureFormats.h"
 #include "utils/Base64.h"
@@ -209,6 +214,18 @@ Json PlayerState(bool remote = false)
      {"duration",player->GetTotalTime()/1000.0},{"canPause",!menu&&player->CanPause()},{"canSeek",!menu&&player->CanSeek()},
      {"audio",audio},{"subtitles",subs},{"currentAudio",player->GetAudioStream()},{"currentSubtitle",player->GetSubtitle()},
      {"subtitleEnabled",player->GetSubtitleVisible()}};
+  auto& chapters = state["chapters"] = Json::array();
+  const int count = std::clamp(player->GetChapterCount(), 0, 256);
+  for (int i = 1; i <= count; ++i)
+  {
+    std::string name;
+    player->GetChapterName(name, i);
+    const auto seconds = player->GetChapterPos(i);
+    if (seconds >= 0)
+      chapters.push_back({{"index", i}, {"name", name}, {"time", seconds}});
+  }
+  if (auto* gui = CServiceBroker::GetGUI())
+    state["title"] = gui->GetInfoManager().GetLabel(PLAYER_TITLE, WINDOW_FULLSCREEN_VIDEO);
   if(serial!=player->PlaybackOpenSerial() || !player->IsPlayingVideo())return {{"playing",false}};
   return state;
 }

@@ -1,7 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "CB1StudioRemote.h"
 
-#include "GUIInfoManager.h"
 #include "ServiceBroker.h"
 #include "application/ApplicationComponents.h"
 #include "application/ApplicationPlayer.h"
@@ -14,13 +13,11 @@
 #include "guilib/GUIKeyboardFactory.h"
 #include "guilib/GUIWindowManager.h"
 #include "guilib/WindowIDs.h"
-#include "guilib/guiinfo/GUIInfoLabels.h"
 #include "input/actions/Action.h"
 #include "input/actions/ActionIDs.h"
 #include "messaging/ApplicationMessenger.h"
 #include "utils/Variant.h"
 
-#include <algorithm>
 #include <map>
 
 #if defined(TARGET_LINUX)
@@ -66,20 +63,9 @@ Json RemoteState(Json player)
   std::string overlay;
   if (player.value("playing", false))
   {
-    player["title"] = gui->GetInfoManager().GetLabel(PLAYER_TITLE, WINDOW_FULLSCREEN_VIDEO);
     const auto settings = app->GetVideoSettings();
     player["subtitleDelay"] = settings.m_SubtitleDelay;
     player["audioDelay"] = settings.m_AudioDelay;
-    auto& chapters = player["chapters"] = Json::array();
-    const int count = std::clamp(app->GetChapterCount(), 0, 256);
-    for (int i = 1; i <= count; ++i)
-    {
-      std::string name;
-      app->GetChapterName(name, i);
-      const auto seconds = app->GetChapterPos(i);
-      if (seconds >= 0)
-        chapters.push_back({{"index", i}, {"name", name}, {"time", seconds}});
-    }
     const auto* panel = windows.GetWindow<CGUIDialogPlayerProcessInfo>(WINDOW_DIALOG_PLAYER_PROCESS_INFO);
     if (panel && panel->IsActive())
       overlay = panel->GetProperty("DV.Analyzer").asBoolean() ? "analyzer" : "info";

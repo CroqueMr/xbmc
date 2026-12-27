@@ -51,7 +51,7 @@ function icon(key) {
   if (key === 'analyzer')
     return '<svg aria-hidden="true" viewBox="0 0 30 24"><path d="M3 9v6 M9 5v14 M15 2v20 M21 5v14 M27 9v6"/></svg>';
   return `<svg aria-hidden="true" viewBox="0 0 24 24"><path d="${paths[key]}"/>${
-    key.endsWith('10') ? '<text x="12" y="16">10</text>' : ''}</svg>`;
+    key.endsWith('10') ? '<text x="12" y="16">10</text>' : key==='screen' ? '<text x="12" y="13.5">LG</text>' : ''}</svg>`;
 }
 function button(action, key, label, caption = false, extra = '') {
   return `<button type="button" data-do="${action}" title="${safe(label)}" aria-label="${safe(label)}" ${extra}>${
@@ -195,8 +195,8 @@ const wheel = () => `<div class="wheel" role="group" aria-label="Kodi">
 const transport = () => `<div class="transport">
   ${button('minus10','back10','−10 s')}${button('toggle','pause','Pause')}
   ${button('stop','stop',t('Stop','Arrêter'))}${button('plus10','fwd10','+10 s')}</div>`;
-const navigation = () => button('back','back',labels.back,true)+
-  button('home','home',labels.home,true)+button('context','more',t('Menu','Menu'),true);
+const navigation = (context = true) => button('back','back',labels.back,true)+
+  button('home','home',labels.home,true)+(context ? button('context','more',t('Menu','Menu'),true) : '');
 const volumeBar = () => `<div class="volume">
   ${button('mute','volume',t('Mute','Couper le son'))}
   ${button('downVol','less','−')}<input type="range" min="0" max="100" aria-label="Volume">
@@ -214,11 +214,11 @@ function render() {
       <div class="timeline"><div class="line"><input type="range" min="0" step="1" aria-label="${t('Seek','Position')}"><div></div></div>
       <div class="times"><time></time><div>${button('previous','prev',t('Previous chapter','Chapitre précédent'))}
         ${button('chapters','','1')}${button('next','next',t('Next chapter','Chapitre suivant'))}</div><time></time></div></div>
-      ${transport()}` : `<div class="idle-title"><h1>Kodi</h1><p>${t('Nothing playing','Aucune lecture')}</p></div>${wheel()}`}
+      ${transport()}` : `<div class="idle-title"><h1>${t('Kodi home','Accueil Kodi')}</h1><p>${t('Nothing playing','Aucune lecture')}</p></div>${wheel()}`}
     </article>
     ${volumeBar()}
     <nav>${libraryKey()}${player.playing ? button('tracks','dialogue',labels.tracks,true)+
-      button('pad','remote',t('Pad','Pavé'),true) : navigation()}
+      button('pad','remote',t('Pad','Pavé'),true) : navigation(false)}
     ${button('tv','screen',labels.tv,true,'hidden')}</nav>`;
   if (player.playing) {
     $('.title h1').textContent = player.title || 'Kodi';
@@ -256,6 +256,7 @@ function updateVolume() {
       bar.querySelector('output').textContent = range.value;
     }
     target.disabled = !paired() || state.passthrough;
+    target.hidden = !paired() && !blocked;
     bar.classList.toggle('blocked',!!blocked);
     for (const item of bar.querySelectorAll('button:not([data-do=speaker]),input')) item.disabled = !!blocked;
     const mute = bar.querySelector('[data-do=mute]');
@@ -284,7 +285,7 @@ function refresh() {
   const i = chapterIndex();
   $('.times div').hidden = !player.chapters?.length || !player.canSeek;
   const jump = $('[data-do=chapters]');
-  jump.textContent = t('Chapter ','Chap. ')+ Math.max(i+1,1);
+  jump.textContent = t('Chapter ','Chap. ')+ Math.max(i+1,1)+' / '+(player.chapters?.length||0);
   jump.setAttribute('aria-label',jump.textContent);
   jump.title = player.chapters?.[i]?.name || jump.textContent;
   $('[data-do=previous]').disabled = i <= 0;
@@ -653,17 +654,17 @@ document.addEventListener('pointerdown', event => {
   release();
   held = false;
   const btn = event.target.closest('.wheel button');
-  if (!btn || btn.dataset.do === 'ok' || !event.isPrimary) return;
+  if (!btn || !event.isPrimary) return;
   btn.setPointerCapture(event.pointerId);
   const step = async () => {
     if (!btn.hasPointerCapture(event.pointerId) || !btn.isConnected) return;
     held = true;
     try {
-      await native(btn.dataset.do);
-      if (btn.hasPointerCapture(event.pointerId)) repeat = setTimeout(step,125);
+      await native(btn.dataset.do === 'ok' ? 'context' : btn.dataset.do);
+      if (btn.dataset.do !== 'ok' && btn.hasPointerCapture(event.pointerId)) repeat = setTimeout(step,125);
     } catch (error) { report(error); }
   };
-  repeat = setTimeout(step,340);
+  repeat = setTimeout(step,btn.dataset.do === 'ok' ? 550 : 340);
 });
 for (const name of ['pointerup','pointercancel','lostpointercapture']) document.addEventListener(name,release);
 document.addEventListener('click', event => {
@@ -733,7 +734,7 @@ async function poll() {
     const old = player;
     state = data;
     player = state.player;
-    const key = JSON.stringify([player.serial,player.title,player.chapters?.length]);
+    const key = JSON.stringify([player.playing,player.serial,player.title,player.chapters?.length]);
     if (key !== titleKey) {
       if (['pad','chapters','item'].some(page => screen === page || trail.includes(page)) ||
           (screen === 'tracks' && (!player.playing || player.serial !== old.serial))) closeSheet();
