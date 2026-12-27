@@ -13,6 +13,24 @@ struct AEAudioFormat;
 
 namespace AE
 {
+// Only populated by the passthrough parser. Values are unsigned magnitudes.
+struct DialnormReport
+{
+  enum class Field : uint8_t
+  {
+    NONE,
+    DOLBY,
+    DTS_CORE,
+    DTS_HD
+  };
+  Field field{Field::NONE};
+  uint8_t level{0};
+  uint8_t second{0};
+  bool applied{false};
+
+  bool operator==(const DialnormReport&) const = default;
+};
+
 struct AudioSourceInfo
 {
   bool valid{false};
@@ -29,6 +47,7 @@ struct AudioSourceInfo
   int presentation{-1};
   std::optional<int> dialnorm;
   std::optional<int> secondDialnorm;
+  DialnormReport passthroughDialnorm;
 
   bool operator==(const AudioSourceInfo&) const = default;
 };
@@ -40,6 +59,7 @@ public:
   void Reset(const AudioSourceInfo& source);
   bool Observe(std::span<const uint8_t> packet);
   bool UpdateProfile(int profile);
+  bool UpdateDialnorm(const DialnormReport& report);
   const AudioSourceInfo& Get() const { return m_source; }
 
 private:

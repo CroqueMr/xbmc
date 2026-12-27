@@ -97,6 +97,7 @@ bool CAEStreamInfo::operator==(const CAEStreamInfo& info) const
 
 void CAEStreamParser::Reset()
 {
+  m_info.m_dialnorm = {};
   m_skipBytes = 0;
   m_bufferSize = 0;
   m_needBytes = 0;
@@ -450,7 +451,11 @@ bool Eac3HasJoc(const uint8_t* data, unsigned int size)
   return false;
 }
 
-bool NeutralizeDolbyFrame(uint8_t* frame, unsigned int size, bool dependent, bool joc)
+bool NeutralizeDolbyFrame(uint8_t* frame,
+                          unsigned int size,
+                          bool dependent,
+                          bool joc,
+                          AE::DialnormReport& report)
 {
   if (size < 12 || frame[0] != 0x0b || frame[1] != 0x77)
     return false;
@@ -489,6 +494,19 @@ bool NeutralizeDolbyFrame(uint8_t* frame, unsigned int size, bool dependent, boo
   if (!bits.Valid())
     return false;
 
+  const AVCRC* crcContext = av_crc_get_table(AV_CRC_16_ANSI);
+  if (av_crc(crcContext, 0, frame + 2, size - 2) != 0)
+    return false;
+
+  // Only the independent programme supplies the displayed value.
+  if (!dependent)
+  {
+    report.field = AE::DialnormReport::Field::DOLBY;
+    report.level = firstValue ? static_cast<uint8_t>(firstValue) : 31;
+    if (!mode && !joc)
+      report.second = secondValue ? static_cast<uint8_t>(secondValue) : 31;
+  }
+
   if (enhanced)
   {
     const unsigned int streamType = frame[2] >> 6;
@@ -513,9 +531,6 @@ bool NeutralizeDolbyFrame(uint8_t* frame, unsigned int size, bool dependent, boo
     }
   }
 
-  const AVCRC* crcContext = av_crc_get_table(AV_CRC_16_ANSI);
-  if (av_crc(crcContext, 0, frame + 2, size - 2) != 0)
-    return false;
   // For explicitly enabled DD+ Atmos, follow Pannal's independent-substream
   // approach. Leave dependent object-audio data and its dialnorm intact.
   if ((joc && dependent) || (firstValue == 31 && (joc || secondValue == 31)))
@@ -544,17 +559,23 @@ bool NeutralizeDolbyFrame(uint8_t* frame, unsigned int size, bool dependent, boo
   }
   frame[size - 2] = crc2 >> 8;
   frame[size - 1] = crc2 & 0xff;
+  if (!dependent)
+    report.applied = report.level != 31 || (report.second && report.second != 31);
   return true;
 }
 
-void NeutralizeDolbyDialnorm(uint8_t* packet, const uint8_t* original, unsigned int size, bool joc)
+void NeutralizeDolbyDialnorm(uint8_t* packet,
+                             const uint8_t* original,
+                             unsigned int size,
+                             bool joc,
+                             AE::DialnormReport& report)
 {
   if (size < 12)
     return;
   if ((packet[5] >> 3) <= 10)
   {
     if (!joc)
-      NeutralizeDolbyFrame(packet, size, false, false);
+      NeutralizeDolbyFrame(packet, size, false, false, report);
     return;
   }
 
@@ -567,12 +588,15 @@ void NeutralizeDolbyDialnorm(uint8_t* packet, const uint8_t* original, unsigned 
     const unsigned int bytes = 2 * ((((frame[2] & 7) << 8) | frame[3]) + 1);
     const bool finalDependent = (frame[6] & 0x20) != 0; // compre, ETSI TS 102 366 E.2.8.5
     if (bytes > size - offset || (offset && finalDependent != (bytes == size - offset)) ||
-        !NeutralizeDolbyFrame(frame, bytes, offset != 0, joc))
+        !NeutralizeDolbyFrame(frame, bytes, offset != 0, joc, report))
       break;
     offset += bytes;
   }
   if (offset && offset != size)
+  {
     memcpy(packet, original, offset);
+    report.applied = false;
+  }
 }
 
 uint16_t DtsHeaderCrc(const uint8_t* data, unsigned int length)
@@ -587,7 +611,7 @@ uint16_t DtsHeaderCrc(const uint8_t* data, unsigned int length)
   return crc;
 }
 
-void NeutralizeDtsExtension(uint8_t* data, unsigned int size)
+void NeutralizeDtsExtension(uint8_t* data, unsigned int size, AE::DialnormReport& report)
 {
   HeaderBits prefix(data, size * 8);
   if (prefix.Read(32) != DTS_PREAMBLE_HD)
@@ -646,7 +670,11 @@ void NeutralizeDtsExtension(uint8_t* data, unsigned int size)
   if (!asset.Read(1))
     return;
   const unsigned int dialnorm = asset.Position();
-  if (!asset.Read(5) || !asset.Valid())
+  const unsigned int level = asset.Read(5);
+  if (!asset.Valid())
+    return;
+  report = {AE::DialnormReport::Field::DTS_HD, static_cast<uint8_t>(level), 0, level != 0};
+  if (!level)
     return;
   SetHeaderBits(data, dialnorm, 5, 0);
   const uint16_t crc = DtsHeaderCrc(data + 5, headerSize - 7);
@@ -654,7 +682,7 @@ void NeutralizeDtsExtension(uint8_t* data, unsigned int size)
   data[headerSize - 1] = crc & 0xff;
 }
 
-void NeutralizeDtsDialnorm(uint8_t* data, unsigned int size)
+void NeutralizeDtsDialnorm(uint8_t* data, unsigned int size, AE::DialnormReport& report)
 {
   if (size < 16)
     return;
@@ -679,10 +707,15 @@ void NeutralizeDtsDialnorm(uint8_t* data, unsigned int size)
     if (version == 6)
       SetHeaderBits(data, versionPosition, 4, 7);
     if (version == 6 || version == 7)
-      SetHeaderBits(data, bits.Position(), 4, 0);
+    {
+      const auto position = bits.Position();
+      const uint8_t level = bits.Read(4) + (version == 6 ? 16 : 0);
+      SetHeaderBits(data, position, 4, 0);
+      report = {AE::DialnormReport::Field::DTS_CORE, level, 0, level != 0};
+    }
   }
   if (coreSize < size)
-    NeutralizeDtsExtension(data + coreSize, size - coreSize);
+    NeutralizeDtsExtension(data + coreSize, size - coreSize, report);
 }
 } // namespace
 
@@ -716,17 +749,16 @@ bool CAEStreamParser::Eac3StartsBurst(const uint8_t* frame, unsigned int size)
 
 void CAEStreamParser::NeutralizeTrueHdDialnorm(uint8_t* data, unsigned int size)
 {
-  if (size < 36 || data[4] != 0xf8 || data[5] != 0x72 || data[6] != 0x6f ||
-      data[7] != 0xba || !(data[21] & 0x80) || !(data[29] & 1) || !(data[30] >> 4))
+  // A major sync describes the following minor units as well.
+  if (size < 8 || data[4] != 0xf8 || data[5] != 0x72 || data[6] != 0x6f || data[7] != 0xba)
     return;
-
-  // Evolution data can authenticate the major header beyond its CRC.
-  if (data[14] & 0x10)
+  auto& report = m_info.m_dialnorm;
+  report = {};
+  if (size < 36 || !(data[21] & 0x80) || !(data[29] & 1) || !(data[30] >> 4))
     return;
 
   const unsigned int majorEnd = 34 + 2 * (data[30] >> 4);
-  if (majorEnd > size || (((data[0] & 15U) << 8) | data[1]) * 2 != size ||
-      ((data[30] & 15) == 15 && (data[31] & 0x80)))
+  if (majorEnd > size || (((data[0] & 15U) << 8) | data[1]) * 2 != size)
     return;
 
   const auto majorCrc = [this, data, majorEnd]()
@@ -737,11 +769,20 @@ void CAEStreamParser::NeutralizeTrueHdDialnorm(uint8_t* data, unsigned int size)
   if (majorCrc() != static_cast<unsigned int>((data[majorEnd - 1] << 8) | data[majorEnd - 2]))
     return;
 
+  const uint8_t level = ((data[30] & 15) << 1) | (data[31] >> 7);
+  report.field = AE::DialnormReport::Field::DOLBY;
+  report.level = level ? level : 31;
+
+  // Evolution data can authenticate the major header beyond its CRC.
+  if ((data[14] & 0x10) || level == 31)
+    return;
+
   data[30] |= 15;
   data[31] |= 0x80;
   const uint16_t crc = majorCrc();
   data[majorEnd - 2] = crc & 0xff;
   data[majorEnd - 1] = crc >> 8;
+  report.applied = report.level != 31;
 }
 
 void CAEStreamParser::GetPacket(uint8_t** buffer, unsigned int* bufferSize)
@@ -766,16 +807,18 @@ void CAEStreamParser::GetPacket(uint8_t** buffer, unsigned int* bufferSize)
     if (!m_dolbyJocSeen && m_info.m_type == CAEStreamInfo::STREAM_TYPE_EAC3)
       m_dolbyJocSeen = m_knownJoc || Eac3HasJoc(m_buffer, size);
     const bool joc = m_knownJoc || m_dolbyJocSeen;
+    if (m_info.m_type != CAEStreamInfo::STREAM_TYPE_TRUEHD || !m_trueHdDialnorm)
+      m_info.m_dialnorm = {};
     if ((joc ? m_atmosDialnorm : m_dolbyDialnorm) &&
         (m_info.m_type == CAEStreamInfo::STREAM_TYPE_AC3 ||
          m_info.m_type == CAEStreamInfo::STREAM_TYPE_EAC3))
-      NeutralizeDolbyDialnorm(*buffer, m_buffer, size, joc);
+      NeutralizeDolbyDialnorm(*buffer, m_buffer, size, joc, m_info.m_dialnorm);
     else if (m_trueHdDialnorm && m_info.m_type == CAEStreamInfo::STREAM_TYPE_TRUEHD)
       NeutralizeTrueHdDialnorm(*buffer, size);
     else if (m_dtsDialnorm && m_info.m_type >= CAEStreamInfo::STREAM_TYPE_DTS_512 &&
              (m_info.m_type <= CAEStreamInfo::STREAM_TYPE_DTSHD_CORE ||
               m_info.m_type == CAEStreamInfo::STREAM_TYPE_DTSHD_MA))
-      NeutralizeDtsDialnorm(*buffer, size);
+      NeutralizeDtsDialnorm(*buffer, size, m_info.m_dialnorm);
     if (bufferSize)
       *bufferSize = size;
   }
