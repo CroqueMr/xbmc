@@ -224,8 +224,9 @@ public:
   std::optional<GeneratedPage> m_generatedPage;
   std::optional<CDVBridgeGLES::Layer> m_pilotSource;
   bool GuidedPilotPlaying() const;
+  bool GeneratedSegmentClock() const;
   CB1::GeneratedDVCadence m_generatedCadence;
-  bool m_generatedPhysical{}, m_generatedQualified{};
+  bool m_generatedPhysical{}, m_generatedQualified{}, m_generatedReprime{};
   uint64_t m_generatedModel{}, m_generatedEnd{};
   void CompleteGeneratedPage(const GeneratedPage& page, CB1::CadenceTiming timing);
   bool FinishGeneratedCadence(bool admitted, const char* reason);

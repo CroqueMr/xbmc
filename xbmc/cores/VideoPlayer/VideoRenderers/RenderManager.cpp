@@ -1957,14 +1957,29 @@ void CRenderManager::PrepareNextRender()
   bool adaptive = false;
   std::optional<double> completionAge;
 #ifdef HAVE_DVBRIDGE
+  std::optional<uint64_t> selectionAnchor;
   if (auto* window = dynamic_cast<KODI::WINDOWING::GBM::CWinSystemGbmDVContext*>(CServiceBroker::GetWinSystem()))
   {
     cb1Async = window->CB1AsyncPlayback();
     if (cb1Async && !isPaused && m_dvdClock.GetClockSpeed() == 1.0)
       completionAge = window->CB1PresentationAge();
     if (cb1Async)
-      if (const auto presented = window->CB1PresentedPicture())
+    {
+      const auto presented = window->CB1PresentedPicture();
+      if (presented)
         m_clockSync.m_cb1Latency.Completed(presented->first, presented->second);
+#if defined(CB1_HAS_HDR10_AI) && defined(HAS_GLES)
+      // The phase below already removes the age of this scanout. Measure from
+      // the same origin so a late GUI tick is not subtracted a second time.
+      if (aiLookahead && m_clockSync.m_enabled && window->GeneratedSegmentClock())
+      {
+        const bool current = presented && completionAge && *completionAge >= 0 &&
+                             *completionAge < frametime;
+        // A zero timestamp skips the sample when this refresh has no valid anchor.
+        selectionAnchor = current ? presented->second : 0;
+      }
+#endif
+    }
     adaptive = window->CB1AdaptiveScanout() && !isPaused && m_dvdClock.GetClockSpeed() == 1.0;
   }
   m_clockSync.m_cb1LatencyActive = cb1Async;
@@ -2133,7 +2148,8 @@ void CRenderManager::PrepareNextRender()
     }
 #ifdef HAVE_DVBRIDGE
     if (cb1Async)
-      m_clockSync.m_cb1Latency.Selected(m_Queue[idx].pts, DVBRIDGE::MonotonicNowNs());
+      m_clockSync.m_cb1Latency.Selected(
+          m_Queue[idx].pts, selectionAnchor.value_or(DVBRIDGE::MonotonicNowNs()));
 #endif
     m_presentpts = m_Queue[idx].pts - m_displayLatency;
     m_presentevent.notifyAll();

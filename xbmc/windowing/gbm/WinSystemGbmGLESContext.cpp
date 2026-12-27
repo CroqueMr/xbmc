@@ -106,8 +106,26 @@ using namespace KODI::WINDOWING::GBM;
 using namespace std::chrono_literals;
 
 #ifdef HAVE_DVBRIDGE
+#ifdef CB1_HAS_HDR10_AI
+bool CWinSystemGbmGLESContext::GeneratedSegmentClock() const
+{
+  if (!m_generatedReprime || !m_generatedOwner || !m_generatedPhysical ||
+      !CB1AsyncAvailable() || !DVBRIDGE::GeneratedProbationAsync(*m_generatedOwner, m_generatedQualified))
+    return false;
+
+  const float refresh = m_DRM->GetCurrentMode().fRefreshRate;
+  const float fps = CServiceBroker::GetDataCacheCore().GetVideoFps();
+  return refresh >= 10.0f && std::abs(fps - refresh) < 0.001f * refresh;
+}
+#endif
+
 float CWinSystemGbmGLESContext::GetDisplayLatency()
 {
+#ifdef CB1_HAS_HDR10_AI
+  // A drained segment restarts with a synchronous page and no queued successor.
+  if (!m_generatedQualified && GeneratedSegmentClock())
+    return 1000.0f / m_DRM->GetCurrentMode().fRefreshRate;
+#endif
   // Native policy changes commit synchronously without changing the configured queue depth.
   const bool authored = CB1AsyncAvailable() && !m_hdrConversion && !m_dvBridge->Advanced() &&
       (m_dvSelection.policy.mode == DVBRIDGE_MODE_STANDARD ||
@@ -4233,6 +4251,7 @@ bool CWinSystemGbmGLESContext::PrepareHDR10AIQueue(const VideoPicture& picture,
           RejectGeneratedDVCurve(picture,preferences,"prior-receipt");
           return false;
         }
+        m_generatedReprime = newSegment && m_generatedQualified;
         m_generatedOwner=owner;
         m_generatedPhysical=m_generatedQualified=false;
         m_generatedModel=0;
