@@ -1109,6 +1109,16 @@ inline OutputPreferences FrameOutputSettings(bool hdr10Plus = false, bool hlg = 
   }
   bool changed = !next.SameValues(previous);
 #ifdef CB1_HAS_HDR10_AI
+  // The decoder may resolve the file peak after the opening selectors were published.
+  if (next.fixedTonePeak != previous.fixedTonePeak && activeOutputSelectors &&
+      generatedOpeningRevision && previous.revision == generatedOpeningRevision &&
+      previousReselection == hdr10Reselection && !pendingCurveSwitch && !generatedTrial &&
+      !lastGeneratedPage && !studioEdit.Active() && !previous.studioDraft.revision)
+  {
+    auto opening = previous;
+    opening.fixedTonePeak = next.fixedTonePeak;
+    generatedOpening |= next.SameValues(opening);
+  }
   changed |= previousReselection != hdr10Reselection;
   previousReselection = hdr10Reselection;
 #endif
