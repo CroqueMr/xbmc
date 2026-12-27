@@ -721,10 +721,10 @@ inline bool BeginGeneratedProbation(const GeneratedCurveSelection& frame, bool n
   return true;
 }
 
-inline bool GeneratedProbationAsync(const GeneratedCurveSelection& frame)
+inline bool GeneratedProbationAsync(const GeneratedCurveSelection& frame, bool admitted = false)
 {
   std::lock_guard lock(OutputSettingsMutex());
-  return generatedTrial && !generatedTrial->admitted && !generatedTrial->restoring &&
+  return generatedTrial && generatedTrial->admitted == admitted && !generatedTrial->restoring &&
       generatedTrial->presented && generatedTrial->candidate == frame && GeneratedSelectionCurrent(frame);
 }
 
