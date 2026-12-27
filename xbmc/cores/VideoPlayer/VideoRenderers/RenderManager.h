@@ -129,7 +129,8 @@ public:
 
   int GetSkippedFrames() { return m_QueueSkip.load(std::memory_order_relaxed); }
 
-  bool Configure(const VideoPicture& picture, float fps, unsigned int orientation, int buffers = 0);
+  bool Configure(const VideoPicture& picture, float fps, unsigned int orientation,
+                 int buffers = 0, bool* retryAfterSync = nullptr);
   bool AddVideoPicture(const VideoPicture& picture,
                        volatile std::atomic_bool& bStop,
                        EINTERLACEMETHOD deintMethod,
@@ -218,6 +219,7 @@ protected:
   // Sticky until GUI destruction: worker UnInit must not destroy owned GL work.
   std::atomic_bool m_aiGUIOwnsRenderer{false};
   bool m_aiQueueReady{true},m_aiEnd{};
+  bool m_aiDraining{};
   bool m_aiQueuePreparationStale{};
   bool m_aiSameInputReconfigure{};
   bool m_aiStartupBuffered{};

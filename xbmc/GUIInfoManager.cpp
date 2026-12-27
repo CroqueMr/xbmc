@@ -1233,7 +1233,7 @@ constexpr std::array<InfoMap, 11> player_times = {{
 ///
 /// -----------------------------------------------------------------------------
 // clang-format off
-constexpr std::array<InfoMap, 51> player_process = {{
+constexpr std::array<InfoMap, 52> player_process = {{
     {"videodecoder",        PLAYER_PROCESS_VIDEODECODER},
     {"deintmethod",         PLAYER_PROCESS_DEINTMETHOD},
     {"pixformat",           PLAYER_PROCESS_PIXELFORMAT},
@@ -1278,6 +1278,7 @@ constexpr std::array<InfoMap, 51> player_process = {{
     {"audiobedobjects", PLAYER_PROCESS_AUDIOBEDOBJECTS},
     {"audiopresentation", PLAYER_PROCESS_AUDIOPRESENTATION},
     {"audiodialnorm", PLAYER_PROCESS_AUDIODIALNORM},
+    {"audiodialnorminfo", PLAYER_PROCESS_AUDIODIALNORMINFO},
     {"audiosourcelanguage", PLAYER_PROCESS_AUDIOSOURCELANGUAGE},
     {"audiosourcebitrate", PLAYER_PROCESS_AUDIOSOURCEBITRATE},
     {"audiooutputtransport", PLAYER_PROCESS_AUDIOOUTPUTTRANSPORT},

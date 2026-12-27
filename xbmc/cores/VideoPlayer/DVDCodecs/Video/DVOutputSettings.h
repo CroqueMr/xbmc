@@ -125,6 +125,7 @@ struct OutputPreferences
   bool optimizedDV{true};
   bool masterIPT{false};
   bool disableL2Trims{false};
+  bool disableL5{false};
   int cmv40Mode{}, cmv40Trigger{}, cmv40Headroom{20};
   int felUpscaling{0};
   bool processingOptimizations{false};
@@ -178,7 +179,7 @@ struct OutputPreferences
         std::bit_cast<uint64_t>(sdrBlack) == std::bit_cast<uint64_t>(other.sdrBlack) && method == other.method &&
         panel == other.panel && gamut == other.gamut && optimizedDV == other.optimizedDV &&
         masterIPT == other.masterIPT &&
-        disableL2Trims == other.disableL2Trims &&
+        disableL2Trims == other.disableL2Trims && disableL5 == other.disableL5 &&
         cmv40Mode == other.cmv40Mode && cmv40Trigger == other.cmv40Trigger &&
         cmv40Headroom == other.cmv40Headroom &&
         felUpscaling == other.felUpscaling &&
@@ -673,7 +674,7 @@ inline void ArmGeneratedProbation(const GeneratedCurveSelection& frame)
   pendingCurveSwitch->generatedProbation = true;
 }
 
-inline bool BeginGeneratedProbation(const GeneratedCurveSelection& frame)
+inline bool BeginGeneratedProbation(const GeneratedCurveSelection& frame, bool newSegment)
 {
   std::lock_guard lock(OutputSettingsMutex());
   if (!frame.profile || !frame.profileRevision || !GeneratedSelectionCurrent(frame))
@@ -683,10 +684,11 @@ inline bool BeginGeneratedProbation(const GeneratedCurveSelection& frame)
   {
     auto& trial = *generatedTrial;
     const auto& prior = trial.candidate;
-    if (prior == frame) return true;
-    if (prior.stream == frame.stream && prior.revision == frame.revision &&
-        prior.circuit == frame.circuit && prior.profile == frame.profile &&
-        prior.profileRevision == frame.profileRevision && frame.generation > prior.generation)
+    if (prior == frame && !newSegment) return true;
+    if (prior == frame ||
+        (prior.stream == frame.stream && prior.revision == frame.revision &&
+         prior.circuit == frame.circuit && prior.profile == frame.profile &&
+         prior.profileRevision == frame.profileRevision && frame.generation > prior.generation))
     {
       trial.candidate = frame;
       trial.presented = trial.admitted = false;
@@ -720,10 +722,10 @@ inline bool BeginGeneratedProbation(const GeneratedCurveSelection& frame)
   return true;
 }
 
-inline bool GeneratedProbationAsync(const GeneratedCurveSelection& frame)
+inline bool GeneratedProbationAsync(const GeneratedCurveSelection& frame, bool admitted = false)
 {
   std::lock_guard lock(OutputSettingsMutex());
-  return generatedTrial && !generatedTrial->admitted && !generatedTrial->restoring &&
+  return generatedTrial && generatedTrial->admitted == admitted && !generatedTrial->restoring &&
       generatedTrial->presented && generatedTrial->candidate == frame && GeneratedSelectionCurrent(frame);
 }
 
@@ -1044,6 +1046,7 @@ inline OutputPreferences ReadOutputTuning()
     next.felUpscaling = settings->GetInt("dvbridge.felupscaling");
     next.masterIPT = settings->GetInt("dvbridge.masteroutput")==1;
     next.disableL2Trims = settings->GetBool("dvbridge.disablel2");
+    next.disableL5 = settings->GetBool("dvbridge.disablel5");
     next.cmv40Mode = settings->GetInt("dvbridge.cmv40");
     next.cmv40Trigger = settings->GetInt("dvbridge.cmv40trigger");
     next.cmv40Headroom = settings->GetInt("dvbridge.cmv40headroom");
@@ -1108,6 +1111,16 @@ inline OutputPreferences FrameOutputSettings(bool hdr10Plus = false, bool hlg = 
   }
   bool changed = !next.SameValues(previous);
 #ifdef CB1_HAS_HDR10_AI
+  // The decoder may resolve the file peak after the opening selectors were published.
+  if (next.fixedTonePeak != previous.fixedTonePeak && activeOutputSelectors &&
+      generatedOpeningRevision && previous.revision == generatedOpeningRevision &&
+      previousReselection == hdr10Reselection && !pendingCurveSwitch && !generatedTrial &&
+      !lastGeneratedPage && !studioEdit.Active() && !previous.studioDraft.revision)
+  {
+    auto opening = previous;
+    opening.fixedTonePeak = next.fixedTonePeak;
+    generatedOpening |= next.SameValues(opening);
+  }
   changed |= previousReselection != hdr10Reselection;
   previousReselection = hdr10Reselection;
 #endif

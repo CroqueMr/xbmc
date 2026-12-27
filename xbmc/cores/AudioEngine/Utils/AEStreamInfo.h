@@ -8,8 +8,9 @@
 
 #pragma once
 
-#include "AEPackIEC61937.h"
+#include "AEAudioSourceInfo.h"
 #include "AEChannelInfo.h"
+#include "AEPackIEC61937.h"
 #include <stdint.h>
 
 /* ffmpeg re-defines this, so undef it to squash the warning */
@@ -46,6 +47,7 @@ public:
   unsigned int m_dtsPeriod = 0;
   unsigned int m_repeat = 0;
   unsigned int m_frameSize = 0;
+  AE::DialnormReport m_dialnorm; // Per packet, not part of format negotiation.
 };
 
 class CAEStreamParser
@@ -75,6 +77,7 @@ public:
   void SetExpectedType(CAEStreamInfo::DataType type)
   {
     m_expectedType = type;
+    m_info.m_dialnorm = {};
     m_dolbyJocSeen = false;
   }
   void SetDTSHDMA(bool value) { m_dtsHDMA = value; }

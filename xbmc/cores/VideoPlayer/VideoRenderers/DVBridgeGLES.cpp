@@ -1987,6 +1987,7 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareHDR10AIFrame(const Layer& base,
       !base.lease || prediction.id.stream != base.binding.stream ||
       prediction.id.picture != base.binding.picture || !std::isfinite(base.pts))
   { m_asyncEligible = false; return FrameStatus::Failed; }
+  geometry.ignore_l5 = preferences.disableL5;
   const auto* curve=m_context->ActiveHDR10AICurve();
   if (curve && (policy.mode!=DVBRIDGE_MODE_STANDARD || !m_context->HDR10AICurveSourceMatches(base) ||
       !dvbridge_reference_curve_geometry_supported(policy.mode,geometry) ||
@@ -2045,6 +2046,7 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareHDR10AIFrame(const Layer& base,
   const bool asyncSetting = m_context->AsyncPreparation(base.binding.stream);
   const auto scalingMethod = OutputScalingMethod(base, geometry);
   const bool sameGeometry = m_geometryKnown &&
+      geometry.ignore_l5 == m_sourceGeometry.ignore_l5 &&
       geometry.full_source_zoom == m_sourceGeometry.full_source_zoom &&
       geometry.source_width == m_sourceGeometry.source_width &&
       geometry.source_height == m_sourceGeometry.source_height &&
@@ -2946,6 +2948,16 @@ bool CDVBridgeGLES::Prepare(const Layer& base, const Layer* enhancement,
     bl.frame.enhancement_layer = &el.frame;
     elPts = enhancement->pts;
   }
+  if (curve && geometry.ignore_l5 &&
+      !dvbridge_profile_picture_area(m_renderer, &bl.frame, metadata.Data(), metadata.Size(), &geometry))
+  {
+    dvbridge_gl_frame_release(&el);
+    dvbridge_gl_frame_release(&bl);
+    return Failure("profile-picture-area");
+  }
+  // HDR10+ analysis and its graded second pass share this picture boundary.
+  if (m_effectiveMode == DVBRIDGE_MODE_HDR10PLUS)
+    m_sourceGeometry = geometry;
   // Subtitle-only frames compose before packing. Other GUI retains 32F composition.
   const bool hdr10plus = m_effectiveMode == DVBRIDGE_MODE_HDR10PLUS;
   if (m_hdr10 && !hdr10plus && allowPacked && m_directUsable && m_scanout && !geometry.x && !geometry.y &&
@@ -3362,7 +3374,7 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareFrame(const Layer& base, const 
       m_auditRequested.Record(DVBRIDGE::DiagnosticNowMs(),"requested",m_auditSerial))
   {
     m_auditRequestedSerial=m_auditSerial;
-    DVBRIDGE::DiagnosticLog(LOGINFO,"DVBridge policy requested: source={}/{}/{} policy={} requested={} effective={} eligible={} fallback={} l2_trims_disabled={} method={} tv_peak={} tv_panel={} tv_gamut={} tv_profile_valid={} encoded_active_area={}",
+    DVBRIDGE::DiagnosticLog(LOGINFO,"DVBridge policy requested: source={}/{}/{} policy={} requested={} effective={} eligible={} fallback={} l2_trims_disabled={} method={} tv_peak={} tv_panel={} tv_gamut={} tv_profile_valid={} l5_disabled={}",
         base.binding.stream,base.binding.picture,base.binding.revision,revision,
         int(requested.mode),int(policy.mode),!m_fallback,m_fallback,preferences.L2TrimsDisabled(policy.mode),
         preferences.method,preferences.peak,preferences.panel,preferences.gamut,preferences.ProfileValid(),geometry.ignore_l5);
@@ -3418,6 +3430,15 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareFrame(const Layer& base, const 
       return FrameStatus::Failed;
     }
     bl.frame.enhancement_layer = &el.frame;
+  }
+  if (dtm && geometry.ignore_l5 && metadata.Data() &&
+      !dvbridge_profile_picture_area(m_renderer, &bl.frame, metadata.Data(), metadata.Size(), &geometry))
+  {
+    dvbridge_gl_frame_release(&el);
+    dvbridge_gl_frame_release(&bl);
+    m_context->FenceLastUse();
+    Failure("profile-picture-area");
+    return FrameStatus::Failed;
   }
   const double elPts = enhancement ? enhancement->pts : base.pts;
   FrameStatus result = FrameStatus::Failed;
@@ -4841,9 +4862,9 @@ bool CDVBridgeGLES::PreparePlayerLed(const pl_frame& source, const CDVMetadataBu
       if (const auto slot = cpu.Reserve())
       {
         const auto* gui = m_nativeOverlayEnabled ? &m_nativeOverlay : nullptr;
-        if (dvbridge_render_player_led_host_curve(m_renderer, &policy, &source, metadata.Data(),
+        if (dvbridge_render_player_led_frame(m_renderer, &policy, &source, metadata.Data(),
               metadata.Size(), pts, elPts, cpu.scratch, cpu.slots[*slot].host,
-              &m_playerLedPlan, cpu.slots[*slot].activeRows, gui, curve) == CB1_MASTER_READY)
+              &m_playerLedPlan, cpu.slots[*slot].activeRows, gui, curve, &geometry) == CB1_MASTER_READY)
         {
           m_guiComposed = gui != nullptr;
           cpu.prepared = slot;
@@ -4885,13 +4906,13 @@ bool CDVBridgeGLES::PreparePlayerLed(const pl_frame& source, const CDVMetadataBu
     }
     if (fullRaster && m_nativeOverlayEnabled)
     {
-      m_guiComposed = dvbridge_render_player_led_gui_curve(m_renderer, &policy, &source,
-          metadata.Data(),metadata.Size(),pts,elPts,m_playerLedSource,&m_nativeOverlay,
-          &m_playerLedPlan,curve) == CB1_MASTER_READY;
+      m_guiComposed = dvbridge_render_player_led_frame(m_renderer, &policy, &source,
+          metadata.Data(),metadata.Size(),pts,elPts,m_playerLedSource,nullptr,
+          &m_playerLedPlan,nullptr,&m_nativeOverlay,curve,&geometry) == CB1_MASTER_READY;
     }
     if (m_guiComposed ||
-        dvbridge_render_player_led_curve(m_renderer, &policy, &source, metadata.Data(), metadata.Size(),
-          pts,elPts,m_playerLedSource,&m_playerLedPlan,curve) == CB1_MASTER_READY)
+        dvbridge_render_player_led_frame(m_renderer, &policy, &source, metadata.Data(), metadata.Size(),
+          pts,elPts,m_playerLedSource,nullptr,&m_playerLedPlan,nullptr,nullptr,curve,&geometry) == CB1_MASTER_READY)
       m_playerLedPicture = dvbridge_fit_player_led(m_renderer,m_playerLedSource,&m_playerLedFitted,geometry);
   }
   return m_playerLedPicture != nullptr;
@@ -5135,7 +5156,7 @@ std::optional<CDVBridgeGLES::PlayerLedFrame> CDVBridgeGLES::SubmitPlayerLed(
       (m_pendingInfo & CDVPlaybackInfo::FEL) != 0,
       m_requested.L2TrimsDisabled(m_effectiveMode), !m_guiComposed, std::move(m_pendingCurveName),
       m_pendingCurveId, m_pendingCurveRevision, m_playerLedCircuit,
-      m_requested.ManualLldvTarget().Valid()};
+      m_requested.ManualLldvTarget().Valid(), m_sourceGeometry.ignore_l5};
 }
 
 bool CDVBridgeGLES::ConfirmPlayerLed(const PlayerLedFrame& frame,
@@ -5155,6 +5176,7 @@ bool CDVBridgeGLES::ConfirmPlayerLed(const PlayerLedFrame& frame,
   m_committedOverlayRevision = frame.overlayRevision;
   m_committedPacked = frame.withoutGui;
   output->l2TrimsDisabled = frame.l2Disabled && frame.circuit == CB1_DV_DV_LLDV;
+  output->ignoreL5 = frame.ignoreL5 && frame.circuit == CB1_DV_DV_LLDV;
   output->playerLedCircuit = frame.circuit;
   output->lldv->manualTarget = frame.manualTarget;
   if (frame.circuit != CB1_DV_DV_LLDV)

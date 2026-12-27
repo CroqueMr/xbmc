@@ -106,8 +106,38 @@ using namespace KODI::WINDOWING::GBM;
 using namespace std::chrono_literals;
 
 #ifdef HAVE_DVBRIDGE
+#ifdef CB1_HAS_HDR10_AI
+bool CWinSystemGbmGLESContext::GeneratedFirstDraw() const
+{
+  return m_generatedOwner && !m_generatedPhysical &&
+         DVBRIDGE::AwaitingCurveSwitch(m_generatedOwner->revision) &&
+         m_generatedOwner->generation ==
+             CServiceBroker::GetDataCacheCore().GetVideoProcessingGeneration();
+}
+
+bool CWinSystemGbmGLESContext::GeneratedSegmentClock() const
+{
+  if (!m_generatedOwner || !m_generatedPhysical ||
+      !CB1AsyncAvailable() || !DVBRIDGE::GeneratedProbationAsync(*m_generatedOwner, m_generatedQualified))
+    return false;
+
+  const float refresh = m_DRM->GetCurrentMode().fRefreshRate;
+  const float fps = CServiceBroker::GetDataCacheCore().GetVideoFps();
+  return refresh >= 10.0f && std::abs(fps - refresh) < 0.001f * refresh;
+}
+#endif
+
 float CWinSystemGbmGLESContext::GetDisplayLatency()
 {
+#ifdef CB1_HAS_HDR10_AI
+  // A drained segment restarts with a synchronous page and no queued successor.
+  if (GeneratedSegmentClock())
+  {
+    if (!CB1AsyncPlayback())
+      return 0.0f;
+    return (GeneratedPageQueued() ? 2000.0f : 1000.0f) / m_DRM->GetCurrentMode().fRefreshRate;
+  }
+#endif
   // Native policy changes commit synchronously without changing the configured queue depth.
   const bool authored = CB1AsyncAvailable() && !m_hdrConversion && !m_dvBridge->Advanced() &&
       (m_dvSelection.policy.mode == DVBRIDGE_MODE_STANDARD ||
@@ -1471,6 +1501,8 @@ void CWinSystemGbmGLESContext::PresentFrame(bool rendered, bool videoLayer)
         page=GeneratedPage{*selection,submitted.identity.picture,submitted.identity.revision,
             m_dvContext->HDR10AI().LastSubmitted(),
             terminal ? std::min(lead,m_generatedEnd-submitted.identity.picture) : lead,terminal,{}};
+        if (m_generatedOwner && *m_generatedOwner == *selection)
+          page->release = m_generatedCadence.TakeRelease(m_preparedRenderPts);
         if (m_pilotSource && m_pilotSource->binding.picture==submitted.identity.picture &&
             m_pilotSource->binding.stream==selection->stream && m_pilotSource->binding.revision==selection->sourceRevision &&
             m_pilotSource->sourceInfo.informationGeneration==selection->generation)
@@ -3682,7 +3714,7 @@ DVBRIDGE::OutputCapabilities CWinSystemGbmGLESContext::GetDVOutputCapabilities(
   }
   const auto& metadata = picture->doviMetadata;
   auto importGeometry=m_dvImportGeometry;
-  importGeometry.ignore_l5=false;
+  importGeometry.ignore_l5 = preferences.disableL5;
   const bool paired = picture->doviEnhancement && picture->doviEnhancementBinding.Valid() &&
       picture->doviEnhancementBinding == metadata.Binding() &&
       picture->doviEnhancement->pts == picture->doviSourcePts;
@@ -4088,7 +4120,8 @@ void CWinSystemGbmGLESContext::CompleteGeneratedPage(const GeneratedPage& page, 
     FinishGeneratedCadence(false,"model-revision");
     return;
   }
-  const auto result=m_generatedCadence.Observe(page.picture,page.frontier,page.requiredLead,timing,now,page.terminal);
+  const auto result=m_generatedCadence.Observe(page.picture,page.frontier,page.requiredLead,timing,now,
+                                              page.terminal,page.release);
   if (result==CB1::GeneratedDVCadence::Event::Refuse)
     FinishGeneratedCadence(false,m_generatedCadence.reason);
   else if (result==CB1::GeneratedDVCadence::Event::Admit && !m_generatedQualified)
@@ -4188,6 +4221,7 @@ bool CWinSystemGbmGLESContext::PrepareHDR10AIQueue(const VideoPicture& picture,
   // The ordinary commit retires the prior renderer before AI can prime it again.
   if (m_dvOrdinaryFrame || m_dvEndPending || m_dvStopPending) return false;
   if (queue.empty() || !(queue.front().binding == binding)) return false;
+  if (m_generatedPage && m_generatedEnd && binding.picture > m_generatedEnd) return false;
   {
     std::lock_guard lock(m_dvCapabilityMutex);
     if (binding.stream != m_aiActivation.stream ||
@@ -4221,10 +4255,13 @@ bool CWinSystemGbmGLESContext::PrepareHDR10AIQueue(const VideoPicture& picture,
       const DVBRIDGE::GeneratedCurveSelection owner{picture.doviSourceInfo.informationGeneration,
           preferences.revision,binding.stream,binding.revision,static_cast<size_t>(*circuit),
           curve->profile_id,curve->profile_revision};
+      // Only a fully drained segment permits a new model under the same selection.
+      const bool newSegment = m_generatedOwner && owner == *m_generatedOwner &&
+                              m_generatedEnd && binding.picture > m_generatedEnd;
       if (!DVBRIDGE::GeneratedRecoveryPending(owner.generation,owner.revision) &&
-          (!m_generatedOwner || owner!=*m_generatedOwner))
+          (!m_generatedOwner || owner!=*m_generatedOwner || newSegment))
       {
-        if (!DVBRIDGE::BeginGeneratedProbation(owner))
+        if (!DVBRIDGE::BeginGeneratedProbation(owner,newSegment))
         {
           RejectGeneratedDVCurve(picture,preferences,"prior-receipt");
           return false;
@@ -5975,6 +6012,7 @@ bool CWinSystemGbmGLESContext::RenderDVBridge(const CDVBridgeGLES::Layer& layer,
   const auto preferences = DVBRIDGE::FrameOutputSettings(
       !layer.sourceInfo.profile && layer.hdr10PlusSource,
       !layer.sourceInfo.profile && layer.hlg);
+  geometry.ignore_l5 = preferences.disableL5;
   const auto compositeRequests = capture ? capture->TakeActive(
       KODI::RENDERING::CAPTURE::CaptureContent::COMPOSITE) :
       std::vector<std::shared_ptr<KODI::RENDERING::CAPTURE::CaptureRequest>>{};
@@ -6067,7 +6105,6 @@ bool CWinSystemGbmGLESContext::RenderDVBridge(const CDVBridgeGLES::Layer& layer,
     }
   }
   m_preparedRenderPts = m_cb1RenderPts;
-  geometry.ignore_l5=false;
   const bool mergedPQGUI = ComposeDVPQGUI();
   const bool subtitlesOnly = !capturing && guiAvailable && m_guiFbo.IsValid() &&
       m_guiFboWidth == m_nWidth && m_guiFboHeight == m_nHeight && m_compositeShader &&

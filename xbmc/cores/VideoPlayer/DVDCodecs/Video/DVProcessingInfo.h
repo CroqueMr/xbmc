@@ -24,6 +24,7 @@ inline VideoProcessingInfo NativeProcessingInfo(const StreamSnapshot& source)
   accepted.format=output.format; accepted.width=output.width; accepted.height=output.height;
   accepted.refresh=output.refresh; accepted.fallback=output.fallback;
   accepted.authoredLegacy=output.authoredLegacy;
+  accepted.ignoreL5=output.ignoreL5;
   accepted.sdrExpanded=output.sdrExpanded;
   accepted.reason=static_cast<VideoProcessingReason>(output.reason);
   accepted.minimumLinkBits=output.minimumLinkBits;
@@ -74,7 +75,8 @@ inline VideoProcessingInfo NativeProcessingInfo(const StreamSnapshot& source)
   if (info.metadata)
   {
     info.cm4=source.cm4; info.l1=source.l1; info.l5=source.l5; info.l6=source.l6;
-    info.pq=source.pq; info.area=source.area; info.maxMaster=source.maxMaster;
+    info.pq=source.pq; info.maxMaster=source.maxMaster;
+    if (!output.ignoreL5) info.area=source.area;
     info.minMaster=source.minMaster; info.maxCLL=source.maxCLL; info.maxFALL=source.maxFALL;
     info.framebufferBits=source.framebufferBits; info.blocks=source.blocks;
     info.appliedBlocks=source.AppliedBlocks(); info.levels=source.levels;

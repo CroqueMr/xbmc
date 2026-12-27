@@ -330,10 +330,16 @@ void CDVDAudioCodecPassthrough::PackEAC3()
 
     if (m_eac3Buffer.size() + m_dataSize <= EAC3_BURST_PAYLOAD_SIZE)
     {
+      // A single arrow is only meaningful for a uniform burst.
+      if (!m_eac3Frames)
+        m_eac3Dialnorm = m_format.m_streamInfo.m_dialnorm;
+      else if (m_eac3Dialnorm != m_format.m_streamInfo.m_dialnorm)
+        m_eac3Dialnorm = {};
       m_eac3Buffer.insert(m_eac3Buffer.end(), m_buffer, m_buffer + m_dataSize);
       if (++m_eac3Frames == framesPerBurst)
       {
         m_eac3Frames = 0;
+        m_format.m_streamInfo.m_dialnorm = m_eac3Dialnorm;
         m_currentPts = m_eac3Pts;
         m_dataSize = static_cast<unsigned int>(m_eac3Buffer.size());
         return;

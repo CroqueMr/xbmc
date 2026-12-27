@@ -95,7 +95,7 @@ struct VideoProcessingInfo
     uint32_t format{};
     unsigned width{}, height{};
     float refresh{};
-    bool fallback{}, authoredLegacy{};
+    bool fallback{}, authoredLegacy{}, ignoreL5{};
     VideoProcessingReason reason{VideoProcessingReason::None};
     unsigned minimumLinkBits{};
     bool creativeKnown{}, creativeL2BypassedByProfile{};

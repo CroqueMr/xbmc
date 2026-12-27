@@ -294,7 +294,16 @@ namespace AE
 void AudioSourceObserver::Reset(const AudioSourceInfo& source)
 {
   m_source = source;
+  m_source.passthroughDialnorm = {};
   m_remaining = 512;
+}
+
+bool AudioSourceObserver::UpdateDialnorm(const DialnormReport& report)
+{
+  if (!m_source.valid || m_source.passthroughDialnorm == report)
+    return false;
+  m_source.passthroughDialnorm = report;
+  return true;
 }
 
 bool AudioSourceObserver::UpdateProfile(int profile)

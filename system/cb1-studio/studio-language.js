@@ -620,6 +620,8 @@ Object.assign(studioNativeEnglish, {
   43923: "Display EDID",
   43924: "Manual LLDV target requires at least 50 nits.",
   43925: "Remove the saved TV profile?",
+  43926: "Disable L5 metadata",
+  43927: "Set Dolby Vision active area offsets to zero on all circuits.",
   43900: "Kodi menu output",
   43901: "Menu white (nits)",
   43902: "SDR",

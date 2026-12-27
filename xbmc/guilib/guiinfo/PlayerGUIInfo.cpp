@@ -368,6 +368,7 @@ bool CPlayerGUIInfo::GetLabel(std::string& value,
     case PLAYER_PROCESS_AUDIOBEDOBJECTS:
     case PLAYER_PROCESS_AUDIOPRESENTATION:
     case PLAYER_PROCESS_AUDIODIALNORM:
+    case PLAYER_PROCESS_AUDIODIALNORMINFO:
     case PLAYER_PROCESS_AUDIOSOURCELANGUAGE:
     case PLAYER_PROCESS_AUDIOSOURCEBITRATE:
     case PLAYER_PROCESS_AUDIOOUTPUTTRANSPORT:
@@ -405,6 +406,35 @@ bool CPlayerGUIInfo::GetLabel(std::string& value,
         case PLAYER_PROCESS_AUDIODIALNORM:
           value = AE::Dialnorm(source);
           return true;
+        case PLAYER_PROCESS_AUDIODIALNORMINFO:
+        {
+          using Field = AE::DialnormReport::Field;
+          const auto& report = source.passthroughDialnorm;
+          if (report.field == Field::NONE)
+          {
+            value = AE::Dialnorm(source);
+            return true;
+          }
+
+          const bool dolby = report.field == Field::DOLBY;
+          const int target = dolby ? -31 : 0;
+          const char* unit = dolby ? "LKFS" : "dB";
+          value = std::to_string(-report.level);
+          if (!dolby)
+            value.insert(0, report.field == Field::DTS_HD ? "HD " : "Core ");
+          if (report.second)
+            value += StringUtils::Format(" / {}", -report.second);
+          if (report.applied)
+            value += StringUtils::Format(" → [COLOR FF65E18D]{} {}[/COLOR]", target, unit);
+          else
+          {
+            value += StringUtils::Format(" {}", unit);
+            if (-report.level != target || (report.second && -report.second != target))
+              value +=
+                  " · " + CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(41741);
+          }
+          return true;
+        }
         case PLAYER_PROCESS_AUDIOSOURCELANGUAGE:
           value = stream.language.GetEnglishName();
           if (!value.empty() && (stream.flags & FLAG_COMMENT))

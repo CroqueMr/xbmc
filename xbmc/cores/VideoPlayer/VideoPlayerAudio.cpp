@@ -350,6 +350,7 @@ void CVideoPlayerAudio::Process()
       if (m_pAudioCodec)
         m_pAudioCodec->Reset();
       m_audioSink.Flush();
+      PublishDialnorm({});
       m_stalled = true;
       m_audioClock = 0;
       m_hasAudioTimestamp = false;
@@ -360,6 +361,7 @@ void CVideoPlayerAudio::Process()
     {
       bool sync = std::static_pointer_cast<CDVDMsgBool>(pMsg)->m_value;
       m_audioSink.Flush();
+      PublishDialnorm({});
       m_stalled = true;
       m_audioClock = 0;
       m_hasAudioTimestamp = false;
@@ -616,6 +618,9 @@ bool CVideoPlayerAudio::ProcessDecoderOutput(DVDAudioFrame &audioframe)
   m_audioClock += audioframe.duration * ((double)framesOutput / audioframe.nb_frames);
 
   audioframe.framesOut += framesOutput;
+  if (framesOutput > 0 && audioframe.framesOut == audioframe.nb_frames)
+    PublishDialnorm(audioframe.passthrough ? audioframe.format.m_streamInfo.m_dialnorm
+                                           : AE::DialnormReport{});
 
   // signal to our parent that we have initialized
   if (m_syncState == IDVDStreamPlayer::SYNC_STARTING)
@@ -703,6 +708,12 @@ bool CVideoPlayerAudio::AcceptsData() const
   return !full;
 }
 
+void CVideoPlayerAudio::PublishDialnorm(const AE::DialnormReport& report)
+{
+  if (m_audioSource.UpdateDialnorm(report))
+    m_processInfo.SetAudioSourceInfo(m_audioSource.Get());
+}
+
 bool CVideoPlayerAudio::SwitchCodecIfNeeded()
 {
   if (m_displayReset)
@@ -728,6 +739,7 @@ bool CVideoPlayerAudio::SwitchCodecIfNeeded()
   }
 
   m_pAudioCodec = std::move(codec);
+  PublishDialnorm({});
   m_hasAudioTimestamp = false;
 
   return true;
