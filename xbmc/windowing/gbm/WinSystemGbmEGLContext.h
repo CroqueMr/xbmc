@@ -110,6 +110,7 @@ protected:
   std::vector<uint32_t> m_lldvRgb10Visuals;
   std::unique_ptr<VideoPicture> m_floatOutputPicture;
   virtual bool CreateContext() = 0;
+  bool UsesSDRScanout(const VideoPicture* picture) const;
   virtual int VideoOutputBitDepth(const VideoPicture* picture) const;
   virtual bool PrepareHDR10Scanout(const VideoPicture*) { return false; }
   virtual bool RetainHDR10ScanoutOnTransition() const { return false; }
