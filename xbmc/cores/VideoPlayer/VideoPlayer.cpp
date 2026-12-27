@@ -2319,6 +2319,22 @@ void CVideoPlayer::Process()
       m_CurrentRadioRDS.inited = false;
       m_CurrentAudioID3.inited = false;
 
+      auto drainInterval = 100ms;
+#ifdef CB1_HAS_HDR10_AI
+      // Demux EOF can precede a profile switch in the last buffered seconds.
+      if (m_CurrentVideo.id >= 0 && m_playSpeed == DVD_PLAYSPEED_NORMAL &&
+          g_application.GetRenderGUI() && m_renderManager.HDR10AILookahead())
+      {
+        drainInterval = 10ms;
+        if (m_caching == CACHESTATE_INIT && !m_bAbortRequest && !m_cachingTimer.IsTimePast() &&
+            m_renderManager.HDR10AIReprimingBuffered())
+        {
+          CThread::Sleep(drainInterval);
+          continue;
+        }
+      }
+#endif
+
       // if we are caching, start playing it again
       SetCaching(CACHESTATE_DONE);
 
@@ -2328,7 +2344,7 @@ void CVideoPlayer::Process()
           (m_CurrentVideo.id >= 0 && g_application.GetRenderGUI() &&
            m_renderManager.HasPendingVideoPresentation()))
       {
-        CThread::Sleep(100ms);
+        CThread::Sleep(drainInterval);
         continue;
       }
 

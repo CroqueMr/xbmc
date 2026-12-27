@@ -34,7 +34,12 @@ struct GeneratedDVCadence
   {
     if (heldPts && *heldPts != head)
       heldPts.reset();
-    if (remainingUs > 0 && ClockRegressed(clockUs) && remainingUs * 1000 < 72 * period)
+    // At resume an empty queue can leave the next PTS a refresh ahead of audio.
+    // Require a live receipt and a scheduler hold before the first proven pair.
+    const bool firstWait = resumed && !pairs && !confirmed && !queued && !heldPts &&
+                           anchor && anchor == previousFlip;
+    if (remainingUs > 0 && (ClockRegressed(clockUs) || firstWait) &&
+        remainingUs * 1000 < 72 * period)
     {
       heldPts = head;
       // The pending page drains while we wait. Resume on the first refresh
