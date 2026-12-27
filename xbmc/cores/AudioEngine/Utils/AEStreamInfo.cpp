@@ -572,16 +572,23 @@ void NeutralizeDolbyDialnorm(uint8_t* packet,
 {
   if (size < 12)
     return;
+
+  unsigned int offset = 0;
   if ((packet[5] >> 3) <= 10)
   {
-    if (!joc)
-      NeutralizeDolbyFrame(packet, size, false, false, report);
-    return;
+    // On Blu-ray the AC-3 core can be followed by E-AC-3 channel extensions.
+    // Its two CRCs cover only the core, not the entire programme.
+    const unsigned int rateCode = packet[4] >> 6;
+    const unsigned int sizeCode = packet[4] & 63;
+    if (joc || rateCode == 3 || sizeCode > 37)
+      return;
+    offset = Ac3FrameSize(rateCode, sizeCode);
+    if (offset > size || !NeutralizeDolbyFrame(packet, offset, false, false, report))
+      return;
   }
 
   // CollectEac3Dependents has checked IDs and timing. Keep the whole programme
   // intact if any substream is incomplete, protected or corrupt.
-  unsigned int offset = 0;
   while (size - offset >= 12)
   {
     uint8_t* frame = packet + offset;
