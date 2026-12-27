@@ -800,7 +800,7 @@ void CRenderManager::FrameMove()
     {
 #if defined(HAVE_DVBRIDGE) && defined(HAS_GLES)
       // Warm the empty asynchronous queue after the synchronous switch page.
-      // Let the normal scheduler handle a distant PTS, a pause or the last page.
+      // Only a contiguous PTS can extend the primed window. Matroska rounds to ms.
       auto* window = dynamic_cast<KODI::WINDOWING::GBM::CWinSystemGbmDVContext*>(
           CServiceBroker::GetWinSystem());
       if (m_aiSwitchPriming && m_presentstep == PRESENT_READY && !m_queued.empty() &&
@@ -808,8 +808,7 @@ void CRenderManager::FrameMove()
           CServiceBroker::GetDataCacheCore().GetSpeed() == 1.0f && window &&
           window->GeneratedSegmentClock() && !window->CB1AsyncPlayback() &&
           m_Queue[m_queued.front()].pts != DVD_NOPTS_VALUE &&
-          std::abs(m_Queue[m_queued.front()].pts - m_dvdClock.GetClock()) <=
-              1.5 * m_Queue[m_presentsource].duration)
+          std::abs(m_Queue[m_queued.front()].pts - m_aiStartPts) <= DVD_TIME_BASE * 0.001)
       {
         m_aiSwitchPriming = false;
         m_aiStartPts = DVD_NOPTS_VALUE;
