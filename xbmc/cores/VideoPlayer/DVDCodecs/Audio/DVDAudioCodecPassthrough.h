@@ -67,6 +67,7 @@ private:
   bool m_assembleEac3 = false;
   unsigned int m_eac3FramesPerBurst = 0;
   unsigned int m_eac3Frames = 0;
+  AE::DialnormReport m_eac3Dialnorm;
   unsigned int m_eac3SyncFramesLeft = 0;
   double m_eac3Pts = DVD_NOPTS_VALUE;
 

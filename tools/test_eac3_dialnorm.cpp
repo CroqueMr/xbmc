@@ -41,6 +41,18 @@ int main()
     }
     assert(size == expected.size());
     assert(std::equal(expected.begin(), expected.end(), output));
+    const auto& report = parser.GetStreamInfo().m_dialnorm;
+    using Field = AE::DialnormReport::Field;
+    const bool requested = joc ? atmos : enabled;
+    assert(report.field == (requested ? Field::DOLBY : Field::NONE));
+    if (requested)
+    {
+      assert(report.level == 27);
+      // A damaged dependent rolls back the independent substream too.
+      assert(report.applied == (expected[5] != packet[5]));
+    }
+    parser.Reset();
+    assert(report.field == Field::NONE);
     delete[] output;
   };
   check(false, false, packet);
