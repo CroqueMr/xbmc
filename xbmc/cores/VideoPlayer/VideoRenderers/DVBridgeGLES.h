@@ -370,7 +370,7 @@ public:
     std::string curveName;
     uint64_t curveId{}, curveRevision{};
     cb1_circuit circuit{CB1_DV_DV_LLDV};
-    bool manualTarget{};
+    bool manualTarget{}, ignoreL5{};
   };
   std::optional<PlayerLedFrame> SubmitPlayerLed(bool accepted, const Submission& submission);
   struct PlayerLedCpuOutput

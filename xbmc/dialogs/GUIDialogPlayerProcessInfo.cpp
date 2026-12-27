@@ -625,7 +625,7 @@ void CGUIDialogPlayerProcessInfo::RefreshInfo()
                                              PQNits(l1[1]), PQNits(l1[2]))
                        : "");
     if (data.output.authoredLegacy && data.output.toneCurveRevision)
-      SetProperty("DV.Reconstruction", "Reanalysed L1 / L5");
+      SetProperty("DV.Reconstruction", data.output.ignoreL5 ? "Reanalysed L1" : "Reanalysed L1 / L5");
     SetProperty("DV.PartialBlocks", hdr10 && data.output.effective==3 && metadata ?
         std::string(data.blocks[1] ? "L1 max/avg" : "")+
         (data.blocks[3] ? (data.blocks[1] ? "; L3 max/avg" : "L3 max/avg") : "") : "");
@@ -792,7 +792,8 @@ void CGUIDialogPlayerProcessInfo::RefreshInfo()
     if (!InfoValueFits(usedL1Nits) && usedL1Nits.ends_with(" nits"))
       usedL1Nits.resize(usedL1Nits.size() - 5); // The row caption already states nits.
     SetProperty("DV.UsedL1Nits", usedL1Nits);
-    SetProperty("DV.L5", metadata && data.l5 ? StringUtils::Format("{} | {} | {} | {}",
+    SetProperty("DV.L5", metadata && data.l5 && data.output.ignoreL5 ? Text(13106) :
+        metadata && data.l5 ? StringUtils::Format("{} | {} | {} | {}",
         data.area[0], data.area[1], data.area[2], data.area[3]) : "N/A");
     SetProperty("DV.Mastering", metadata && data.l6 ? StringUtils::Format("{} | {:.4f} nits",
         data.maxMaster, data.minMaster / 10000.0) : "N/A");

@@ -29538,3 +29538,11 @@ msgstr ""
 msgctxt "#43925"
 msgid "Remove the saved TV profile?"
 msgstr ""
+
+msgctxt "#43926"
+msgid "Disable L5 metadata"
+msgstr ""
+
+msgctxt "#43927"
+msgid "Set Dolby Vision active area offsets to zero on all circuits."
+msgstr ""
