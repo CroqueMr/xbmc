@@ -10,7 +10,8 @@ TEST(TestCB1SettingsReset, ResetsAllOwnedValuesExceptTvCalibration)
                          "dvbridge.masteroutput", "dvbridge.hdr10method", "dvbridge.sdrgamutvalue",
                          "dvbridge.sdrpreset", "dvbridge.sdrpeak", "dvbridge.sdrgamma",
                          "dvbridge.sdrblack", "dvbridge.lldvformatvalue", "dvbridge.enhancedinfo",
-                         "dvbridge.startupmode", "dvbridge.disablel2", "dvbridge.cmv40",
+                         "dvbridge.startupmode", "dvbridge.disablel2", "dvbridge.disablel5",
+                         "dvbridge.cmv40",
                          "dvbridge.cmv40trigger", "dvbridge.cmv40headroom", "dvbridge.felupscaling",
                          "dvbridge.futurepreference"})
     EXPECT_TRUE(CB1::IsResettableSetting(id, SettingType::Integer)) << id;

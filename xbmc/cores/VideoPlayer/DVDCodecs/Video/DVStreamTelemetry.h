@@ -168,7 +168,8 @@ struct StreamSnapshot
     if (output.l2TrimsDisabled) result[2]=false;
     if (output.cmv40Appended) result[3]=result[9]=result[11]=result[254]=true;
     result[6]=false; // L6 is static HDR metadata, not dynamic DV wire data.
-    result[5]=true; // Native serializer always supplies final-raster margins.
+    // A disabled, absent L5 stays absent even with player-added borders.
+    if (!output.ignoreL5) result[5]=true;
     return result;
   }
 };

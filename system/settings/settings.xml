@@ -739,6 +739,10 @@
           </or></dependency></dependencies>
           <control type="toggle" />
         </setting>
+        <setting id="dvbridge.disablel5" type="boolean" label="43926" help="43927">
+          <requirement>HAVE_DVBRIDGE</requirement><level>3</level><default>false</default>
+          <control type="toggle" />
+        </setting>
         <setting id="dvbridge.cmv40" type="integer" label="40980" help="42981">
           <requirement>HAVE_DVBRIDGE</requirement><level>2</level><default>0</default>
           <dependencies><dependency type="visible"><or>

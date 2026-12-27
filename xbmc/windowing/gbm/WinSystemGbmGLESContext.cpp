@@ -3700,7 +3700,7 @@ DVBRIDGE::OutputCapabilities CWinSystemGbmGLESContext::GetDVOutputCapabilities(
   }
   const auto& metadata = picture->doviMetadata;
   auto importGeometry=m_dvImportGeometry;
-  importGeometry.ignore_l5=false;
+  importGeometry.ignore_l5 = preferences.disableL5;
   const bool paired = picture->doviEnhancement && picture->doviEnhancementBinding.Valid() &&
       picture->doviEnhancementBinding == metadata.Binding() &&
       picture->doviEnhancement->pts == picture->doviSourcePts;
@@ -5998,6 +5998,7 @@ bool CWinSystemGbmGLESContext::RenderDVBridge(const CDVBridgeGLES::Layer& layer,
   const auto preferences = DVBRIDGE::FrameOutputSettings(
       !layer.sourceInfo.profile && layer.hdr10PlusSource,
       !layer.sourceInfo.profile && layer.hlg);
+  geometry.ignore_l5 = preferences.disableL5;
   const auto compositeRequests = capture ? capture->TakeActive(
       KODI::RENDERING::CAPTURE::CaptureContent::COMPOSITE) :
       std::vector<std::shared_ptr<KODI::RENDERING::CAPTURE::CaptureRequest>>{};
@@ -6090,7 +6091,6 @@ bool CWinSystemGbmGLESContext::RenderDVBridge(const CDVBridgeGLES::Layer& layer,
     }
   }
   m_preparedRenderPts = m_cb1RenderPts;
-  geometry.ignore_l5=false;
   const bool mergedPQGUI = ComposeDVPQGUI();
   const bool subtitlesOnly = !capturing && guiAvailable && m_guiFbo.IsValid() &&
       m_guiFboWidth == m_nWidth && m_guiFboHeight == m_nHeight && m_compositeShader &&
