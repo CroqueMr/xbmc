@@ -790,6 +790,19 @@ void CRenderManager::FrameMove()
         m_cb1PresentPending = false;
         m_presentstep = m_queued.empty() ? PRESENT_IDLE : PRESENT_READY;
       }
+#ifdef CB1_HAS_HDR10_AI
+      // After a seek Render cannot submit the discarded selection. Configure
+      // must finish before the decoder can supply the next lookahead picture.
+      if (m_aiDraining && m_queued.empty() && !m_cb1PresentPending && !m_cb1OutputPending &&
+          !m_showVideo && !m_aiGuiReady && m_aiStartPts == DVD_NOPTS_VALUE &&
+          m_pRenderer->HDR10AILookahead())
+      {
+        if (m_presentstep == PRESENT_FRAME)
+          m_presentstep = PRESENT_IDLE;
+        if (m_presentstep == PRESENT_IDLE)
+          m_presentevent.notifyAll();
+      }
+#endif
     }
 #endif
 #ifdef CB1_HAS_HDR10_AI
