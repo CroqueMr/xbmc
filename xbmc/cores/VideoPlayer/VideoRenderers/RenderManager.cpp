@@ -2068,6 +2068,7 @@ void CRenderManager::PrepareNextRender()
   bool resetPhase = false;
   bool adaptive = false;
   std::optional<double> completionAge;
+  std::optional<std::pair<double, uint64_t>> presented;
 #ifdef HAVE_DVBRIDGE
 #if defined(CB1_HAS_HDR10_AI) && defined(HAS_GLES)
   uint64_t selectionAnchor = 0;
@@ -2087,7 +2088,7 @@ void CRenderManager::PrepareNextRender()
       completionAge = window->CB1PresentationAge();
     if (cb1Async)
     {
-      const auto presented = window->CB1PresentedPicture();
+      presented = window->CB1PresentedPicture();
       if (presented && !generatedClock)
         m_clockSync.m_cb1Latency.Completed(presented->first, presented->second);
 #if defined(CB1_HAS_HDR10_AI) && defined(HAS_GLES)
@@ -2121,6 +2122,25 @@ void CRenderManager::PrepareNextRender()
 
   const double nextFramePts =
       m_dvdClock.GetClockSpeed() < 0 ? renderPts : m_Queue[m_queued.front()].pts;
+
+#ifdef HAVE_DVBRIDGE
+  // After a long opening still there is no pending picture to provide the second
+  // refresh of the usual async DV lead. With one picture per refresh the first
+  // moving picture can go straight to the next scanout. Keep the normal lead
+  // for its successor so the queue can fill behind it. A generated page queue
+  // already counts its own depth.
+  if (cb1Async && !generatedClock && !isPaused && m_dvdClock.GetClockSpeed() == 1.0 &&
+      !completionAge && presented && m_clockSync.m_enabled &&
+      !m_clockSync.m_cb1Latency.EstimateUs() &&
+      frametime > 16000.0 && frametime < 17500.0 &&
+      std::abs(static_cast<double>(m_fps) * frametime - DVD_TIME_BASE) < 0.002 * DVD_TIME_BASE &&
+      m_Queue[m_presentsource].pts != DVD_NOPTS_VALUE &&
+      std::abs(presented->first - m_Queue[m_presentsource].pts) < 1000.0 &&
+      nextFramePts - presented->first > 3.0 * frametime &&
+      std::abs(m_displayLatency - 2.0 * frametime) < 0.1 * frametime &&
+      !window->HasPendingCB1VideoPresentation())
+    renderPts -= frametime;
+#endif
 
   const bool physicalPhase = cb1Async && m_clockSync.m_enabled && !isPaused &&
       m_dvdClock.GetClockSpeed() == 1.0;
