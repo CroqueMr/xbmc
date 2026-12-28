@@ -5,7 +5,6 @@
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 [hidden]{display:none!important}
 body{margin:0;min-height:100dvh;background:var(--bg)}
-:root[data-palette=Vert] body:has(.idle){background:#101215}
 button,a,input,select{font:inherit;color:inherit;touch-action:manipulation}
 button,a{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:44px;min-width:44px;padding:8px;
   color:inherit;text-decoration:none;background:none;border:none;cursor:pointer;border-radius:14px;letter-spacing:-.015em;user-select:none}
@@ -346,10 +345,10 @@ input[type=range]::-moz-range-track{height:6px;border-radius:4px;background:line
 }
 
 
-:root[data-palette]:not([data-palette=Vert]) .wheel{background:var(--active)}
-:root[data-palette]:not([data-palette=Vert]) .wheel::before{background:var(--bar)}
-:root[data-palette]:not([data-palette=Vert]) .wheel button[data-do=ok], :root[data-palette]:not([data-palette=Vert]) .tools button[aria-pressed=true], :root[data-palette]:not([data-palette=Vert]) .lg-search button{background:var(--focus)}
-:root[data-palette]:not([data-palette=Vert]) input[type=checkbox]:checked:before{background:var(--bar)}
+:root[data-palette] .wheel{background:var(--active)}
+:root[data-palette] .wheel::before{background:var(--bar)}
+:root[data-palette] .wheel button[data-do=ok], :root[data-palette] .tools button[aria-pressed=true], :root[data-palette] .lg-search button{background:var(--focus)}
+:root[data-palette] input[type=checkbox]:checked:before{background:var(--bar)}
 :root[data-palette]:not([data-palette=Vert]) #pair button:enabled:hover{background:#d3e6fb}
 .tools button svg {color:var(--accent)}
 :root[data-palette]:not([data-palette=Vert]) .line{--fill:var(--track);--rail:#bed6ff6b}
@@ -404,4 +403,12 @@ input[type=range]::-moz-range-track{height:6px;border-radius:4px;background:line
   .title h1{line-height:1.23}
   .movie .transport button{height:46px}
   main:has(.movie) > .volume{margin-bottom:4px}
+}
+
+:root[data-palette=Vert] .art .wash{opacity:.42}
+:root[data-palette=Vert] .movie>.title::before{background:none}
+@media (orientation:portrait){
+  :root[data-palette=Vert] .art div:has(img)::after{
+    background:linear-gradient(#080a10de,#080a105c 12%,#080a1005 24%,transparent 42%,var(--bg) 83%)
+  }
 }

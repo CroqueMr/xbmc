@@ -28149,7 +28149,7 @@ msgid "Choose the shared colours for Abyss, player panels, CB1 Studio and Remote
 msgstr ""
 
 msgctxt "#42754"
-msgid "Vert"
+msgid "Green Slate"
 msgstr ""
 
 msgctxt "#42755"

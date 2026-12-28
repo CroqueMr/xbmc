@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 :root{--green:#72e79d;--filter-rail-color:#7ca99aaa;--bar:#121b1c;--bg:#0b0f11;--panel:#161e20;--active:#293537;--line:#ffffff16;
   --text:#f1f6f5;--muted:#a8b5b7;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
-body{background:linear-gradient(156deg,#1d3734 0%,#132524 26%,#101b1c 53%,#0d1415 87%) fixed;min-height:var(--studio-height)}
+body{background:var(--bg);min-height:var(--studio-height)}
 body :is(button,input,select,a):focus-visible{outline:2px solid var(--green);outline-offset:2px}
 #studio-header,#studio-shell #main{width:100%;padding-inline:clamp(18px,2.4vw,52px)}
 #studio-header{background:transparent;border:0;gap:12px}
@@ -16,7 +16,7 @@ body :is(button,input,select,a):focus-visible{outline:2px solid var(--green);out
 .topbar-session,.playback-summary{min-width:0}
 #studio-navigation{width:44px;justify-content:center;flex:none}
 #space-menu,#studio-sidebar,#editor-profiles,#playback-menu,#base-curve-options{
-  color:var(--text);background:linear-gradient(155deg,#212e2e,#171e21 55%);border:1px solid var(--line);
+  color:var(--text);background:linear-gradient(155deg,var(--active),var(--panel) 55%);border:1px solid var(--line);
   padding:12px;border-radius:20px;box-shadow:0 12px 58px #0007}
 #space-menu,#studio-sidebar{position:fixed;inset:62px auto auto 2vw;margin:0;
   width:min(315px,94vw);height:auto;max-height:calc(var(--studio-height) - 78px);overflow:auto}
@@ -866,12 +866,13 @@ body.editing #studio-shell #main{height:100%}
   background:linear-gradient(#03080955,#03080999);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
 
 
-:root[data-palette]:not([data-palette=Vert]) :is(#space-menu,#studio-sidebar,#editor-profiles,#playback-menu),
-:root[data-palette]:not([data-palette=Vert]) #editor #base-curve-options[popover]{background:linear-gradient(155deg,var(--active),var(--panel) 55%)}
+:root[data-palette] #editor #base-curve-options[popover]{background:linear-gradient(155deg,var(--active),var(--panel) 55%)}
 :root[data-palette]:not([data-palette=Vert]) :is(button.primary,#editor #activate-live):hover:enabled{background:#d3e6fb;color:#09172a}
 :root[data-palette]:not([data-palette=Vert]) #editor :is(select,input,button):focus-visible{outline-color:var(--track)}
 :root[data-palette]:not([data-palette=Vert]) #editor #base-curve-options [aria-selected=true], :root[data-palette]:not([data-palette=Vert]) #editor #add-tonal:hover{background:var(--active)}
-:root[data-palette]:not([data-palette=Vert]) :is(#studio-sidebar,#space-menu) [aria-current]{background:var(--focus)}
+:root[data-palette] :is(#studio-sidebar,#space-menu) [aria-current]{background:var(--focus)}
+:root[data-palette=Vert] #editor #curve-wash stop:first-child{stop-opacity:.13}
+:root[data-palette=Vert] #editor #curve-wash stop:last-child{stop-opacity:.008}
 [data-palette=Altair] :is(#studio-header .brand span,#playback-active,#studio-sidebar [aria-current],#space-menu [aria-current]){color:#ebc887}
 
 /* Keep the curve and the player still while the adjustment stack grows. */

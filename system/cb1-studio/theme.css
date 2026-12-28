@@ -1,7 +1,12 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-/* Shared Studio and Remote colours. Vert uses the original app defaults. */
+/* Shared Studio and Remote colours. The original palette key Vert (ID 0) is now Green Slate. */
 :root:is([data-palette=Frost],[data-palette=Altair]) :is(.line input[type=range],#timeline)::-webkit-slider-thumb{box-shadow:0 0 0 2px var(--bg)}
 :root:is([data-palette=Frost],[data-palette=Altair]) :is(.line input[type=range],#timeline)::-moz-range-thumb{box-shadow:0 0 0 2px var(--bg)}
+:root[data-palette=Vert] {
+  --nav:#263543;--bg:#0e141e;--bar:#1c2936;--panel:#1a2631;--active:#293947;--focus:#354b61;
+  --text:#e9eef4;--muted:#a9b5c2;--green:#72e79d;--filter-rail-color:#a1afbe66;
+  --back:linear-gradient(145deg,#202a36,#131b24 55%,#0e141e);
+}
 :root[data-palette=Ink] {
   --nav:#101e32;--bg:#020918;--bar:#07142a;--panel:#0a1730;--active:#152e4e;--focus:#204e79;
   --text:#dde2eb;--muted:#a9b5c8;--green:#d9eaff;--accent:var(--green);--track:#8aaaca;--filter-rail-color:#8aaacaaa;
@@ -24,6 +29,6 @@
   --dtm:#8af5ac;--dtm-start:#83b6ff;--dtm-mid:#50e6c6;--dtm-wash:#42cfc8;
   --back:radial-gradient(ellipse at 96% 0%,#103e3e,transparent 50%),linear-gradient(135deg,#11335a,#081b35 42%,#040f21 95%);
 }
-:root[data-palette]:not([data-palette=Vert]) {--accent:var(--green);color:var(--text);background:var(--bg)}
-:root[data-palette]:not([data-palette=Vert]) body {background-image:var(--back);background-attachment:fixed;background-color:var(--bg)}
-:root[data-palette]:not([data-palette=Vert]) dialog {background:var(--panel);color:var(--text)}
+:root[data-palette] {--accent:var(--green);color:var(--text);background:var(--bg)}
+:root[data-palette] body {background-image:var(--back);background-attachment:fixed;background-color:var(--bg)}
+:root[data-palette] dialog {background:var(--panel);color:var(--text)}
