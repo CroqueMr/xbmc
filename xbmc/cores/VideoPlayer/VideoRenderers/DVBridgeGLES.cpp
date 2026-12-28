@@ -3607,7 +3607,7 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareFrame(const Layer& base, const 
   {
     // Reserve the film's representable ceiling before the GUI is composed.
     policy.expert_output_bits=m_hdr10Packed ? m_hdr10PackedBits : m_outputBits;
-    policy.expert_output_limited=m_hdr10Limited;
+    policy.expert_output_limited=m_hdr10Packed || m_hdr10Limited;
     // Original decoded DV and original raw HDR are distinct from generated RPU work.
     const bool originalDV = base.sourceInfo.profile && base.sourceInfo.rpu && metadata.Data();
     const bool originalHDR = !base.sourceInfo.profile && !base.sourceInfo.rpu &&
@@ -4925,7 +4925,8 @@ bool CDVBridgeGLES::PreparePlayerLed(const pl_frame& source, const CDVMetadataBu
             m_playerLedSource, gui, curve, m_pendingIdentity.stream, pts))
       {
         m_guiComposed = gui != nullptr;
-        m_playerLedPicture = dvbridge_fit_player_led(m_renderer,m_playerLedSource,&m_playerLedFitted,geometry);
+        m_playerLedPicture = dvbridge_fit_player_led_frame(m_renderer, m_playerLedSource,
+            &m_playerLedFitted, geometry, nullptr, 0, &policy, curve);
       }
       return m_playerLedPicture != nullptr;
     }
