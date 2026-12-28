@@ -140,16 +140,15 @@ public:
         if (m_restartPeer != -1) return Reject("overlapping-discontinuity");
         const auto peerDts = m_lastDts[!enhancement];
         if (peerDts == AV_NOPTS_VALUE) return Reject("missing-peer-dts");
-        // The base pictures of these units are already with the decoder and cannot be
-        // completed without them. Units whose base never arrived have no picture to finish.
-        std::deque<Packet> tail;
-        while (!m_enhancement.empty())
+        // Decode order can place a reference before a picture whose base has
+        // already been submitted. Only discard an unneeded suffix.
+        auto tail = std::move(m_enhancement);
+        while (!tail.empty())
         {
-          const auto record = m_rpu.find(Identity(m_enhancement.front()->pts, true));
-          if (record != m_rpu.end() && !record->second.emitted)
+          const auto record = m_rpu.find(Identity(tail.back()->pts, true));
+          if (record == m_rpu.end() || record->second.emitted)
             break;
-          tail.push_back(std::move(m_enhancement.front()));
-          m_enhancement.pop_front();
+          tail.pop_back();
         }
         const uint64_t tailEpoch = m_epoch;
         Reset(true);

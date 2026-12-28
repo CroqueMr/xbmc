@@ -680,6 +680,7 @@ void CDVDVideoCodecFFmpeg::Dispose()
 #ifdef HAVE_DVBRIDGE
   m_dvPending.clear();
   m_dvFel.reset();
+  m_dvEpochDrain = false;
   m_dvLayerEpoch = 0;
   m_dvVideoWindow = false;
   m_dvFailed = false;
@@ -998,14 +999,17 @@ CDVDVideoCodec::VCReturn CDVDVideoCodecFFmpeg::GetPicture(VideoPicture* pVideoPi
 #ifdef HAVE_DVBRIDGE
   if (m_dvEpochDrain && !(m_codecControlFlags & DVD_CODEC_CTRL_POLL))
   {
-    m_codecControlFlags |= DVD_CODEC_CTRL_DRAIN;
+    // Drop requests belong to the incoming packet, never to the previous clip.
+    const int flags = m_codecControlFlags;
+    SetCodecControl((flags & ~(DVD_CODEC_CTRL_DROP | DVD_CODEC_CTRL_DROP_ANY)) | DVD_CODEC_CTRL_DRAIN);
     const auto result = GetPairedPicture(pVideoPicture);
-    if (result == VC_PICTURE || result == VC_NONE || result == VC_REOPEN || result == VC_FLUSHED)
-      return result;
-    // Nothing more can be shown from before the boundary. This is not the end of the stream,
-    // and a picture that cannot be completed must not stop the clip that follows.
+    SetCodecControl(flags);
+    // Retrying the new packet cannot recover a failed drain.
+    if (result == VC_ERROR)
+      return VC_FATAL;
     if (result != VC_EOF)
-      CLog::Log(LOGWARNING, "DV layers: the end of the previous clip could not be completed");
+      return result;
+
     m_dvEpochDrain = false;
     m_eof = true;
     return VC_BUFFER;
