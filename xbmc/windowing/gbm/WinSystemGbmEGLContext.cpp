@@ -1084,6 +1084,17 @@ void CWinSystemGbmEGLContext::SuspendGuiOutput()
   m_guiSDRRestoreFailures = 0;
 }
 
+bool CWinSystemGbmEGLContext::GuiDolbyMatchesConnector() const
+{
+  if (!m_guiDolbyState.Captured())
+    return false;
+
+  auto* drm = dynamic_cast<CDRMAtomic*>(m_DRM.get());
+  const auto [connector, edid] = GuiConnectorEpoch();
+  return connector && connector == m_guiOutputDisplay.connector && edid == m_guiOutputDisplay.edid &&
+         drm && m_guiDolbyState.Owns(*drm);
+}
+
 bool CWinSystemGbmEGLContext::RetireGuiDolbyTransport()
 {
   if (m_guiDolbyState.Captured())

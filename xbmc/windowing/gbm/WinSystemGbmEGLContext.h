@@ -164,6 +164,7 @@ protected:
   {
     return !m_guiOutputFrame && m_guiOutput.format == GuiOutputFormat::SDR && !GuiVideoBusy();
   }
+  bool GuiDolbyMatchesConnector() const;
   bool GuiDolbyOwnsOutput() const { return m_guiDolbyState.Captured(); }
   bool GuiDolbyLimited() const { return m_guiDolbyLimited; }
 #endif
