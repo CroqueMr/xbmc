@@ -239,7 +239,7 @@ main > header > button:not(.brand){background:#ffffff0b;border-radius:50%;paddin
 main > header > button:not(.brand):hover{background:#ffffff15}
 main > nav{
   height:50px;min-height:50px;padding:0 6px;border-radius:28px;
-  background:linear-gradient(165deg,var(--nav-start,#225646),var(--nav-end,#12352c));
+  background:linear-gradient(165deg,var(--nav-start,#194437),var(--nav-end,#0e2923));
   box-shadow:inset 0 1px #ffffff42,inset 0 0 0 1px #cfddff27,0 5px 16px #01081745
 }
 main > nav button{min-width:44px;height:100%;padding:0;color:var(--text,#e3efeb);border-radius:28px}
@@ -305,12 +305,12 @@ input[type=range]::-moz-range-track{height:6px;border-radius:4px;background:line
 
 
 :root[data-palette=Frost] {
-  --nav-start:#213c5c;--nav-end:#10223c;--bg:#020918;--bar:#07142a;--panel:#0a1730;--active:#152e4e;--focus:#204e79;
+  --nav-start:#19334f;--nav-end:#0c1b31;--bg:#020918;--bar:#07142a;--panel:#0a1730;--active:#152e4e;--focus:#204e79;
   --text:#dde2eb;--muted:#a9b5c8;--green:#d9eaff;--accent:var(--green);--track:#8aaaca;
   --back:linear-gradient(156deg,#0a1c34,#07142a 26%,#040e21 53%,#020918 87%);
 }
 :root[data-palette=Altair] {
-  --nav-focus:#ebc887;--nav-start:#263c59;--nav-end:#14243a;--bg:#040a14;--bar:#0a1525;--panel:#0c192c;--active:#192f4e;--focus:#244d78;
+  --nav-focus:#ebc887;--nav-start:#1c324f;--nav-end:#0d1b2f;--bg:#040a14;--bar:#0a1525;--panel:#0c192c;--active:#192f4e;--focus:#244d78;
   --text:#d5deea;--muted:#aab8ca;--green:#b7d6f5;--accent:var(--green);--track:#79a3d1;
   --back:linear-gradient(156deg,#0e1e33,#0a1525 26%,#070f1c 53%,#040a14 87%);
 }
@@ -337,7 +337,7 @@ input[type=range]::-moz-range-track{height:6px;border-radius:4px;background:line
   main:has(.movie) > nav{margin-inline:calc(10px - var(--edge))}
   main:has(.movie) > header > button:not(.brand){background:#060c17a3;backdrop-filter:blur(15px)}
   .movie > :not(.art){flex-shrink:0}
-  main > nav{box-shadow:inset 0 1px 0 #b0d7ff70,inset 0 0 0 1px #8ab1e334,0 5px 16px #01081745}
+  main > nav{box-shadow:inset 0 1px 0 #d9e8f64f,inset 0 0 0 1px #d9e8f621,0 5px 16px #01081745}
   main > nav button{color:var(--text,#e3efeb)}
   :root[data-palette=Frost] main > nav button{color:#e2eefc}
   main > nav button svg{stroke-width:1.9}
@@ -359,18 +359,23 @@ input[type=range]::-moz-range-track{height:6px;border-radius:4px;background:line
   }
   .art div:has(img)::after{content:"";position:absolute;inset:0;
     background:linear-gradient(#040a14e3,#040a146b 12%,#040a1405 24%,transparent 59%,var(--bg,#0b1011) 97%)}
-  .title{flex-direction:column-reverse;align-items:stretch;gap:clamp(8px,calc(1.4dvh + 5px),21px)}
-  .title h1{width:100%;letter-spacing:-.026em;color:#f3f6ff;line-height:1.28;text-shadow:0 1px 5px #000b;-webkit-line-clamp:4}
-  .title .tools{align-self:flex-end;gap:2px;box-shadow:inset 0 0 0 1px #fff2;background:#091425ba;
-    backdrop-filter:blur(15px);border-radius:28px;padding-inline:5px}
+  .title{position:relative;isolation:isolate;flex-direction:column;align-items:center;gap:clamp(10px,1.7dvh,15px);margin-inline:0}
+  /* Fade behind the title itself, even when it wraps on a short screen. */
+  .movie:has(.art img) .title::before{
+    content:"";position:absolute;inset:-70px calc(-1 * var(--edge)) -40px;z-index:-1;pointer-events:none;
+    background:linear-gradient(transparent,#0309138c 70px,#03091375 calc(100% - 40px),transparent)
+  }
+  .title h1{width:100%;text-align:center;letter-spacing:-.026em;color:#f3f6ff;line-height:1.28;text-shadow:0 1px 5px #000b;-webkit-line-clamp:4}
+  .title .tools{justify-content:center;gap:clamp(15px,6.6vw,32px)}
   .title .tools button{width:44px;height:44px;padding:0}
-  .title .tools button:not([aria-pressed=true]){background:none}
+  .title .tools button[aria-pressed=false]{background:#080f1ba6;backdrop-filter:blur(12px)}
   .title .tools svg{width:23px;height:23px}
   .title .tools [data-do=analyzer] svg{width:25px;height:24px}
 }
 @media (max-width:760px) and (min-height:470px) and (max-height:700px){
   main:has(.movie){padding-top:max(7px,env(safe-area-inset-top));gap:6px}
   .movie{gap:4px}
+  .title{gap:6px}
   .title h1{line-height:1.23}
   .movie .transport button{height:46px}
   main:has(.movie) > .volume{margin-bottom:4px}
