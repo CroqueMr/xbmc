@@ -115,7 +115,6 @@ dialog.library{height:92dvh}
 dialog.spaces{margin:max(10px,env(safe-area-inset-top)) auto auto;border-radius:22px;width:min(94vw,490px)}
 .spaces header:before{display:none}
 .spaces .row:first-child{color:var(--accent)}
-.spaces .row svg:first-child{margin-left:0;width:22px;color:inherit}
 .pad section{display:flex;flex-direction:column;gap:clamp(10px,2.1dvh,22px)}
 .pad .tools{justify-content:center;gap:16px}
 .pad .transport button{height:60px}
@@ -154,9 +153,11 @@ dialog.spaces{margin:max(10px,env(safe-area-inset-top)) auto auto;border-radius:
 dialog.spaces{width:min(268px,94vw);margin:72px auto auto max(14px,calc((100vw - 1200px)/2));border-radius:18px}
 dialog.spaces header{display:none}
 dialog.spaces section{padding:10px}
-dialog.spaces .row{padding-inline:14px}
-dialog.spaces .row:first-child{background:#72e79d11}
-dialog.spaces .row:first-child::after{position:static;background:var(--accent);height:7px;width:7px;margin-left:auto;border-radius:50%}
+dialog.spaces .row{display:grid;grid-template-columns:22px 1fr 18px;gap:12px;padding-inline:14px;min-height:54px;align-items:center;text-align:left}
+dialog.spaces .row svg:first-child{margin:0;width:22px;height:22px;color:inherit}
+:root[data-palette] dialog.spaces{background:linear-gradient(90deg,var(--panel),var(--active))}
+dialog.spaces .row:first-child{background:var(--focus)}
+dialog.spaces .row:first-child::after{position:static;background:var(--accent);height:7px;width:7px;justify-self:center;border-radius:50%}
 .chapters .row>span{display:flex;flex:1;align-items:center;justify-content:space-between}
 .chapters .row:has([data-icon=tick]){background:#72e79d11;color:var(--accent)}
 .tracks .row[aria-pressed] svg{display:none}

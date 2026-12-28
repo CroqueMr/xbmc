@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 const assert = require('node:assert/strict');
-const {studioEntry} = require('../system/cb1-studio/studio.js');
+const {studioEntry, assignedProfileLabel} = require('../system/cb1-studio/studio.js');
 
 const player = {playing: true, serial: '4'};
 const playback = {state: 'presented', generation: '7', revision: '8',
@@ -44,3 +44,12 @@ assert.deepEqual(studioEntry(idle, catalogue, null, 'deleted'), {page: 'profiles
 assert.deepEqual(studioEntry(idle, {profiles: []}), {page: 'new'});
 assert.deepEqual(studioEntry({...state, enabled: false}, catalogue, null, sdr.id), {id: sdr.id});
 assert.deepEqual(studioEntry({...state, videoInfo: {input: {readOnly: true}}}, catalogue, null, sdr.id), {id: sdr.id});
+
+// Translate the empty assignment, never the text a user chose for a profile.
+const translated = text => ({'None':'Aucun','Not supported':'Non pris en charge','Unavailable':'Indisponible'})[text] || text;
+const assignments = {profiles:[{id:'4',name:'None'}],assignments:{empty:'0',selected:'4'}};
+assert.equal(assignedProfileLabel(assignments,'empty',translated), 'Aucun');
+assert.equal(assignedProfileLabel(assignments,'selected',translated), 'None');
+assert.equal(assignedProfileLabel(assignments,'unknown',translated), 'Indisponible');
+assert.equal(assignedProfileLabel(assignments,null,translated), 'Non pris en charge');
+assert.equal(assignedProfileLabel(assignments,'empty'), 'None');

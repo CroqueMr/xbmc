@@ -251,12 +251,12 @@ function settingHelp(item) {
   if(item.id==='dvbridge.hybridsource')return 'Choose which format to use when a file contains both.';
   return item.help?.trim()||(item.scope==='next'?'Saved in Kodi for the next playback.':item.scope==='transport'?'Sets the preferred HDMI output format.':'Changes the corresponding playback preference in Kodi.');
 }
-function assignedProfileLabel(catalogue,key) {
-  if(!key)return 'Not supported';
-  if(!Object.hasOwn(catalogue.assignments||{},key))return 'Unavailable';
+function assignedProfileLabel(catalogue,key,translate=text=>text) {
+  if(!key)return translate('Not supported');
+  if(!Object.hasOwn(catalogue.assignments||{},key))return translate('Unavailable');
   const id=catalogue.assignments[key];
-  if(equalId(id,'0'))return 'None';
-  return catalogue.profiles.find(p=>equalId(p.id,id))?.name||'Unavailable';
+  if(equalId(id,'0'))return translate('None');
+  return catalogue.profiles.find(p=>equalId(p.id,id))?.name||translate('Unavailable');
 }
 const explicitRuleProfile=id=>id!=='static'&&id!=='0';
 const ruleProfiles=rules=>[...rules.bands.map(b=>b.profile),rules.above,rules.unknown];
@@ -531,11 +531,11 @@ function startStudio() {
   }
   const title=k=>String(k).replace(/([a-z])([A-Z])/g,'$1 $2').replace(/^./,m=>m.toUpperCase());
   const num=v=>typeof v==='number'&&Number.isFinite(v)?v.toLocaleString(languageTag,{maximumFractionDigits:2}):t('Unavailable');
-  const nits=v=>typeof v==='number'&&Number.isFinite(v)?num(v)+' nits':'Unavailable';
+  const nits=v=>typeof v==='number'&&Number.isFinite(v)?num(v)+' nits':t('Unavailable');
   const blackNits=v=>v>0&&v<.01?'<' + num(.01) + ' nits':nits(v);
   const decimalValue=v=>Number(v.toFixed(2));
   const graphNits=(value,places=0)=>Number.isFinite(value)?value.toLocaleString(languageTag,{
-    minimumFractionDigits:places,maximumFractionDigits:places})+' nits':'Unavailable';
+    minimumFractionDigits:places,maximumFractionDigits:places})+' nits':t('Unavailable');
   const routes=['SDR → SDR','SDR → HDR','HDR → SDR','HDR → HDR'],families=['SDR','Dolby Vision','HDR10','HDR10+','HLG'];
   const call=createApi((url,opts)=>fetch(url,{...opts,signal:AbortSignal.timeout(30000)}));
   const ownerOps=new Set(['studioState','catalogue','state','playback','bypass','capabilities','resolve','validate','assign','saveProfileRules',
@@ -648,7 +648,7 @@ function startStudio() {
   }
   function profileOptions(key){
     const c=circuit(key),id=catalogue.assignments[key]??'0';
-    return option('0','None',equalId(id,'0'))+catalogue.profiles.filter(p=>p.route===c?.route)
+    return option('0',t('None'),equalId(id,'0'))+catalogue.profiles.filter(p=>p.route===c?.route)
       .map(p=>assignmentOption(p,id)).join('');
   }
   function assignmentOption(p,id){
@@ -677,7 +677,7 @@ function startStudio() {
   }
   function renderRuleEditor(c,rules,busy){
     const disabled=busy?' disabled':'',select=(key,label,id)=>'<select data-rule-field="'+key+'" aria-label="'+esc(label)+'"'+disabled+'>'+ruleOptions(c,id)+'</select>';
-    return '<div class="rule-editor"><div class="rule-explain"><h3>'+esc(t('Mastering peak rules'))+'</h3><p class="muted">'+esc(t('Uses the peak declared by the source. The profile is selected when playback starts.'))+'</p><p class="muted rule-static-label">'+esc(t('Fixed profile'))+'</p><strong>'+esc(assignedProfileLabel(catalogue,c.key))+'</strong></div>'+
+    return '<div class="rule-editor"><div class="rule-explain"><h3>'+esc(t('Mastering peak rules'))+'</h3><p class="muted">'+esc(t('Uses the peak declared by the source. The profile is selected when playback starts.'))+'</p><p class="muted rule-static-label">'+esc(t('Fixed profile'))+'</p><strong>'+esc(assignedProfileLabel(catalogue,c.key,t))+'</strong></div>'+
       '<div class="rule-content"><div class="rule-table"><span class="column-title">'+esc(t('Mastering peak'))+'</span><span class="column-title">'+esc(t('Processing profile'))+'</span><span></span>'+
       rules.bands.map((b,i)=>'<label class="rule-range">'+(i?'<span class="muted" data-rule-from="'+(i-1)+'">'+esc(t('Over {n} · up to').replace('{n}',thresholdText(rules.bands[i-1].maxNits)))+'</span>':esc(t('Up to')))+
         ' <input type="number" inputmode="numeric" min="1" max="10000" step="1" aria-label="Threshold '+(i+1)+' maximum nits" data-rule-max="'+i+'" value="'+esc(b.maxNits)+'"'+disabled+'> nits</label>'+
@@ -3736,18 +3736,18 @@ function startStudio() {
     if(item.kind==='path')return '<input type="text"'+attr+' value="'+esc(item.value??'')+'" maxlength="4096" spellcheck="false" autocomplete="off">';
     if(item.kind==='choice'){
       const current=item.displayValue??item.value;
-      return '<select'+attr+'>'+(!item.options?.some(o=>same(o.value,current))?option('','Unavailable',true,true):'')+(item.options||[]).map((o,i)=>option(i,o.label+(o.experimental?' · '+t('Experimental'):o.forced?' · '+t('Forced'):''),same(o.value,current),o.enabled===false)).join('')+'</select>';
+      return '<select'+attr+'>'+(!item.options?.some(o=>same(o.value,current))?option('',t('Unavailable'),true,true):'')+(item.options||[]).map((o,i)=>option(i,t(o.label)+(o.experimental?' · '+t('Experimental'):o.forced?' · '+t('Forced'):''),same(o.value,current),o.enabled===false)).join('')+'</select>';
     }
     if(item.kind==='number')return '<input type="number"'+attr+' value="'+esc(item.value??'')+'"'+['minimum','maximum','step'].map((k,i)=>Number.isFinite(item[k])?' '+['min','max','step'][i]+'="'+esc(item[k])+'"':'').join('')+'>';
-    return '<span class="muted">Unavailable</span>';
+    return '<span class="muted">'+esc(t('Unavailable'))+'</span>';
   }
   function settingRow(item){
     const defaultLabel=playbackDefaultLabel(item),label=t(playbackSettingLabel(item));
     const note=item.id==='videoplayer.adjustrefreshrate'?t('Applies to the next video'):
       item.id==='audiooutput.channels'?t('For decoded audio'):'';
     const selected=item.options?.find(o=>same(o.value,item.displayValue??item.value)),key=selected&&Object.hasOwn(selected,'circuit')?selected.circuit:(item.family&&state.defaults?.[item.family]);
-    const profileName=assignedProfileLabel(catalogue,key);
-    const assignment=item.family?'<div class="profile-assignment"><span>'+esc(profileName==='Not supported'?t(profileName):t('Default')+': '+profileName)+'</span></div>':'';
+    const profileName=assignedProfileLabel(catalogue,key,t);
+    const assignment=item.family?'<div class="profile-assignment"><span>'+esc(key?t('Default')+': '+profileName:profileName)+'</span></div>':'';
     const reason=selected?.enabled===false&&selected.reason||(!['live-edit-active','playback-switch-pending'].includes(item.reason)?item.reason:'');
     const info='<button type="button" class="setting-info-trigger'+(reason?' is-unavailable':'')+'" data-setting-info="'+esc(item.id)+'" aria-label="Information about '+esc(label)+(reason?'. Unavailable: '+esc(playbackSettingsError(reason)):'')+'"'+(reason?' title="'+esc(playbackSettingsError(reason))+'"':'')+' aria-haspopup="dialog" aria-controls="setting-info-popover" aria-expanded="false"><span aria-hidden="true">i</span></button>';
     return '<div class="setting-row"'+(item.family?' data-family="'+esc(item.family)+'"':'')+'><div><div class="setting-title"><label for="setting-'+esc(item.id)+'"><strong>'+esc(label)+'</strong></label>'+info+'</div>'+(note?'<small>'+esc(note)+'</small>':defaultLabel&&!item.family?'<small class="setting-scope">'+esc(t('Default'))+': '+esc(t(defaultLabel))+'</small>':'')+'</div><div class="setting-control'+(reason?' is-unavailable':'')+'">'+control(item)+'</div>'+assignment+'</div>';
@@ -3997,8 +3997,8 @@ function startStudio() {
   };
   function renderDisplay(){
     const d=state.display;
-    if(!d){$('display-data').innerHTML='<div class="panel"><p class="muted">Display details unavailable.</p></div>';return;}
-    const field=(label,value)=>'<div><dt>'+label+'</dt><dd>'+esc(value)+'</dd></div>';
+    if(!d){$('display-data').innerHTML='<div class="panel"><p class="muted">' + esc(t('Display details unavailable.')) + '</p></div>';return;}
+    const field=(label,value)=>'<div><dt>'+esc(t(label))+'</dt><dd>'+esc(value)+'</dd></div>';
     const mark=value=>'<span class="display-symbol '+(value===true?'good':value===false?'bad':'muted')+
       '" aria-hidden="true">'+(value===true?'✓':value===false?'×':'—')+'</span>';
     const formats=[['TV-led Dolby Vision',d.tvLed],['Dolby Vision LLDV',d.lldv],['HDR10',d.hdr10],['HDR10+',d.hdr10Plus],['HLG',d.hlg]];
@@ -4008,11 +4008,11 @@ function startStudio() {
     const pairs=[rgb?.slice(0,2),rgb?.slice(2,4),rgb?.slice(4,6),white];
     const valid=pair=>pair?.length===2&&pair.every(value=>Number.isFinite(value)&&value>0&&value<=1);
     const colourRows=['Red','Green','Blue','White point'].map((label,i)=>'<div class="display-colour">'+
-      '<strong><span class="display-swatch swatch-'+i+'" aria-hidden="true"></span>'+label+'</strong>'+
+      '<strong><span class="display-swatch swatch-'+i+'" aria-hidden="true"></span>'+esc(t(label))+'</strong>'+
       (valid(pairs[i])?'<span class="muted">x </span>'+num(pairs[i][0])+
-        ' <span class="muted">y </span>'+num(pairs[i][1]):'<span class="muted">Unavailable</span>')+'</div>');
-    const identity=[d.connector&&d.connector!=='0'?'Connector '+d.connector:'',
-      d.edidGeneration&&d.edidGeneration!=='0'?'EDID generation '+d.edidGeneration:''].filter(Boolean).join(' · ');
+        ' <span class="muted">y </span>'+num(pairs[i][1]):'<span class="muted">' + esc(t('Unavailable')) + '</span>')+'</div>');
+    const identity=[d.connector&&d.connector!=='0'?t('Connector')+' '+d.connector:'',
+      d.edidGeneration&&d.edidGeneration!=='0'?t('EDID generation')+' '+d.edidGeneration:''].filter(Boolean).join(' · ');
     const rows=(d.formats||[]).map(f=>{
       const available=f.status==='available';
       const reason=available?(f.id===0?'Chooses a compatible format':f.native?'Native':''):
@@ -4022,17 +4022,17 @@ function startStudio() {
         ' <span class="status-word '+(available?'good':'muted')+'">'+
         esc(t(f.active?'Active':available?'Available':'Unavailable'))+'</span></td></tr>';
     });
-    $('display-data').innerHTML='<div class="display-heading"><h2>'+esc(d.model||'Detected display')+'</h2>'+
+    $('display-data').innerHTML='<div class="display-heading"><h2>'+esc(d.model||t('Detected display'))+'</h2>'+
       (identity?'<p class="muted">'+esc(identity)+'</p>':'')+'</div>'+
       '<div class="display-columns"><div class="panel display-panel">'+
       '<section class="display-section"><h3>'+esc(t('Formats advertised by the TV'))+'</h3><ul class="display-capabilities">'+capabilities.join('')+'</ul></section>'+
-      '<section class="display-section"><h3>EDID chromaticity</h3><p class="muted">'+
-      (d.reportedPrimaries?'Dolby Vision primaries · Base EDID white point':'Base EDID')+
+      '<section class="display-section"><h3>' + esc(t('EDID chromaticity')) + '</h3><p class="muted">'+
+      esc(t(d.reportedPrimaries?'Dolby Vision primaries · Base EDID white point':'Base EDID'))+
       '</p><div class="display-colour-grid">'+colourRows.join('')+'</div></section>'+
-      '<section class="display-section"><h3>LLDV luminance</h3><dl class="display-levels">'+
+      '<section class="display-section"><h3>' + esc(t('LLDV luminance')) + '</h3><dl class="display-levels">'+
       field('Peak',graphNits(d.peak))+field('Black level',blackNits(d.black))+'</dl></section></div>'+
       '<section class="panel display-panel"><h3>'+esc(t('LLDV output compatibility'))+'</h3>'+
-      (!d.available&&Object.hasOwn(displayReasons,d.reason)?'<p class="muted">'+displayReasons[d.reason]+'</p>':'')+
+      (!d.available&&Object.hasOwn(displayReasons,d.reason)?'<p class="muted">'+esc(t(displayReasons[d.reason]))+'</p>':'')+
       (rows.length?'<table class="display-formats"><thead><tr><th scope="col">'+esc(t('HDMI format'))+'</th><th scope="col">'+esc(t('Details'))+'</th>'+
         '<th scope="col"><span class="display-format-status"><span class="status-word">'+esc(t('Status'))+'</span></span></th></tr></thead><tbody>'+
         rows.join('')+'</tbody></table>':'<p class="muted">'+esc(t('LLDV output compatibility is unavailable.'))+'</p>')+

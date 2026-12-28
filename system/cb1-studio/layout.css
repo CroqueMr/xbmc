@@ -25,9 +25,10 @@ body :is(button,input,select,a):focus-visible{outline:2px solid var(--green);out
 #studio-sidebar{background:linear-gradient(90deg,var(--active),var(--panel))}
 #studio-sidebar:popover-open{display:flex}
 #studio-sidebar:not(:popover-open),#space-menu:not(:popover-open){display:none}
-#space-menu :is(a,button){width:100%;gap:16px;min-height:52px;font-weight:550;font-size:1.04rem;justify-content:start}
+#space-menu :is(a,button){display:grid;grid-template-columns:22px 1fr 18px;gap:12px;width:100%;min-height:54px;padding-inline:14px;align-items:center;text-align:left;font-weight:550;font-size:1.04rem}
 #space-menu [aria-current]{color:var(--green)}
-#space-menu a svg:last-child{margin-left:auto;width:17px}
+#space-menu svg:first-child{width:22px;height:22px;margin:0}
+#space-menu a::after{content:"";justify-self:center;width:8px;height:8px;border:solid currentColor;border-width:2px 2px 0 0;transform:rotate(45deg);opacity:.72}
 #studio-sidebar nav{display:grid;grid-template-columns:1fr;gap:5px;margin:0;padding:0;overflow:visible}
 #studio-sidebar nav button{min-height:44px;padding:8px 14px;text-align:start;border-radius:12px}
 #studio-sidebar .side-info{display:flex;align-items:center;justify-content:space-between;gap:12px;
@@ -846,7 +847,7 @@ body.editing #studio-shell #main{height:100%}
 #editor #add-filter-menu>button,#studio-sidebar nav button,#editor #profile-options > button{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:52px;font-weight:550;border:0;background:none}
 #editor #add-filter-menu>button::after,#studio-sidebar nav button::after,#editor #profile-options > button::after{content:"›";margin-left:auto;color:var(--muted);font-size:1.2rem}
 #space-menu [aria-current]{background:#72e79d11}
-#space-menu [aria-current]::after{content:"";width:7px;height:7px;border-radius:50%;background:var(--green);margin-left:auto}
+#space-menu [aria-current]::after{content:"";width:7px;height:7px;border-radius:50%;background:var(--green);justify-self:center}
 @media(min-width:901px){
   #editor #base-curve-options{inset:auto;margin:0;width:min(648px,94vw);padding:10px 16px 14px;
     background:#192323;border:1px solid var(--line);border-radius:16px;box-shadow:0 18px 48px #0007}
