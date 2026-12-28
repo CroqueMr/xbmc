@@ -31,6 +31,8 @@ on:
       - 'xbmc/cores/VideoPlayer/VideoRenderers/VideoShaders/test/TestConversionMatrix.cpp'
       - 'xbmc/windowing/gbm/PascalHDR10Scanout.*'
       - 'xbmc/windowing/gbm/WinSystemGbm*'
+      - 'xbmc/windowing/gbm/MenuSubtitle.h'
+      - 'xbmc/cores/VideoPlayer/VideoRenderers/OverlayRenderer*'
       - 'xbmc/windowing/gbm/drm/DRMAtomic.*'
       - 'xbmc/windowing/gbm/TVLedEdidRecovery.h'
       - 'xbmc/windowing/gbm/drm/DRMConnector.*'
