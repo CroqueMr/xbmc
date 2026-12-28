@@ -564,7 +564,8 @@ private:
     params.num_hooks = static_cast<int>(m_hooks.size());
     params.upscaler = &pl_filter_bilinear;
     params.downscaler = &pl_filter_hermite;
-    params.min_fbo_precision = m_exact && !carrier && image.color.transfer == PL_COLOR_TRC_PQ ? 32 : 16;
+    params.min_fbo_precision = m_exact && !carrier &&
+        (image.color.transfer == PL_COLOR_TRC_PQ || domain == DVBRIDGE_SPATIAL_DISPLAY_LINEAR) ? 32 : 16;
     params.dither_params = nullptr;
     params.peak_detect_params = nullptr;
     params.sigmoid_params = nullptr;
@@ -645,6 +646,19 @@ private:
         !image.planes[0].texture || !target.planes[0].texture ||
         m_method == VS_SCALINGMETHOD_AUTO || glGetError() != GL_NO_ERROR)
       return false;
+    const bool enlarging = KODI::VIDEO::UPSCALER::Enlarges(
+        image.crop.x1 - image.crop.x0, image.crop.y1 - image.crop.y0,
+        target.crop.x1 - target.crop.x0, target.crop.y1 - target.crop.y0);
+    if (domain == DVBRIDGE_SPATIAL_DISPLAY_LINEAR && m_method == VS_SCALINGMETHOD_LINEAR &&
+        !image.planes[0].flipped &&
+        (image.planes[0].texture->params.format->caps & PL_FMT_CAP_LINEAR))
+    {
+      // The final pass can perform the same GL_LINEAR sample without a full-size copy.
+      fitted = image;
+      if (enlarging)
+        m_upscaler = m_method;
+      return true;
+    }
     State state;
     const int width = target.planes[0].texture->params.w;
     const int height = target.planes[0].texture->params.h;
@@ -659,9 +673,6 @@ private:
     fitted.planes[0].texture = m_texture;
     fitted.planes[0].flipped = false;
     fitted.crop = target.crop;
-    const bool enlarging = KODI::VIDEO::UPSCALER::Enlarges(
-        image.crop.x1 - image.crop.x0, image.crop.y1 - image.crop.y0,
-        target.crop.x1 - target.crop.x0, target.crop.y1 - target.crop.y0);
     if (enlarging && KODI::VIDEO::UPSCALER::UsesShaderHooks(m_method))
     {
       if (!RenderSpatialShader(image, fitted, domain))
@@ -4913,7 +4924,8 @@ bool CDVBridgeGLES::PreparePlayerLed(const pl_frame& source, const CDVMetadataBu
     if (m_guiComposed ||
         dvbridge_render_player_led_frame(m_renderer, &policy, &source, metadata.Data(), metadata.Size(),
           pts,elPts,m_playerLedSource,nullptr,&m_playerLedPlan,nullptr,nullptr,curve,&geometry) == CB1_MASTER_READY)
-      m_playerLedPicture = dvbridge_fit_player_led(m_renderer,m_playerLedSource,&m_playerLedFitted,geometry);
+      m_playerLedPicture = dvbridge_fit_player_led_frame(m_renderer, m_playerLedSource,
+          &m_playerLedFitted, geometry, metadata.Data(), metadata.Size(), &policy, curve);
   }
   return m_playerLedPicture != nullptr;
 }

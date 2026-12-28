@@ -10,6 +10,71 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class NativeHDR10(unittest.TestCase):
+    def test_player_led_zoom_preserves_native_filter_and_crop(self):
+        renderer = ROOT / "xbmc/cores/VideoPlayer/VideoRenderers"
+        source = (renderer / "DVBridgeGLES.cpp").read_text()
+        start = source.index("  bool Fit(const pl_frame& image,")
+        # Stop at the allocation of the separate Kodi filter pass.
+        fit = source[start:source.index("    State state;", start)]
+        settings = (renderer / "UpscalerSettings.h").read_text()
+        start = settings.index("constexpr bool Enlarges(")
+        enlarges = settings[start:settings.index("\n}", start) + 2]
+        program = r'''
+#include <cassert>
+namespace KODI::VIDEO::UPSCALER { @ENLARGES@ }
+enum dvbridge_spatial_domain { DVBRIDGE_SPATIAL_COLOR, DVBRIDGE_SPATIAL_DOVI_CARRIER,
+                               DVBRIDGE_SPATIAL_DISPLAY_LINEAR };
+enum { VS_SCALINGMETHOD_AUTO, VS_SCALINGMETHOD_LINEAR, VS_SCALINGMETHOD_LANCZOS3 };
+constexpr int PL_FMT_CAP_LINEAR = 4, GL_NO_ERROR = 0;
+int glGetError() { return GL_NO_ERROR; }
+struct Format { int caps; };
+struct Texture { struct { const Format* format; } params; };
+struct pl_frame {
+  int num_planes = 1, rotation = 0;
+  struct { const Texture* texture; bool flipped; } planes[1]{};
+  struct { float x0, y0, x1, y1; } crop{};
+};
+struct Filter {
+  int m_method = VS_SCALINGMETHOD_LINEAR, m_upscaler = -1;
+  @FIT@
+    return false;
+  }
+};
+int main()
+{
+  Format fmt{PL_FMT_CAP_LINEAR};
+  Texture src{{&fmt}}, dst{{&fmt}};
+  pl_frame image, target, fitted;
+  image.planes[0].texture = &src;
+  image.crop = {480.25f, 270.5f, 3360.25f, 1890.5f};
+  target.planes[0].texture = &dst;
+  target.crop = {0, 0, 3840, 2160};
+  Filter filter;
+  auto reuse = [&]{ return filter.Fit(image, target, fitted, DVBRIDGE_SPATIAL_DISPLAY_LINEAR); };
+  assert(reuse() && filter.m_upscaler == VS_SCALINGMETHOD_LINEAR);
+  assert(fitted.planes[0].texture == &src && fitted.crop.x0 == 480.25f &&
+         fitted.crop.y0 == 270.5f && fitted.crop.x1 == 3360.25f && fitted.crop.y1 == 1890.5f);
+  filter.m_upscaler = -1;
+  target.crop = {0, 0, 1920, 1080};
+  assert(reuse() && filter.m_upscaler == -1);
+  assert(!filter.Fit(image, target, fitted, DVBRIDGE_SPATIAL_COLOR));
+  assert(!filter.Fit(image, target, fitted, DVBRIDGE_SPATIAL_DOVI_CARRIER));
+  filter.m_method = VS_SCALINGMETHOD_LANCZOS3;
+  assert(!reuse());
+  filter.m_method = VS_SCALINGMETHOD_LINEAR;
+  image.planes[0].flipped = true;
+  assert(!reuse());
+  image.planes[0].flipped = false;
+  fmt.caps = 0;
+  assert(!reuse());
+}
+'''.replace("@FIT@", fit).replace("@ENLARGES@", enlarges)
+        with tempfile.TemporaryDirectory() as tmp:
+            binary = Path(tmp) / "player-led-zoom"
+            subprocess.run(["c++", "-std=c++20", "-x", "c++", "-", "-o", binary],
+                           input=program, text=True, check=True)
+            subprocess.run([binary], check=True)
+
     def test_lookahead_reopens_after_the_last_picture_of_a_segment(self):
         renderer = ROOT / "xbmc/cores/VideoPlayer/VideoRenderers"
         header = (renderer / "HDR10AISource.h").read_text()
@@ -961,7 +1026,7 @@ int main()
                            input=program, text=True, check=True)
             subprocess.run([binary], check=True)
 
-    def test_reference_pq_intermediate_precision(self):
+    def test_reference_intermediate_precision(self):
         source = (ROOT / "xbmc/cores/VideoPlayer/VideoRenderers/DVBridgeGLES.cpp").read_text()
         assignment = re.search(r"params\.min_fbo_precision\s*=[^;]+;", source)
         self.assertIsNotNone(assignment)
@@ -970,18 +1035,23 @@ int main()
             program = r"""
 #include <cassert>
 #include <initializer_list>
-enum Transfer { PL_COLOR_TRC_PQ, PL_COLOR_TRC_SRGB };
+enum Transfer { PL_COLOR_TRC_PQ, PL_COLOR_TRC_SRGB, PL_COLOR_TRC_LINEAR };
+enum Domain { DVBRIDGE_SPATIAL_COLOR, DVBRIDGE_SPATIAL_DOVI_CARRIER,
+              DVBRIDGE_SPATIAL_DISPLAY_LINEAR };
 int main()
 {
   for (bool m_exact : {false, true})
-    for (bool carrier : {false, true})
-      for (auto transfer : {PL_COLOR_TRC_PQ, PL_COLOR_TRC_SRGB})
+    for (auto domain : {DVBRIDGE_SPATIAL_COLOR, DVBRIDGE_SPATIAL_DOVI_CARRIER,
+                        DVBRIDGE_SPATIAL_DISPLAY_LINEAR})
+      for (auto transfer : {PL_COLOR_TRC_PQ, PL_COLOR_TRC_SRGB, PL_COLOR_TRC_LINEAR})
       {
+        const bool carrier = domain == DVBRIDGE_SPATIAL_DOVI_CARRIER;
         struct { struct { Transfer transfer; } color; } image{{transfer}};
         struct { int min_fbo_precision; } params{};
         """ + assignment.group() + r"""
-        const bool referencePQ = m_exact && !carrier && transfer == PL_COLOR_TRC_PQ;
-        assert(params.min_fbo_precision == (referencePQ ? 32 : 16));
+        const bool exact = domain == DVBRIDGE_SPATIAL_DISPLAY_LINEAR ||
+                           (domain == DVBRIDGE_SPATIAL_COLOR && transfer == PL_COLOR_TRC_PQ);
+        assert(params.min_fbo_precision == (m_exact && exact ? 32 : 16));
       }
 }
 """
