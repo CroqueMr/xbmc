@@ -3,7 +3,8 @@
   --text:#f1f6f5;--muted:#a8b5b7;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
 body{background:linear-gradient(156deg,#1d3734 0%,#132524 26%,#101b1c 53%,#0d1415 87%) fixed;min-height:var(--studio-height)}
 body :is(button,input,select,a):focus-visible{outline:2px solid var(--green);outline-offset:2px}
-#studio-header{padding-inline:clamp(14px,4vw,68px);background:inherit;border:0;gap:12px;width:min(100%,1510px);margin-inline:auto}
+#studio-header,#studio-shell #main{width:100%;padding-inline:clamp(18px,2.4vw,52px)}
+#studio-header{background:inherit;border:0;gap:12px}
 #studio-header .brand,#studio-navigation,#space-menu :is(button,a){
   display:inline-flex;align-items:center;gap:6px;min-height:44px;background:transparent;border:0;border-radius:14px;
   padding:8px 10px;white-space:nowrap;line-height:1.35;color:inherit;text-decoration:none}
@@ -68,7 +69,6 @@ body :is(button,input,select,a):focus-visible{outline:2px solid var(--green);out
   #editor-choices button{min-height:44px}
 }
 #studio-shell{display:block;min-width:0}
-#studio-shell #main{width:100%;max-width:1510px;margin:auto;padding-inline:clamp(14px,4vw,68px)}
 body.editing #studio-shell #main{height:100%}
 #studio-header #playback-trigger{border-radius:24px;border:0;background:#ffffff0a;padding:8px 14px;min-height:39px}
 #studio-header #playback-trigger:hover{background:#ffffff13}
@@ -711,8 +711,8 @@ body.editing #studio-shell #main{height:100%}
 }
 @media(max-width:900px){
   :root{--studio-header-height:clamp(56px,8dvh,72px)}
-  #studio-shell #main{max-width:710px;margin-inline:auto;padding-inline:clamp(17px,5vw,38px)}
-  #studio-header{max-width:none;padding-inline:max(5vw,calc(50vw - 317px));background:inherit}
+  #studio-header,#studio-shell #main{padding-inline:clamp(17px,5vw,38px)}
+  #studio-header{background:inherit}
   #studio-shell #main{padding-top:clamp(8px,1.8dvh,22px)}
   #editor .editor-heading .editor-identity .title-row{gap:1px;flex-direction:column}
   #editor .editor-heading{align-items:center;margin-bottom:5px}

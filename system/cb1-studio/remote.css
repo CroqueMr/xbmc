@@ -227,19 +227,23 @@ dialog:has(section[inert]) #heading{color:var(--muted)}
 }
 @media(orientation:landscape) and (max-height:469px){
   main{min-height:0;padding:6px max(16px,env(safe-area-inset-right)) max(6px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));
-    grid-template-columns:minmax(0,1fr) minmax(min(62%,334px),1.2fr);gap:2px 18px}
-  main:has(.movie){grid-template-rows:auto 0 minmax(0,1fr) auto auto auto}
+    grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);
+    grid-template-rows:0 0 minmax(0,1fr) repeat(4,auto);gap:2px 18px}
+  /* The header and artwork share the left column. Keep playback and navigation together. */
+  main > header{grid-area:1/1/4/2;align-self:start;z-index:1;gap:0}
+  main > header .brand{font-size:clamp(1rem,2.5vw,1.2rem);padding-inline:3px}
+  .art,.idle .wheel{margin-top:48px}
+  .idle-title{align-self:center}
   .times{min-height:20px;margin-inline:-6px}
   .times [data-do=chapters]{padding:2px;gap:3px;line-height:1.15}
   .title{min-height:0}
   .title h1{line-height:1.15;min-height:0}
-  main .art,main .idle .wheel{grid-row-end:6}
-  main .idle .wheel{width:min(100%,50dvh)}
-  main nav{grid-area:6/1;align-self:center}
+  main .idle .wheel{width:min(100%,56dvh)}
 }
 @media(orientation:landscape) and (max-height:349px){
   main:has(.movie){padding-block:max(2px,env(safe-area-inset-top)) max(2px,env(safe-area-inset-bottom));row-gap:0}
   .title{gap:3px}
+  .title h1{font-size:.92rem}
 }
 @media(max-width:370px){
   main{padding-inline:10px}

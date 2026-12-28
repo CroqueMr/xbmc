@@ -158,7 +158,7 @@ main { min-width:0; padding:32px 26px 40px 24px; }
 .tweak-help { display:block; font-size:.75rem; color:var(--muted); }
 #clf-controls { border-top:1px solid var(--line); margin-top:18px; padding-top:12px; }
 #assignments .page-heading { margin-bottom:0; }
-#assignment-list { display:grid; gap:10px; max-width:1280px; }
+#assignment-list { display:grid; gap:10px; }
 #assignment-list .settings-group { padding:8px 16px 9px; }
 #assignment-list .settings-group summary { padding:0; }
 .assignment-row { display:flex; align-items:center; gap:14px; justify-content:space-between; padding:12px 0; border-bottom:1px solid var(--line); }
@@ -217,7 +217,6 @@ main { min-width:0; padding:32px 26px 40px 24px; }
   .rule-table .rule-range:not(label) + select { grid-column:1/-1; }
   .rule-remove { width:44px; }
 }
-#display { max-width:1340px; }
 #display-data { display:grid; gap:18px; }
 .display-output-panel { display:grid; grid-template-columns:minmax(0,1.55fr) minmax(0,1fr); gap:24px; margin-bottom:18px; }
 .display-output-panel > div + div { border-inline-start:1px solid var(--line); padding-inline-start:24px; }
