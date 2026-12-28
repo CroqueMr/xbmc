@@ -201,8 +201,8 @@ function render() {
       ${transport()}` : `<div class="idle-title"><h1>${t('Kodi home','Accueil Kodi')}</h1><p>${t('Nothing playing','Aucune lecture')}</p></div>${wheel()}`}
     </article>
     ${volumeBar()}
-    <nav>${libraryKey()}${player.playing ? button('tracks','dialogue',labels.tracks,true)+
-      button('pad','remote',t('Pad','Pavé'),true) : navigation(false)}
+    <nav>${libraryKey()}${player.playing ? button('pad','remote',labels.pad,true)+
+      button('tracks','dialogue',labels.tracks,true) : navigation(false)}
     ${button('tv','screen',labels.tv,true,'hidden')}</nav>`;
   if (player.playing) {
     $('.title h1').textContent = player.title || 'Kodi';
