@@ -806,6 +806,13 @@ bool CDVDVideoCodecFFmpeg::AddData(const DemuxPacket &packet)
       m_dvFailed = true;
       return true;
     }
+    // Pictures from before the boundary are still inside the decoders. Refuse the packet
+    // until GetPicture() has handed them over, or the end of the clip is never shown.
+    if (m_dvEpochDrain || (m_startedInput && !m_eof))
+    {
+      m_dvEpochDrain = true;
+      return false;
+    }
     Reset(); // Both native decoders and pending pictures share this boundary.
   }
   const bool terminalEnhancement = layer.valid && layer.basePts == AV_NOPTS_VALUE &&
@@ -987,6 +994,27 @@ void CDVDVideoCodecFFmpeg::ReportDVStartup(unsigned fact, const char* stage) noe
 #endif
 
 CDVDVideoCodec::VCReturn CDVDVideoCodecFFmpeg::GetPicture(VideoPicture* pVideoPicture)
+{
+#ifdef HAVE_DVBRIDGE
+  if (m_dvEpochDrain && !(m_codecControlFlags & DVD_CODEC_CTRL_POLL))
+  {
+    m_codecControlFlags |= DVD_CODEC_CTRL_DRAIN;
+    const auto result = GetPairedPicture(pVideoPicture);
+    if (result == VC_PICTURE || result == VC_NONE || result == VC_REOPEN || result == VC_FLUSHED)
+      return result;
+    // Nothing more can be shown from before the boundary. This is not the end of the stream,
+    // and a picture that cannot be completed must not stop the clip that follows.
+    if (result != VC_EOF)
+      CLog::Log(LOGWARNING, "DV layers: the end of the previous clip could not be completed");
+    m_dvEpochDrain = false;
+    m_eof = true;
+    return VC_BUFFER;
+  }
+#endif
+  return GetPairedPicture(pVideoPicture);
+}
+
+CDVDVideoCodec::VCReturn CDVDVideoCodecFFmpeg::GetPairedPicture(VideoPicture* pVideoPicture)
 {
 #ifdef HAVE_DVBRIDGE
   if (m_dvFel)
@@ -1641,6 +1669,7 @@ void CDVDVideoCodecFFmpeg::Reset()
   m_dvPending.clear();
   dvbridge_fel_reset(m_dvFel.get());
   m_dvFailed = false;
+  m_dvEpochDrain = false;
   m_dvLayerEpoch = 0;
   m_dvVideoWindow = false;
 #endif

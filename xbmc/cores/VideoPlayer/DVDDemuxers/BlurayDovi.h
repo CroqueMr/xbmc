@@ -90,6 +90,7 @@ public:
       if (filter) av_bsf_flush(filter.get());
     m_base.clear();
     m_enhancement.clear();
+    m_tail.clear();
     m_rpu.clear();
     m_bytes = 0;
     m_error = "";
@@ -139,7 +140,21 @@ public:
         if (m_restartPeer != -1) return Reject("overlapping-discontinuity");
         const auto peerDts = m_lastDts[!enhancement];
         if (peerDts == AV_NOPTS_VALUE) return Reject("missing-peer-dts");
+        // The base pictures of these units are already with the decoder and cannot be
+        // completed without them. Units whose base never arrived have no picture to finish.
+        std::deque<Packet> tail;
+        while (!m_enhancement.empty())
+        {
+          const auto record = m_rpu.find(Identity(m_enhancement.front()->pts, true));
+          if (record != m_rpu.end() && !record->second.emitted)
+            break;
+          tail.push_back(std::move(m_enhancement.front()));
+          m_enhancement.pop_front();
+        }
+        const uint64_t tailEpoch = m_epoch;
         Reset(true);
+        m_tail = std::move(tail);
+        m_tailEpoch = tailEpoch;
         m_lastDts[!enhancement] = peerDts;
         m_restartPeer = !enhancement;
         m_discontinuity = true;
@@ -250,6 +265,14 @@ public:
   int Take(AVPacket* output, bool end = false)
   {
     m_timing = {};
+    if (!m_tail.empty())
+    {
+      av_packet_unref(output); // Finish the previous epoch before the restarted layers.
+      m_timing = {AV_NOPTS_VALUE, Identity(m_tail.front()->pts, true), m_tailEpoch, false, m_clock,
+                  std::shared_ptr<const AVPacket>(std::move(m_tail.front()))};
+      m_tail.pop_front();
+      return 0;
+    }
     if (m_base.empty())
     {
       if (!end) return AVERROR(EAGAIN);
@@ -325,7 +348,10 @@ public:
   };
   const SourceTiming& Timing() const { return m_timing; }
 
-  bool Pending() const { return !m_base.empty() || !m_enhancement.empty() || !m_rpu.empty(); }
+  bool Pending() const
+  {
+    return !m_tail.empty() || !m_base.empty() || !m_enhancement.empty() || !m_rpu.empty();
+  }
   const char* LastError() const { return m_error; }
   struct QueueState
   {
@@ -416,6 +442,8 @@ private:
   }
 
   std::deque<Packet> m_base, m_enhancement;
+  std::deque<Packet> m_tail; // Enhancement left over from the epoch before a restart.
+  uint64_t m_tailEpoch{0};
   // Keep each layer's decode order; associate RPU only by presentation time.
   struct Rpu
   {
