@@ -23,5 +23,5 @@
   --back:radial-gradient(ellipse at 96% 0%,#103e3e,transparent 50%),linear-gradient(135deg,#11335a,#081b35 42%,#040f21 95%);
 }
 :root[data-palette]:not([data-palette=Vert]) {--accent:var(--green);color:var(--text);background:var(--bg)}
-:root[data-palette]:not([data-palette=Vert]) body {background:var(--back) fixed}
+:root[data-palette]:not([data-palette=Vert]) body {background-image:var(--back);background-attachment:fixed;background-color:var(--bg)}
 :root[data-palette]:not([data-palette=Vert]) dialog {background:var(--panel);color:var(--text)}

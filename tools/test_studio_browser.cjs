@@ -466,6 +466,26 @@ test('Dynamic source graph, base picker and adjustment sliders remain available 
   await page.waitForSelector('#profile-name');
   await page.waitForSelector('#curve-graph .dtm-base-line');
   assert.equal(await page.isVisible('#legend-dtm-base'),true);
+  const themeState = await page.evaluate(() => {
+    const root = document.documentElement;
+    const saved = root.dataset.palette;
+    const marks = ['Vert', 'Frost', 'Altair', 'Fjord', 'Boreal'].map(name => {
+      root.dataset.palette = name;
+      const stroke = getComputedStyle(document.querySelector('#curve-graph .curve-line')).stroke;
+      const stops = Array.from(document.querySelectorAll('#curve-spectrum stop'), s => getComputedStyle(s).stopColor);
+      return {stroke, stops, fixed: getComputedStyle(document.body).backgroundAttachment.split(',').every(layer => layer.trim() === 'fixed')};
+    });
+    root.dataset.palette = saved;
+    return marks;
+  });
+  assert.equal(themeState[0].stroke, 'rgb(169, 215, 243)');
+  assert.equal(themeState[2].stroke, 'rgb(235, 200, 135)');
+  for (const i of [3, 4]) {
+    assert.match(themeState[i].stroke, /#curve-spectrum/);
+    assert.equal(new Set(themeState[i].stops).size, 3);
+    assert.ok(themeState[i].fixed);
+  }
+  assert.notDeepEqual(themeState[3].stops, themeState[4].stops);
   assert.equal(await page.locator('#curve-graph .dtm-filter-fill').count(),1);
   assert.deepEqual(await page.locator('#curve-graph .axis-caption').allTextContents(),['Nits output','Nits input']);
   assert.ok((await page.locator('.mobile-view-segments').boundingBox()).height<=34);
