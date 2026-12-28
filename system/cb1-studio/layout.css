@@ -99,10 +99,10 @@ body.editing #studio-shell #main{height:100%}
 #curve-graph #curve-spectrum stop:first-child{stop-color:var(--dtm-start)}
 #curve-graph #curve-spectrum stop:nth-child(2){stop-color:var(--dtm-mid)}
 #curve-graph #curve-spectrum stop:last-child{stop-color:var(--dtm)}
-:root:is([data-palette=Fjord],[data-palette=Boreal]) #editor .dynamic-graph #curve-graph .curve-line{stroke:url(#curve-spectrum)}
+:root:is([data-palette=Frost],[data-palette=Boreal]) #editor .dynamic-graph #curve-graph .curve-line{stroke:url(#curve-spectrum)}
 #editor .dynamic-graph #curve-graph #curve-wash stop{stop-color:var(--dtm-wash,var(--dynamic-blue))}
 :root[data-palette=Boreal] #editor :is(.dynamic-base,#timeline){--rail-spectrum:linear-gradient(90deg,#7fadff,#48dece 65%,#8af5ac)}
-:root[data-palette=Fjord] #editor .dynamic-base{--rail-fill:var(--track)}
+:root[data-palette=Frost] #editor .dynamic-base{--rail-fill:var(--track)}
 #main #editor{row-gap:0}
 @media(min-width:901px){
   #editor .editor-grid{margin-top:14px}

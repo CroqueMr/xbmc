@@ -279,7 +279,7 @@ test('LG discovery is optional and a manual LAN address survives failed pairing'
   await page.getByText(/Aucune TV trouvée/).waitFor();
   await page.hover('#pair button');
   assert.equal(await page.locator('#pair button').evaluate(el => getComputedStyle(el).backgroundColor),
-    'rgb(211, 230, 251)'); // Frost, the default palette
+    'rgb(211, 230, 251)'); // Ink, the default palette
   if (process.env.CB1_UI_SCREENSHOTS)
     await page.screenshot({path: path.join(process.env.CB1_UI_SCREENSHOTS, 'lg-pairing.png')});
   assert.equal(scans, 1);
@@ -469,7 +469,7 @@ test('Dynamic source graph, base picker and adjustment sliders remain available 
   const themeState = await page.evaluate(() => {
     const root = document.documentElement;
     const saved = root.dataset.palette;
-    const marks = ['Vert', 'Frost', 'Altair', 'Fjord', 'Boreal'].map(name => {
+    const marks = ['Vert', 'Ink', 'Altair', 'Frost', 'Boreal'].map(name => {
       root.dataset.palette = name;
       const stroke = getComputedStyle(document.querySelector('#curve-graph .curve-line')).stroke;
       const stops = Array.from(document.querySelectorAll('#curve-spectrum stop'), s => getComputedStyle(s).stopColor);
@@ -615,7 +615,7 @@ test('SDR gamma shares the peak row and the curve wash follows the palette', asy
   await gamma.selectOption('0');
   await accepted('0');
   assert.ok(await step(-1).isDisabled());
-  const marks = await page.evaluate(() => ['Frost','Vert','Altair','Fjord','Boreal'].map(name => {
+  const marks = await page.evaluate(() => ['Ink','Vert','Altair','Frost','Boreal'].map(name => {
     document.documentElement.dataset.palette = name;
     const style = selector => getComputedStyle(document.querySelector(selector));
     return [style('#curve-wash stop').stopColor,style('.curve-line').stroke,

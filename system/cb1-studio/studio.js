@@ -4308,7 +4308,7 @@ function startStudio() {
     try{
       const previous=state,refs=page==='editor'&&draft?currentRef():null;
       state=snapshot??await readStudioState(()=>api('studioState'),waitForStudioOwner);
-      document.documentElement.dataset.palette = ['Vert', 'Frost', 'Altair', 'Fjord', 'Boreal'][state.palette] || 'Frost';
+      document.documentElement.dataset.palette = ['Vert', 'Ink', 'Altair', 'Frost', 'Boreal'][state.palette] || 'Ink';
       ownerRecovering=false;status('connection','Connected',true);
       if(!equalId(previous.player?.serial,state.player?.serial)){circuitFeedback='';circuitReconciling=false;}
       if(live&&!equalId(live.serial,state.player?.serial)){

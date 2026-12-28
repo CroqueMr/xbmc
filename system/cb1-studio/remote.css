@@ -366,7 +366,7 @@ input[type=range]::-moz-range-track{height:6px;border-radius:4px;background:line
   main:has(.movie) > nav{margin-inline:calc(10px - var(--edge))}
   main:has(.movie) > header > button:not(.brand){background:#090c12b3;backdrop-filter:blur(15px)}
   .movie > :not(.art){flex-shrink:0}
-  :root[data-palette=Frost] .line{--fill:#a8d1ff}
+  :root[data-palette=Ink] .line{--fill:#a8d1ff}
   .line{filter:drop-shadow(0 1px 3px #010615ba)}
   .art:has(img){container-type:normal;display:block}
   .art div:has(img){
