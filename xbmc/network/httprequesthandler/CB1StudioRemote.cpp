@@ -8,6 +8,7 @@
 #include "application/ApplicationVolumeHandling.h"
 #include "dialogs/GUIDialogKeyboardGeneric.h"
 #include "dialogs/GUIDialogPlayerProcessInfo.h"
+#include "dialogs/GUIDialogSelect.h"
 #include "filesystem/SpecialProtocol.h"
 #include "guilib/GUIComponent.h"
 #include "guilib/GUIKeyboardFactory.h"
@@ -42,6 +43,15 @@ bool TextAllowed(CGUIWindowManager& windows)
          !keyboard->IsInputHidden();
 }
 
+CGUIDialogSelect* ActiveQuickSwitch(CGUIWindowManager& windows)
+{
+  if (windows.GetActiveWindowOrDialog() != WINDOW_DIALOG_SELECT)
+    return nullptr;
+
+  auto* dialog = windows.GetWindow<CGUIDialogSelect>(WINDOW_DIALOG_SELECT);
+  return dialog && dialog->GetProperty("CB1.PlaybackModes").asBoolean() ? dialog : nullptr;
+}
+
 void PostAction(int action)
 {
   // Dispatch a semantic action rather than a key that user keymaps could reinterpret.
@@ -67,7 +77,9 @@ Json RemoteState(Json player)
     player["subtitleDelay"] = settings.m_SubtitleDelay;
     player["audioDelay"] = settings.m_AudioDelay;
     const auto* panel = windows.GetWindow<CGUIDialogPlayerProcessInfo>(WINDOW_DIALOG_PLAYER_PROCESS_INFO);
-    if (panel && panel->IsActive())
+    if (ActiveQuickSwitch(windows))
+      overlay = "quick";
+    else if (panel && panel->IsActive())
       overlay = panel->GetProperty("DV.Analyzer").asBoolean() ? "analyzer" : "info";
     if (app->PlaybackOpenSerial() != player.at("serial").get<uint64_t>())
       return Failure("stale-player");
@@ -168,6 +180,12 @@ Json RemoteAction(const Json& request)
   }
   if (action == "info" || action == "analyzer" || action == "quick")
   {
+    if (auto* quick = ActiveQuickSwitch(windows))
+    {
+      quick->OnAction(CAction(ACTION_PLAYBACK_MODE_MENU));
+      if (action == "quick")
+        return accepted;
+    }
     auto* panel = windows.GetWindow<CGUIDialogPlayerProcessInfo>(WINDOW_DIALOG_PLAYER_PROCESS_INFO);
     if (!panel)
       return Failure("remote-unavailable");

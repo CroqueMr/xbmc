@@ -85,14 +85,14 @@ bool CGUIDialogSelect::OnAction(const CAction& action)
 #ifdef HAVE_DVBRIDGE
   if (NavigatePlaybackModes(action.GetID()))
     return true;
-  if (action.GetID() == ACTION_PLAYER_PROCESS_INFO)
+  if (action.GetID() == ACTION_PLAYER_PROCESS_INFO || action.GetID() == ACTION_PLAYBACK_MODE_MENU)
   {
     if (GetProperty("CB1.PlaybackModes").asBoolean())
     {
       m_bConfirmed = false;
       Close(true);
     }
-    // Keep the shared O key from opening information over an ordinary selector.
+    // Neither shortcut should replace an unrelated selection dialog.
     return true;
   }
 #endif
