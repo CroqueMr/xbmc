@@ -209,7 +209,7 @@ dialog:has(section[inert]) #heading{color:var(--muted)}
   main > .volume{grid-area:6/2}
   nav{grid-area:7/2;align-self:start}
   /* Reserve the space under the last row, shared by all playback controls. */
-  main:has(.movie) > nav{margin-block-end:clamp(0px,calc(38dvh - 124px),min(24px,calc(8vw - 29px)))}
+  main:has(.movie) > nav{margin-block-end:clamp(0px,calc(38dvh - 132px),min(16px,calc(8vw - 29px)))}
   dialog{margin:auto;border-radius:26px}
   .wheel button[data-do=ok]{inset:29%;width:42%;height:42%}
   dialog.spaces{margin-left:max(3vw,calc(50% - 520px));width:320px}
@@ -234,11 +234,13 @@ dialog:has(section[inert]) #heading{color:var(--muted)}
   /* The header and artwork share the left column. Keep playback and navigation together. */
   main > header{grid-area:1/1/4/2;align-self:start;z-index:1;gap:0}
   main > header .brand{font-size:clamp(1rem,2.5vw,1.2rem);padding-inline:3px}
-  .art,.idle .wheel{margin-top:48px}
+  /* Leave air between the heading and poster without changing its aspect ratio. */
+  .art,.idle .wheel{margin-block:clamp(54px,15.4dvh,62px) 4px}
+  main:has(.movie){row-gap:clamp(2px,calc(8dvh - 26px),7px)}
+  .title{min-height:0;gap:clamp(8px,2.7dvh,12px)}
   .idle-title{align-self:center}
   .times{min-height:20px;margin-inline:-6px}
   .times [data-do=chapters]{padding:2px;gap:3px;line-height:1.15}
-  .title{min-height:0}
   .title h1{line-height:1.15;min-height:0}
   main .idle .wheel{width:min(100%,56dvh)}
 }

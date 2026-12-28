@@ -177,8 +177,8 @@ const wheel = () => `<div class="wheel" role="group" aria-label="Kodi">
     ['Up','Right','Down','Left'][i],['Haut','Droite','Bas','Gauche'][i]))).join('')}
   ${button('ok','','OK')}</div>`;
 const transport = () => `<div class="transport">
-  ${button('minus10','back10','−10 s')}${button('toggle','pause','Pause')}
-  ${button('stop','stop',t('Stop','Arrêter'))}${button('plus10','fwd10','+10 s')}</div>`;
+  ${button('minus10','back10','−10 s')}${button('stop','stop',t('Stop','Arrêter'))}
+  ${button('toggle','pause','Pause')}${button('plus10','fwd10','+10 s')}</div>`;
 const navigation = (context = true) => button('back','back',labels.back,true)+
   button('home','home',labels.home,true)+(context ? button('context','more',t('Menu','Menu'),true) : '');
 const volumeBar = () => `<div class="volume">
