@@ -2735,6 +2735,9 @@ bool CDVBridgeGLES::SetNativeOverlay(unsigned texture, unsigned degamma, unsigne
     return false;
   m_nativeOverlay.input_pq = inputPQ;
   m_nativeOverlay.optimized = optimized;
+#if DVBRIDGE_NATIVE_OVERLAY_API >= 2
+  m_nativeOverlay.sdr_premultiplied = m_playerLed && !inputPQ;
+#endif
   std::copy(std::begin(nextRect),std::end(nextRect),std::begin(m_nativeOverlay.rect));
   const unsigned ids[]{texture, degamma, pq};
   pl_tex* wrapped[]{&m_nativeOverlay.texture, &m_nativeOverlay.degamma, &m_nativeOverlay.pq};

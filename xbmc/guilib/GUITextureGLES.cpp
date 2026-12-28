@@ -323,14 +323,14 @@ void CGUITextureGLES::DrawQuadInternal(const CRect& rect,
     glGetIntegerv(GL_BLEND_SRC_ALPHA, &priorBlend[2]);
     glGetIntegerv(GL_BLEND_DST_ALPHA, &priorBlend[3]);
     // Reveal the movie through the existing GUI coverage, without tinting it black.
-    const bool premultiplied = CServiceBroker::GetWinSystem()->UsesNativeSDRBT2020();
+    const bool premultiplied = CServiceBroker::GetWinSystem()->UsesPremultipliedGui();
     glBlendFuncSeparate(GL_ZERO, premultiplied ? GL_ONE_MINUS_SRC_ALPHA : GL_ONE,
                         GL_ZERO, GL_ONE_MINUS_SRC_ALPHA);
     glEnable(GL_BLEND);
   }
   else if (blending)
   {
-    if (CServiceBroker::GetWinSystem()->UsesNativeSDRBT2020())
+    if (CServiceBroker::GetWinSystem()->UsesPremultipliedGui())
       glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
     else
       glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);

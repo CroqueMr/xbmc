@@ -117,6 +117,14 @@ void main()
     vec3 hi = vec3(HLG_A) * log(max(scene - vec3(HLG_B), vec3(1e-6))) + vec3(HLG_C);
     result = mix(lo, hi, step(vec3(1.0), scene));
   }
+  else if (u_unpremultiplyGui)
+  {
+    // The first linear LUT interval spans almost 0.8 nit. Encode the
+    // player-led HDR10 overlay directly at the same 203-nit reference white.
+    vec3 p = pow(clamp(linear, 0.0, 1.0) * 0.0203, vec3(2610.0 / 16384.0));
+    result = pow((3424.0 / 4096.0 + (2413.0 / 128.0) * p) /
+                 (1.0 + (2392.0 / 128.0) * p), vec3(2523.0 / 32.0));
+  }
   else
   {
     // PQ path: LUT lookup (sdrPeak baked into LUT range)
