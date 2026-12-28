@@ -1044,13 +1044,6 @@ void CWinSystemGbmGLESContext::PublishVideoSource(
 void CWinSystemGbmGLESContext::PresentFrame(bool rendered, bool videoLayer)
 {
 #ifdef HAVE_DVBRIDGE
-  // A refused render may already have drawn or cleared the EGL backbuffer.
-  if (m_nativeCurveFrameAbandoned)
-    return;
-  if (m_dvFrame || m_hdrConversion || m_dvOrdinaryFrame || m_dvActivating || m_dvState.Captured() ||
-      (m_nativeCurveDraw && m_nativeCurveDraw->circuit != m_nativeKodiPQ.circuit))
-    m_nativeKodiPQ = {};
-
   // Keep the last scanout during a flush and cancel only unsubmitted output.
   if ((m_cb1FramePending || m_dvFrame) && m_dvBridge)
   {
@@ -1058,6 +1051,13 @@ void CWinSystemGbmGLESContext::PresentFrame(bool rendered, bool videoLayer)
     if (generation && generation != CServiceBroker::GetDataCacheCore().GetVideoProcessingGeneration())
       DiscardDVBridgeFrame();
   }
+
+  // A refused render may already have drawn or cleared the EGL backbuffer.
+  if (m_nativeCurveFrameAbandoned)
+    return;
+  if (m_dvFrame || m_hdrConversion || m_dvOrdinaryFrame || m_dvActivating || m_dvState.Captured() ||
+      (m_nativeCurveDraw && m_nativeCurveDraw->circuit != m_nativeKodiPQ.circuit))
+    m_nativeKodiPQ = {};
 #endif
 
   if (auto drm = std::dynamic_pointer_cast<CDRMAtomic>(m_DRM);
