@@ -914,6 +914,7 @@ body.editing #studio-shell #main{height:100%}
 }
 :root:is([data-palette=Frost],[data-palette=Altair]) {color:var(--text);background:var(--bg)}
 :root:is([data-palette=Frost],[data-palette=Altair]) body {background:var(--back) fixed}
+:root:is([data-palette=Frost],[data-palette=Altair]) dialog {background:var(--panel);color:var(--text)}
 :root:is([data-palette=Frost],[data-palette=Altair]) :is(#space-menu,#studio-sidebar,#editor-profiles,#playback-menu,#base-curve-options){background:linear-gradient(155deg,var(--active),var(--panel) 55%)}
 :root:is([data-palette=Frost],[data-palette=Altair]) :is(button.primary,#editor #activate-live):hover:enabled{background:#d3e6fb;color:#09172a}
 :root:is([data-palette=Frost],[data-palette=Altair]) #editor :is(select,input,button):focus-visible{outline-color:var(--track)}
