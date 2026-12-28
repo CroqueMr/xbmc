@@ -224,6 +224,22 @@ void CRenderer::Render(int idx, float depth)
       CServiceBroker::GetWinSystem()->GetGfxContext().GetStereoView();
 
   std::vector<SElement>& list = m_buffers[idx];
+#ifdef HAVE_DVBRIDGE
+  auto* window = hdrComposite && !list.empty()
+                     ? dynamic_cast<KODI::WINDOWING::GBM::CWinSystemGbmDVContext*>(
+                           CServiceBroker::GetWinSystem())
+                     : nullptr;
+  // The disc menu is above the subtitle track, but below Kodi's controls.
+  const bool pqMenu = window && list.size() > 1 && window->UsesPremultipliedGui() &&
+                      window->HasDVBridgeScreenshot() &&
+                      std::any_of(list.begin(), list.end(), [&](const SElement& entry) {
+                        const auto& d = entry.overlay_dvd;
+                        return d && d->IsDiscMenu() && d->IsOverlayType(DVDOVERLAY_TYPE_IMAGE) &&
+                               static_cast<const CDVDOverlayImage&>(*d).m_isHDROverlay &&
+                               KODI::VIDEO::SUBTITLES::ShouldRenderStereoOverlay(
+                                   d->m_stereoView, stereoView, m_stereomode);
+                      });
+#endif
   for(std::vector<SElement>::iterator it = list.begin(); it != list.end(); ++it)
   {
     if (it->overlay_dvd)
@@ -236,16 +252,18 @@ void CRenderer::Render(int idx, float depth)
                                                              stereoView, m_stereomode))
         continue;
 
-      if (!(hdrComposite && o->m_isHDROverlay))
-        Render(o.get());
+      const bool pq = hdrComposite && o->m_isHDROverlay;
 #ifdef HAVE_DVBRIDGE
-      else if (auto* window = dynamic_cast<KODI::WINDOWING::GBM::CWinSystemGbmDVContext*>(
-                   CServiceBroker::GetWinSystem()); window && window->BeginDVPQSubtitle())
+      const bool behindMenu = pqMenu && !pq && o->m_source == DVDOverlaySource::SUBTITLE;
+      if ((pq || behindMenu) && window && window->BeginDVPQSubtitle(behindMenu))
       {
         Render(o.get());
         window->EndDVPQSubtitle();
+        continue;
       }
 #endif
+      if (!pq)
+        Render(o.get());
     }
   }
 

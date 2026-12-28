@@ -60,6 +60,105 @@ int main()
                                 "-x", "c++", "-", "-o", binary], input=program, text=True, check=True)
                 subprocess.run([binary], check=True)
 
+    def test_pq_palette_and_menu_clip(self):
+        util = ROOT / "xbmc/cores/VideoPlayer/VideoRenderers/OverlayRendererUtil.cpp"
+        upload = re.search(r"^bool UploadPQPalette\(.*?^}", util.read_text(), re.S | re.M)
+        self.assertIsNotNone(upload)
+        program = r'''
+#include <EGL/egl.h>
+#include <GLES3/gl3.h>
+#include <algorithm>
+#include <array>
+#include <cassert>
+#include <cstdint>
+#include <memory>
+#include <vector>
+
+// Use a solid draw to check the scissor independently of the compositing shader.
+#define glDrawElements(...) glClear(GL_COLOR_BUFFER_BIT)
+#include "windowing/gbm/MenuSubtitle.h"
+#undef glDrawElements
+
+constexpr int PIXEL_ASHIFT = 24, PIXEL_RSHIFT = 16, PIXEL_GSHIFT = 8, PIXEL_BSHIFT = 0;
+struct CDVDOverlayImage
+{
+  int width{16}, height{16}, linesize{17};
+  uint8_t pixels[16 * 17]{};
+};
+@UPLOAD@
+
+int main()
+{
+  EGLDisplay display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
+  assert(eglInitialize(display, nullptr, nullptr));
+  EGLConfig config;
+  EGLint count;
+  const EGLint attr[] = {EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT, EGL_SURFACE_TYPE,
+                         EGL_PBUFFER_BIT, EGL_NONE};
+  assert(eglChooseConfig(display, attr, &config, 1, &count) && count);
+  const EGLint version[] = {EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
+  EGLContext context = eglCreateContext(display, config, EGL_NO_CONTEXT, version);
+  assert(eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, context));
+
+  CDVDOverlayImage image;
+  GLuint texture, fb;
+  glGenTextures(1, &texture);
+  glBindTexture(GL_TEXTURE_2D, texture);
+  assert(!UploadPQPalette(image, {0, 0xffffffffu}));
+  std::vector<uint32_t> palette;
+  for (unsigned a = 0; a < 256; ++a)
+  {
+    palette.push_back((a << 24) | 0x949494);
+    image.pixels[a / 16 * image.linesize + a % 16] = a;
+  }
+  assert(UploadPQPalette(image, palette));
+  glGenFramebuffers(1, &fb);
+  glBindFramebuffer(GL_FRAMEBUFFER, fb);
+  glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
+  assert(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
+  float rgba[256][4]{};
+  glReadPixels(0, 0, 16, 16, GL_RGBA, GL_FLOAT, rgba);
+  for (int a = 0; a < 256; ++a)
+  {
+    assert(std::abs(rgba[a][3] - a / 255.f) < 0.00025f);
+    for (int c = 0; c < 3; ++c)
+    {
+      assert(std::abs(rgba[a][c] - rgba[a][3] * (148.f / 255)) < 0.00025f);
+      if (a)
+        assert(rgba[a][c] > rgba[a - 1][c]);
+    }
+  }
+
+  for (bool direct : {false, true})
+  {
+    glDisable(GL_SCISSOR_TEST);
+    glClearColor(0, 0, 0, 0);
+    glClear(GL_COLOR_BUFFER_BIT);
+    glEnable(GL_SCISSOR_TEST);
+    glScissor(3, 0, 10, 16);
+    glClearColor(1, 1, 1, 1);
+    KODI::WINDOWING::GBM::DrawMenuSubtitle({1, 2, 5, 4}, 16, 16, direct, nullptr);
+    GLint box[4];
+    glGetIntegerv(GL_SCISSOR_BOX, box);
+    assert(glIsEnabled(GL_SCISSOR_TEST) && box[0] == 3 && box[1] == 0 && box[2] == 10 && box[3] == 16);
+    glReadPixels(0, 0, 16, 16, GL_RGBA, GL_FLOAT, rgba);
+    for (int i = 0; i < 256; ++i)
+    {
+      const int x = i % 16, y = direct ? 15 - i / 16 : i / 16;
+      assert(rgba[i][3] == (x >= 3 && x < 6 && y >= 1 && y < 5));
+    }
+  }
+  assert(glGetError() == GL_NO_ERROR);
+  eglTerminate(display);
+}
+'''.replace("@UPLOAD@", upload.group())
+        with tempfile.TemporaryDirectory() as tmp:
+            binary = Path(tmp) / "disc"
+            subprocess.run(["c++", "-std=c++20", "-I", ROOT / "xbmc", "-x", "c++", "-",
+                            "-o", binary, "-lEGL", "-lGLESv2"], input=program, text=True, check=True)
+            subprocess.run(["env", "EGL_PLATFORM=surfaceless", "LIBGL_ALWAYS_SOFTWARE=1",
+                            binary], check=True)
+
     def test_player_led_output_grid_and_converted_fit(self):
         source = (ROOT / "xbmc/cores/VideoPlayer/VideoRenderers/DVBridgeGLES.cpp").read_text()
         start = source.index("policy.expert_output_bits=")
