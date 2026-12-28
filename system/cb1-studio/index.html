@@ -209,19 +209,21 @@
                   <div id="dynamic-expansion-controls" class="compressor-fields" hidden>
                     <div class="compressor-field">
                       <label for="dynamic-expansion-start">Start</label>
+                      <input type="range" id="dynamic-expansion-range-start" min="0" max="100" step="1">
                       <div class="recipe-adjust"><span class="recipe-value">
                         <input type="number" id="dynamic-expansion-start" min="0" max="100" step="1"><span>%</span>
                       </span></div>
                     </div>
                     <div class="compressor-field">
                       <label for="dynamic-expansion-strength">Strength</label>
+                      <input type="range" id="dynamic-expansion-range-strength" min="0" max="100" step="1">
                       <div class="recipe-adjust"><span class="recipe-value">
                         <input type="number" id="dynamic-expansion-strength" min="0" max="100" step="1"><span>%</span>
                       </span></div>
                     </div>
                     <div class="compressor-field">
-                      <label for="dynamic-expansion-limiter">Limit</label>
-                      <input type="checkbox" id="dynamic-expansion-limiter">
+                      <label for="dynamic-expansion-limiter">Limit highlights</label>
+                      <input type="checkbox" class="switch" id="dynamic-expansion-limiter">
                     </div>
                   </div>
                   <div id="adaptation-speed-control" class="compressor-field" hidden>
@@ -230,7 +232,7 @@
                       <button id="adaptation-speed-info" type="button" class="setting-info-trigger"
                               aria-controls="adaptation-speed-help" aria-expanded="false"><span>i</span></button>
                     </div>
-                                        <div class="recipe-adjust"><span class="recipe-value">
+                    <div class="recipe-adjust"><span class="recipe-value">
                       <input type="number" id="adaptation-speed" min="0.5" max="2" step="0.1"><span>×</span>
                     </span></div>
                     <div id="adaptation-speed-help" popover="auto" aria-labelledby="adaptation-speed-title">

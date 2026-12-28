@@ -545,7 +545,8 @@ test('Dynamic source graph, base picker and adjustment sliders remain available 
     const aligned=await slider.evaluate(input=>{
       const label=input.closest('.tonal-cell').querySelector('.tonal-field-label').getBoundingClientRect();
       const rail=input.getBoundingClientRect();
-      return rail.x>label.right && label.top<rail.bottom && label.bottom>rail.top;
+      const value=input.closest('.tonal-cell').querySelector('.tonal-value').getBoundingClientRect();
+      return label.bottom<=rail.top && value.bottom<=rail.top && value.left>=label.right-1;
     });
     assert.ok(aligned);
   }
@@ -602,4 +603,53 @@ test('SDR gamma shares the peak row and the curve wash follows the palette', asy
   }));
   for (const [wash,stroke] of marks) assert.equal(wash,stroke);
   for (const i of [0,2]) assert.equal(new Set(marks.map(row => row[i])).size,3);
+});
+
+test('Base values fit before the rail, and expansion uses percentages end to end', async t => {
+  const {page, profile} = await fixture(t);
+  await page.route(studio+'locales/fr_fr.po',route=>route.fulfill({body:''}));
+  await page.addInitScript(()=>localStorage.setItem('cb1-studio-language','fr_fr'));
+  profile.targetNits = 10000;
+  Object.assign(profile.advanced, {baseCurve:'hdr-compressor', conversionPreset:true,
+    autoPeak:false, compressor:{thresholdNits:9999, ratio:4, kneeStops:0.5}});
+  await page.goto(studio);
+  await page.locator('#compressor-thresholdNits').waitFor();
+  assert.equal(await page.locator('label[for=compressor-thresholdNits]').innerText(), 'Seuil');
+  assert.equal(await page.locator('label[for=compressor-kneeStops]').innerText(), 'Coude');
+  for(const width of [1920,1366,1024,390,320]){
+    await page.setViewportSize({width,height:1000});
+    const rows = await page.locator('#compressor-controls .compressor-field').evaluateAll(fields =>
+      fields.map(row=>{
+        const value=row.querySelector('input[type=number]');
+        const rail=row.querySelector('input[type=range]').getBoundingClientRect();
+        const reading=row.querySelector('.recipe-value').getBoundingClientRect();
+        const plus=row.querySelector('[data-base-step="1"]').getBoundingClientRect();
+        const edge=row.getBoundingClientRect().right;
+        return {fits:value.scrollWidth<=value.clientWidth+1, gap:edge-plus.right,
+          left:reading.right<=rail.left, above:reading.bottom<=rail.top};
+      }));
+    assert.equal(rows.length,3);
+    for(const row of rows){
+      assert.ok(row.fits && row.gap>=9, JSON.stringify({width,row}));
+      assert.ok(width>=1366?row.left:row.left||row.above);
+    }
+  }
+  profile.advanced.baseCurve='cb1-dynamic-expansion';
+  delete profile.advanced.compressor;
+  profile.advanced.dynamicExpansion={startRatio:0.05,strength:0.5,limitHighlights:true};
+  await page.reload();
+  const field = page.locator('#dynamic-expansion-start');
+  await field.waitFor();
+  const range = page.locator('#dynamic-expansion-range-start');
+  assert.equal(await range.inputValue(),'5');
+  const updated = page.waitForRequest(r=>r.url()===studio+'api'&&r.postDataJSON().op==='previewQuick'&&
+    JSON.stringify(r.postDataJSON()).includes('"startRatio":0.37'));
+  await range.fill('37');
+  await updated;
+  await page.waitForFunction(()=>!document.querySelector('#dynamic-expansion-start').disabled);
+  assert.equal(await field.inputValue(),'37');
+  await field.fill('100');
+  await field.press('Enter');
+  await page.waitForFunction(()=>document.querySelector('#dynamic-expansion-range-start').value==='100');
+  assert.ok(await page.locator('[data-base-control="dynamic-expansion-start"][data-base-step="1"]').isDisabled());
 });

@@ -1377,7 +1377,7 @@ function startStudio() {
     status('output-peak-status',clf?t('Peak locked by CLF.'):'');
     const expansionInput=$('expansion-start-nits'),expansionStart=a?.expansionStartNits??expansionStartDefault;
     $('expansion-start-control').hidden=!expansion;
-    if(expansionInput!==document.activeElement)expansionInput.value=expansionStart;
+    if(expansionInput!==document.activeElement)expansionInput.value=decimalValue(expansionStart);
     expansionInput.max=Math.floor(nextNits(peak,-1)*100)/100;
     expansionInput.disabled=!expansion||toneLocked()||fixed;
     syncBaseSteps(expansionInput);
@@ -1386,35 +1386,26 @@ function startStudio() {
     const expansionStatus=expansionStart>=peak||Number.isFinite(source)&&expansionStart>=source
       ? t('Start must be below both peaks.')
       : Number.isFinite(source)&&peak<=source?t('Expansion needs a higher target peak.'):'';
-    status('expansion-status',expansion?(expansionFeedback||expansionStatus):'');
+    status('expansion-status',expansion?(expansionFeedback?t(expansionFeedback):expansionStatus):'');
     const compressor=hasTonal()&&a?.baseCurve===hdrCompressor;
     const dynamic=hasTonal()&&a?.baseCurve===dynamicCompression;
     const controls=$('compressor-controls');
     $('dynamic-compression-controls').hidden=!dynamic;
-    for(const [field,label] of dynamicFields){
-      const input=$('dynamic-compression-'+field),slider=$('dynamic-compression-range-'+field),percent=field==='strength';
+    for(const [key,label] of dynamicFields){
+      const percent=key==='strength';
+      const input=$('dynamic-compression-'+key);
       input.max=percent?100:compressionThresholdLimit(draft.targetNits);
-      slider.max=input.max;
-      const value=a?.dynamicCompression?.[field];
-      if(input!==document.activeElement&&slider!==document.activeElement){
-        input.value=Number.isFinite(value)?decimalValue(percent?value*100:value):'';
-        slider.value=input.value||0;
-      }
-      input.disabled=slider.disabled=toneLocked()||!dynamic;
       input.labels[0].textContent=t(label);
-      slider.setAttribute('aria-label',t(label));
-      slider.setAttribute('aria-valuetext',input.value);
-      syncBaseSteps(input);
+      renderDynamicField(input,a?.dynamicCompression?.[key],percent,!dynamic);
     }
     controls.hidden=!compressor;
     const expansionSettings=a?.dynamicExpansion;
     $('dynamic-expansion-controls').hidden=key!==dynamicExpansion||!expansionSettings;
-    for(const [suffix,property] of expansionFields){
+    for(const [suffix,property,label] of expansionFields){
       const input=$('dynamic-expansion-'+suffix);
-      if(input!==document.activeElement)
-        input.value=expansionSettings?decimalValue(expansionSettings[property]*100):'';
-      input.disabled=toneLocked()||!expansionSettings;
-      syncBaseSteps(input);
+      input.setAttribute('aria-label',t(label));
+      input.labels[0].title=t(label);
+      renderDynamicField(input,expansionSettings?.[property],true,!expansionSettings);
     }
     const limiter=$('dynamic-expansion-limiter');
     limiter.setAttribute('aria-label',t('Limit highlights'));
@@ -1453,8 +1444,11 @@ function startStudio() {
     icon.hidden=!hasTonal();
     $('output-controls').classList.toggle('dynamic-base',isDynamicBase(key));
     $('dynamic-base-label').hidden=!isDynamicBase(key);
-    for(const [field,,,min,limit] of compressorFields){
+    for(const [field,label,unit,min,limit] of compressorFields){
       const input=$('compressor-'+field),slider=$('compressor-range-'+field);
+      input.labels[0].textContent=t(label);
+      input.nextElementSibling.textContent=unit==='stops'?t(unit):unit;
+      slider.setAttribute('aria-label',t(label));
       const max=sameDestination(draft.route)&&field==='thresholdNits'?Math.floor(nextNits(peak,-1)*100)/100:limit;
       input.max=max;
       const value=a?.compressor?.[field];
@@ -1706,7 +1700,7 @@ function startStudio() {
   bind('expansion-start-nits',async e=>{
     if(e.target.disabled||!hasHighlightExpansion(draft)||toneLocked())return;
     const input=e.target,peak=resolvedTonePeak(currentRef()),value=input.valueAsNumber;
-    const restore=()=>{input.value=draft.advanced?.expansionStartNits??expansionStartDefault;syncBaseSteps(input);};
+    const restore=()=>{input.value=decimalValue(draft.advanced?.expansionStartNits??expansionStartDefault);syncBaseSteps(input);};
     if(!Number.isFinite(value)||Math.fround(value)<0||Math.fround(value)>=Math.fround(peak)){
       expansionFeedback='Enter a start of 0 nits or higher, below the target peak.';
       restore();renderOutput();return;
@@ -1747,9 +1741,22 @@ function startStudio() {
     '<input type="range" id="dynamic-compression-range-'+key+'" min="'+min+'" max="'+max+'" step="'+step+'" aria-label="'+label+'">'+
     '<div class="recipe-adjust"><span class="recipe-value"><input type="number" id="dynamic-compression-'+key+
     '" min="'+min+'" max="'+max+'" step="any"><span>'+unit+'</span></span></div></div>').join('');
-  for(const [key,label,,min,,step] of dynamicFields){
-    const id='dynamic-compression-'+key, input=$(id),slider=$('dynamic-compression-range-'+key);
-    bindBaseSteps(id,key==='thresholdNits'?'anchorNits':'strength',label.toLowerCase(),undefined,step);
+  function renderDynamicField(input,value,percent,disabled){
+    const slider=input.closest('.compressor-field').querySelector('input[type=range]');
+    slider.max=input.max;
+    if(input!==document.activeElement&&slider!==document.activeElement){
+      input.value=Number.isFinite(value)?decimalValue(percent?value*100:value):'';
+      slider.value=input.value||0;
+    }
+    input.disabled=slider.disabled=toneLocked()||disabled;
+    slider.setAttribute('aria-label',input.getAttribute('aria-label')||input.labels[0].textContent);
+    slider.setAttribute('aria-valuetext',input.value);
+    syncBaseSteps(input);
+  }
+  function bindDynamicField(id,curve,group,property,label,step){
+    const input=$(id),slider=input.closest('.compressor-field').querySelector('input[type=range]');
+    const scale=property==='thresholdNits'?1:100;
+    bindBaseSteps(id,scale===1?'anchorNits':'strength',label,undefined,step);
     slider.addEventListener('input',()=>{
       if(slider.disabled)return;
       input.value=decimalValue(slider.valueAsNumber);
@@ -1760,34 +1767,21 @@ function startStudio() {
       if(!slider.disabled)input.dispatchEvent(new Event('change'));
     });
     bind(id,e=>{
-      if(e.target.disabled||toneLocked()||draft?.advanced?.baseCurve!==dynamicCompression)return;
-      const raw=e.target.valueAsNumber,percent=key==='strength';
-      const current=draft.advanced.dynamicCompression[key];
-      const value=Number.isFinite(raw)?Math.max(min,Math.min(Number(input.max),raw))/(percent?100:1):current;
-      input.value=decimalValue(value*(percent?100:1));
+      if(input.disabled||toneLocked()||draft?.advanced?.baseCurve!==curve)return;
+      const raw=e.target.valueAsNumber,current=draft.advanced[group][property];
+      const value=Number.isFinite(raw)?Math.max(Number(input.min),Math.min(Number(input.max),raw))/scale:current;
+      input.value=decimalValue(value*scale);
       slider.value=input.value;
       slider.setAttribute('aria-valuetext',input.value);
-      return changeTone(candidate=>{candidate.advanced.dynamicCompression[key]=value;});
+      return changeTone(candidate=>{candidate.advanced[group][property]=value;});
     },'change');
   }
+  for(const [key,label,,,,step] of dynamicFields)
+    bindDynamicField('dynamic-compression-'+key,dynamicCompression,'dynamicCompression',key,label.toLowerCase(),step);
   const expansionFields=[['start','startRatio','Start (% of mastering peak)',1],
     ['strength','strength','Strength',5]];
-  for(const [suffix,property,label,step] of expansionFields){
-    const id='dynamic-expansion-'+suffix;
-    bindBaseSteps(id,'strength',label,undefined,step);
-    if(suffix==='start'){
-      const input=$(id);
-      input.setAttribute('aria-label',t(label));
-      input.labels[0].title=t(label);
-    }
-    bind(id,e=>{
-      if(e.target.disabled||toneLocked()||draft?.advanced?.baseCurve!==dynamicExpansion)return;
-      const raw=e.target.valueAsNumber,current=draft.advanced.dynamicExpansion[property];
-      const value=Number.isFinite(raw)?Math.max(0,Math.min(100,raw))/100:current;
-      e.target.value=decimalValue(value*100);
-      return changeTone(candidate=>{candidate.advanced.dynamicExpansion[property]=value;});
-    },'change');
-  }
+  for(const [suffix,property,label,step] of expansionFields)
+    bindDynamicField('dynamic-expansion-'+suffix,dynamicExpansion,'dynamicExpansion',property,label,step);
   bind('dynamic-expansion-limiter',e=>{
     if(e.target.disabled||toneLocked()||draft?.advanced?.baseCurve!==dynamicExpansion)return;
     const enabled=e.target.checked;
@@ -1868,6 +1862,7 @@ function startStudio() {
         html+' aria-label="'+prefix+' '+label+'" data-tonal="'+key+'"'+attrs+'></label>';
       const number=(key,label,min,max,unit)=>{
         label=esc(t(label));
+        if(unit==='stops')unit=esc(t(unit));
         const step=(direction,symbol,verb)=>'<button type="button" class="tonal-step" data-step="'+direction+
           '" aria-label="'+verb+' '+prefix.toLowerCase()+' '+label+'"'+attrs+'>'+symbol+'</button>';
         const value=range[key]??0,display=sliderReadout(value,key,range.type);

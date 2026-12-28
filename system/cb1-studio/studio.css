@@ -693,14 +693,6 @@ button.graph-key[aria-pressed=false]::before { opacity:.35; }
 .speed-legend span { display:inline-flex; align-items:center; gap:4px; min-width:0; }
 .speed-legend span::before { content:""; width:12px; border-top:2px solid currentColor; }
 .speed-legend span:not(.speed-active)::before { border-top-style:dashed; }
-@container (max-width:810px) {
-  .recipe-line:has(#adaptation-speed-control:not([hidden])) .base-mapping-group { flex-basis:174px; }
-  .recipe-line:has(#adaptation-speed-control:not([hidden])):has(#dynamic-compression-controls[hidden]) .base-mapping-group { flex-basis:208px; }
-  .recipe-line:has(#adaptation-speed-control:not([hidden])) .recipe-fields { gap:7px; }
-  .recipe-line:has(#adaptation-speed-control:not([hidden])) .recipe-value input { width:29px; }
-  #editor .recipe-line:has(#adaptation-speed-control:not([hidden])) .tonal-step { width:14px; }
-  #dynamic-compression-controls { gap:6px; }
-}
 .recipe-row p { margin:3px 6px; font-size:.79rem; }
 .recipe-row p:empty { display:none; }
 @container (max-width:680px) {

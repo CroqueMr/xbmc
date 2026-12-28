@@ -339,12 +339,6 @@ body.editing #studio-shell #main{height:100%}
   #editor #base-fields > .output-peak-fields{grid-column:2;grid-row:1}
   #editor #base-fields > :not(.output-peak-fields){grid-column:1/-1;min-width:0}
   #editor #base-fields :is(.compressor-fields,#dynamic-compression-controls){display:grid;grid-template-columns:minmax(0,1fr);gap:8px;width:auto}
-  #editor #base-fields .compressor-field:has(input[type=range]){display:grid;grid-template-columns:minmax(75px,24%) minmax(0,1fr) max-content;gap:6px;min-height:44px}
-  #editor #base-fields .compressor-field:has(input[type=range]) label{grid-column:1;white-space:normal}
-  #editor #base-fields .compressor-field:has(input[type=range]) input[type=range]{grid-column:2;width:100%;height:34px}
-  #editor #base-fields .compressor-field:has(input[type=range]) .recipe-adjust{grid-column:3}
-  #editor #base-fields .compressor-field:has(input[type=range]) .tonal-step{width:24px;padding:0}
-  #editor #base-fields .compressor-field:has(input[type=range]) .recipe-value input{min-width:3ch;width:4ch}
 }
 #editor .dynamic-base #dynamic-compression-controls input[type=range]{accent-color:var(--dynamic-blue)}
 
@@ -457,10 +451,6 @@ body.editing #studio-shell #main{height:100%}
   #editor #base-fields > .output-peak-fields{grid-column:2;grid-row:1}
   #editor #base-fields > :not(.output-peak-fields){grid-column:1/-1;min-width:0}
   #editor #base-fields :is(.compressor-fields,#dynamic-compression-controls){display:grid;grid-template-columns:minmax(0,1fr);gap:3px;width:auto;padding-inline-start:0}
-  #editor #base-fields .compressor-field:has(input[type=range]){display:grid;grid-template-columns:minmax(90px,25%) minmax(0,1fr) max-content;gap:8px;min-height:38px}
-  #editor #base-fields .compressor-field:has(input[type=range]) label{grid-column:1;white-space:normal}
-  #editor #base-fields .compressor-field:has(input[type=range]) input[type=range]{grid-column:2;width:100%;height:28px}
-  #editor #base-fields .compressor-field:has(input[type=range]) .recipe-adjust{grid-column:3}
   #editor #onscreen .onscreen-info-side:last-child{justify-self:end;text-align:start}
 }
 @media(min-width:1201px) and (min-height:840px){
@@ -494,11 +484,6 @@ body.editing #studio-shell #main{height:100%}
   #editor .tweak-field > input[type=number],#editor .tweak-field > label{font-size:.875rem}
 }
 
-#editor #base-fields > #adaptation-speed-control{display:flex;align-items:center;justify-content:space-between;inline-size:auto;min-height:38px;gap:8px}
-#editor #base-fields #adaptation-speed-control .recipe-adjust{display:flex;inline-size:auto}
-#editor #base-fields #adaptation-speed-control .recipe-value{display:flex}
-#editor #base-fields #adaptation-speed-control .recipe-value input{inline-size:4ch}
-#editor #base-fields #adaptation-speed-control .tonal-step{inline-size:26px;min-height:34px}
 #editor #activate-live::before{content:"";width:8px;height:8px;display:inline-block;border-radius:50%;background:var(--green);margin-inline-end:7px;vertical-align:1px}
 #editor #activate-live[aria-pressed=true]::before{background:#0b2116}
 #editor #activate-live:disabled::before{background:var(--muted)}
@@ -509,27 +494,29 @@ body.editing #studio-shell #main{height:100%}
 #editor .tonal-panel{--indent:inherit;--joint:inherit;--wire:inherit}
 #editor .editor-grid .editor-work .tone-controls{padding-top:0}
 #editor #output-controls{position:relative;padding:0;margin:0}
+#editor #output-controls > p:not(:empty){margin:0 var(--field-inset) 10px var(--indent);color:var(--muted);line-height:1.4}
 #editor #output-controls:has(#base-curve-control:not([hidden]))::before{
   content:"";position:absolute;inset:50px auto 0 var(--joint);border-left:1px solid var(--wire);pointer-events:none}
-#editor .tonal-panel #output-controls .recipe-line{padding:10px 0;gap:4px 8px;align-items:center}
+#editor .tonal-panel #output-controls .recipe-line{
+  padding:10px 0; gap:4px 8px; align-items:center;
+  grid-template-columns:min(46%,315px) minmax(0,1fr);
+}
 #editor .tonal-panel #output-controls .base-mapping-group{grid-template-columns:var(--indent) minmax(0,1fr);gap:1px 0;min-height:48px}
 #editor #base-compressor-icon{justify-content:flex-start}
 #editor .tonal-panel #output-controls .recipe-line:has(#fold-base:not([hidden])){
-  grid-template-columns:minmax(0,1fr) max-content 38px}
+  grid-template-columns:min(46%,315px) minmax(0,1fr) 38px}
 #editor #fold-base:not([hidden]){display:grid;place-items:center;grid-area:1/3;min-height:44px;padding:0;border:0;background:transparent}
 #editor #fold-base:hover{background:#ffffff0b}
 #editor #fold-base[aria-expanded=false]:not([hidden]) + #base-fields > :not(.output-peak-fields){display:none}
 #editor .tonal-panel #output-controls .recipe-line:has(#fold-base[aria-expanded=false]:not([hidden])){padding-block:4px}
-@media(max-width:540px){
-  #editor .tonal-panel #output-controls .recipe-line:has(#fold-base:not([hidden])){
-    column-gap:3px;grid-template-columns:minmax(0,1fr) max-content 36px}
+@container adjustments (max-width:645px){
   #editor .tonal-panel #fold-base::after{width:8px;height:8px;border-color:#cfe1dd}
   #editor .tonal-panel #base-mapping-heading{grid-column:1/-1;flex-wrap:wrap}
   #editor .tonal-panel #base-compressor-icon{grid-row:2;align-self:start;margin-top:1px}
   #editor #output-controls:has(#base-curve-control:not([hidden]))::before{top:59px}
   #editor #output-controls:has(#fold-base[aria-expanded=false]:not([hidden]))::before{top:53px}
-  #editor #base-mapping-heading span,#editor #base-curve span{white-space:normal;overflow-wrap:anywhere;text-align:start}
 }
+#editor #base-mapping-heading span,#editor #base-curve span{white-space:normal;overflow-wrap:anywhere;text-align:start}
 #editor #base-compressor-icon svg{width:calc(2 * var(--joint));height:24px;stroke-width:1.75}
 #editor .tonal-panel #base-mapping-heading{font-size:.77rem;line-height:1.55;gap:0}
 #editor #base-mapping-heading #dynamic-base-label{font-size:inherit;color:inherit;margin:0;padding:0}
@@ -547,15 +534,6 @@ body.editing #studio-shell #main{height:100%}
 #editor #base-fields .recipe-value{border:0;justify-content:end;gap:3px;padding:0}
 #editor #base-fields .recipe-value input{font-size:.92rem;font-weight:600;text-align:end;padding:0}
 #editor #base-fields .recipe-value span{font-size:.88rem;color:inherit;font-weight:600}
-#editor #base-fields .compressor-field:has(input[type=range]){
-  grid-template-columns:minmax(75px,24%) 36px minmax(0,1fr) 36px minmax(96px,16%);
-  gap:4px;min-height:43px;align-items:center}
-#editor #base-fields .compressor-field:has(input[type=range]) label{font-size:.93rem;color:#cfdbd9;line-height:1.28}
-#editor #base-fields .compressor-field:has(input[type=range]) .recipe-adjust{display:contents}
-#editor #base-fields .compressor-field:has(input[type=range]) > input[type=range]{grid-area:1/3;height:36px;margin:0}
-#editor #base-fields .compressor-field:has(input[type=range]) .recipe-value{grid-area:1/5;justify-self:end}
-#editor #base-fields .compressor-field:has(input[type=range]) .tonal-step{grid-area:1/2;width:100%;height:36px;font-size:1.18rem;color:var(--muted)}
-#editor #base-fields .compressor-field:has(input[type=range]) .tonal-step:last-child{grid-column:4}
 #editor .tonal-panel .tonal-row{padding-right:0;--filter-row-pad:7px;column-gap:8px}
 #editor .tonal-panel .tonal-row::after{content:"";position:absolute;inset:0 0 auto var(--indent);height:1px;background:var(--line)}
 #editor .tonal-panel .tonal-row:has(.fold-band[aria-expanded=false]){grid-template-columns:minmax(0,1fr) 42px;min-height:54px}
@@ -577,10 +555,10 @@ body.editing #studio-shell #main{height:100%}
 #editor .tone-controls .tonal-actions{margin:0;position:relative;display:flex;align-items:center;padding:0 0 0 var(--indent);min-height:48px}
 #editor .tonal-actions::before{content:"";position:absolute;inset:0 auto 50% var(--joint);
   width:calc(var(--indent) - var(--joint) - 7px);border:solid var(--wire);border-width:0 0 1px 1px;border-bottom-left-radius:var(--elbow)}
-#editor .tonal-panel .tonal-row input.switch{width:39px;height:23px;border:none;background:var(--focus,#45514f)}
-#editor .tonal-panel .tonal-row input.switch:checked{background:var(--green)}
-#editor .tonal-panel .tonal-row input.switch::after{width:17px;height:17px;top:3px;left:3px}
-#editor .tonal-panel .tonal-row input.switch:checked::after{left:19px;background:var(--bar)}
+#editor :is(.tonal-row,#dynamic-expansion-controls) input.switch{width:39px;height:23px;border:none;background:var(--focus,#45514f)}
+#editor :is(.tonal-row,#dynamic-expansion-controls) input.switch:checked{background:var(--green)}
+#editor :is(.tonal-row,#dynamic-expansion-controls) input.switch::after{width:17px;height:17px;top:3px;left:3px}
+#editor :is(.tonal-row,#dynamic-expansion-controls) input.switch:checked::after{left:19px;background:var(--bar)}
 #editor .dynamic-base{--rail-fill:var(--dynamic-blue)}
 #editor :is(.compressor-field,.tweak-track,.tonal-slider) input[type=range],#editor #timeline{
   appearance:none;background:transparent;border:0;cursor:pointer;min-width:0;padding:0}
@@ -594,8 +572,6 @@ body.editing #studio-shell #main{height:100%}
 #editor :is(.compressor-field,.tweak-track,.tonal-slider) input[type=range]::-moz-range-thumb{background:#f6fff9;border:0}
 @media(max-width:620px),(min-width:901px) and (max-width:1139px){
   #tone-controls{--indent:31px;--joint:10px}
-  #editor #base-fields .compressor-field:has(input[type=range]){grid-template-columns:minmax(54px,23%) 30px minmax(0,1fr) 30px 80px;gap:1px;min-height:48px}
-  #editor #base-fields .compressor-field:has(input[type=range]) label{font-size:.87rem}
   #editor .tonal-panel .tonal-row:has(.fold-band[aria-expanded=false]){min-height:57px}
   #editor .tonal-panel #base-mapping-heading{font-size:.745rem}
   #editor #base-curve{font-size:.9rem}
@@ -838,24 +814,6 @@ body.editing #studio-shell #main{height:100%}
 #studio-shell .sheet-heading button,#playback-menu .sheet-heading button{display:grid;place-items:center;min-height:44px;width:44px;padding:0;border:0;background:transparent;color:var(--muted);font-size:1.5rem}
 #editor-profiles>.panel-heading h2,#playback-menu-title{display:none}
 #editor #base-curve-options .sheet-heading{grid-column:1/-1}
-#editor .tonal-panel .tonal-row .tonal-cell:has(.tonal-slider){display:grid;align-items:center;
-  grid-template-columns:minmax(75px,24%) 36px minmax(0,1fr) 36px minmax(96px,16%);gap:4px;min-height:43px}
-#editor .tonal-panel .tonal-slider,#editor .tonal-panel .tonal-slider .tonal-number{display:contents}
-#editor .tonal-panel .tonal-cell:has(.tonal-slider) .tonal-field-label{font-size:.93rem;line-height:1.28;color:#cfdbd9;overflow-wrap:anywhere}
-#editor .tonal-panel .tonal-slider input[type=range]{grid-area:1/3;height:36px;width:100%;margin:0}
-#editor .tonal-panel .tonal-slider .tonal-step{grid-area:1/2;width:100%;padding:0;font-size:1.18rem;min-height:36px;color:var(--muted)}
-#editor .tonal-panel .tonal-slider .tonal-step:last-child{grid-column:4}
-#editor .tonal-panel .tonal-slider .tonal-value{grid-area:1/5;justify-content:end;width:100%;border:0;gap:3px;padding:0}
-#editor .tonal-panel .tonal-slider .tonal-value input{min-width:0;width:8ch;padding:0;text-align:end;font-size:.92rem}
-#editor .tonal-panel .tonal-slider .tonal-value span{font-size:.85rem;font-weight:600;color:inherit}
-@media(max-width:900px){
-  #editor .tonal-panel .tonal-row .tonal-cell:has(.tonal-slider){grid-template-columns:minmax(54px,23%) 30px minmax(0,1fr) 30px 80px;gap:1px;min-height:44px}
-  #editor .tonal-panel .tonal-cell:has(.tonal-slider) .tonal-field-label{font-size:.87rem}
-}
-@media(max-width:370px){
-  #editor #base-fields .compressor-field:has(input[type=range]),
-  #editor .tonal-panel .tonal-row .tonal-cell:has(.tonal-slider){grid-template-columns:22% 25px minmax(0,1fr) 25px 74px}
-}
 #editor #onscreen .onscreen-signal-title>span{white-space:nowrap;flex:none}
 #editor #onscreen .onscreen-signal-title strong{min-width:0;overflow-wrap:normal}
 #editor #profile-options .sheet-heading button{width:44px;min-width:44px;justify-content:center;text-align:center}
@@ -922,11 +880,6 @@ body.editing #studio-shell #main{height:100%}
   scrollbar-gutter:stable; padding-inline-end:6px; padding-block-end:6px;
 }
 #editor .editor-grid .editor-work:has(#tone-controls:not([hidden])) { overflow:visible }
-#editor #base-fields > :is(#expansion-start-control,#adaptation-speed-control),
-#editor #base-fields .compressor-field:not(:has(input[type=range])) {
-  display:flex; align-items:center; justify-content:space-between;
-  flex-wrap:wrap; gap:4px 10px; min-height:42px; block-size:auto; inline-size:auto;
-}
 #editor #base-fields :is(.compact,.speed-label,.compressor-field label) {
   font-size:.93rem; line-height:1.28; white-space:normal; height:auto;
 }
@@ -973,12 +926,86 @@ body.editing #studio-shell #main{height:100%}
   #editor .editor-grid #graph-panel #curve-graph {height:clamp(95px,min(26dvh,55vw,calc(100dvh - 610px)),300px);min-height:0}
   #editor.show-image .editor-grid #onscreen {max-height:42%;overflow:auto}
 }
-@media(max-width:540px) {
+@container adjustments (max-width:645px) {
+  #editor .tonal-panel #output-controls .recipe-line {grid-template-columns:minmax(0,1fr)}
   #editor .tonal-panel #output-controls .recipe-line:has(#fold-base:not([hidden])) {grid-template-columns:minmax(0,1fr) 40px}
   #editor #fold-base:not([hidden]){grid-column:2}
-  #editor #base-fields > .output-peak-fields{grid-area:2/1/auto/-1;justify-content:space-evenly;gap:6px}
+  #editor #base-fields > .output-peak-fields{grid-area:2/1/auto/-1;justify-content:start;padding-inline-start:var(--indent);gap:8px}
+}
+@container adjustments (max-width:360px) {
+  #editor #base-fields .output-peak-fields:has(#sdr-output-gamma-control:not([hidden])) #output-peak-nits {inline-size:4ch}
+  #editor #base-fields .output-peak-fields:has(#sdr-output-gamma-control:not([hidden])) .compact {min-height:2lh;display:grid;align-content:center}
+  #editor #base-fields > .output-peak-fields:has(#sdr-output-gamma-control:not([hidden])) {padding-inline-start:12px;gap:2px}
+  #editor #base-fields .output-peak-fields .recipe-adjust button.tonal-step{min-width:20px;inline-size:20px}
+  #editor #base-fields #sdr-output-gamma{max-width:9ch}
+  #editor #base-fields > .output-peak-fields > div .recipe-adjust {gap:1px}
 }
 #editor #base-fields .output-peak-fields .recipe-adjust {display:flex;inline-size:auto;gap:5px}
 #editor #base-fields .output-peak-fields .recipe-value {display:flex;padding-inline:0}
-#editor #base-fields .output-peak-fields .recipe-value #output-peak-nits {inline-size:5.5ch}
-#editor #base-fields :is(.output-peak-fields,#expansion-start-control) .tonal-step {inline-size:24px;min-height:28px}
+#editor #base-fields .output-peak-fields .recipe-value #output-peak-nits {inline-size:6ch;min-inline-size:0}
+#editor #base-fields .output-peak-fields .tonal-step {inline-size:24px;min-height:28px}
+
+/* One grid for base adjustments and added filters. Leave room beyond the last step. */
+#tone-controls {
+  container:adjustments / inline-size;
+  --field-name:clamp(112px, 22%, 190px);
+  --field-reading:7.4rem;
+  --field-inset:clamp(16px, 2vw, 36px);
+}
+#editor :is(#base-fields .compressor-field,.tonal-panel .tonal-row .tonal-cell:has(.tonal-slider),#base-fields #expansion-start-control) {
+  display:grid; align-items:center; min-height:43px; width:auto;
+  grid-template-columns:var(--field-name) var(--field-reading) 36px minmax(0,1fr) 36px;
+  grid-template-areas:"name value minus rail plus";
+  gap:4px; padding-inline-end:var(--field-inset);
+}
+#editor :is(#base-fields .compressor-field > label,#base-fields .speed-label,#expansion-start-control > label,.tonal-cell:has(.tonal-slider) .tonal-field-label) {
+  grid-area:name; font-size:.93rem; line-height:1.28; color:var(--text); overflow-wrap:anywhere; white-space:normal;
+}
+#editor :is(#base-fields .compressor-field,#expansion-start-control) > .recipe-adjust,
+#editor .tonal-panel .tonal-slider,#editor .tonal-panel .tonal-slider .tonal-number {display:contents}
+#editor :is(#base-fields .compressor-field,.tonal-panel .tonal-slider,#expansion-start-control) :is(.recipe-value,.tonal-value) {
+  grid-area:value; display:flex; align-items:center; justify-content:end; gap:4px;
+  width:100%; min-width:0; border:0; padding:0 6px 0 0; font-variant-numeric:tabular-nums;
+}
+#editor :is(#base-fields .compressor-field,.tonal-panel .tonal-slider,#expansion-start-control) :is(.recipe-value,.tonal-value) input[type=number] {
+  flex:1; min-width:0; width:0; padding:0; text-align:end; font-size:.92rem; font-weight:600; font-variant-numeric:tabular-nums;
+}
+#editor :is(#base-fields .compressor-field,.tonal-panel .tonal-slider,#expansion-start-control) :is(.recipe-value,.tonal-value) span {
+  flex:none; color:var(--muted); font-size:.85rem; font-weight:500;
+}
+#editor :is(#base-fields .compressor-field,.tonal-panel .tonal-slider) > input[type=range] {
+  grid-area:rail; height:36px; width:100%; margin:0;
+}
+#editor :is(#base-fields .compressor-field,.tonal-panel .tonal-slider,#expansion-start-control) .tonal-step {
+  grid-area:minus; width:100%; padding:0; min-height:36px; font-size:1.18rem; color:var(--muted);
+}
+#editor :is(#base-fields .compressor-field,.tonal-panel .tonal-slider,#expansion-start-control) .tonal-step:last-child {grid-area:plus}
+#editor #base-fields :is(#expansion-start-control,#adaptation-speed-control) {
+  grid-template-areas:"name value minus plus";
+  grid-template-columns:var(--field-name) var(--field-reading) 36px 36px;
+}
+#editor #base-fields .compressor-field:has(#dynamic-expansion-limiter) label{grid-column:1/3; margin-inline-end:54px}
+#editor #dynamic-expansion-limiter {grid-area:value; justify-self:end; margin-inline-end:6px}
+@container adjustments (max-width:480px) {
+  #editor :is(#base-fields .compressor-field,.tonal-panel .tonal-row .tonal-cell:has(.tonal-slider),#base-fields #expansion-start-control) {
+    grid-template-columns:32px minmax(0,1fr) 32px;
+    grid-template-areas:"name name name" "minus rail plus";
+    gap:0 3px; padding-inline-end:10px;
+  }
+  #editor :is(#base-fields .compressor-field > label,#base-fields .speed-label,#expansion-start-control > label,.tonal-cell:has(.tonal-slider) .tonal-field-label) {
+    margin-inline-end:var(--field-reading); font-size:.87rem;
+  }
+  #editor :is(#base-fields .compressor-field,.tonal-panel .tonal-slider,#expansion-start-control) :is(.recipe-value,.tonal-value) {
+    grid-area:1/1/2/-1; justify-self:end; width:var(--field-reading); padding:0;
+  }
+  #editor #base-fields :is(#expansion-start-control,#adaptation-speed-control) {
+    grid-template-columns:minmax(0,1fr) 28px minmax(0,6.6rem) 28px;
+    grid-template-areas:"name minus value plus";
+  }
+  #editor #base-fields :is(#expansion-start-control,#adaptation-speed-control) :is(.compact,.speed-label) {margin:0}
+  #editor #base-fields :is(#expansion-start-control,#adaptation-speed-control) .recipe-value {grid-area:value;justify-self:center;width:100%}
+  #editor #base-fields #adaptation-speed-control {grid-template-columns:minmax(0,1fr) 28px 3.5rem 28px}
+  #editor #dynamic-expansion-limiter {grid-area:1/1/2/-1;margin:0}
+  #editor #base-fields .compressor-field:has(#dynamic-expansion-limiter) label{grid-column:1/-1}
+  #editor #base-fields .compressor-field:has(#dynamic-expansion-limiter){min-height:36px}
+}

@@ -278,6 +278,7 @@ for (const [locales, labels] of [
 for (const [locale, labels] of Object.entries({
   fr_fr:['Centre','Seuil','Ombres jusqu’à','Intensité','Relèvement du noir','Gain','Largeur','Ratio','Courbure','Début','Amplitude','Coude','Douceur','Décalage'],
   de_de:['Mittelpunkt','Schwellenwert','Schatten bis','Stärke','Schwarzwertanhebung','Verstärkung','Breite','Verhältnis','Kurvenform','Beginn','Ausmaß','Knick','Weichheit','Versatz'],
+  fr_ca:['Centre','Seuil','Ombres jusqu’à','Intensité','Relèvement du noir','Gain','Largeur','Ratio','Courbure','Début','Amplitude','Coude','Douceur','Décalage'],
 })) {
   const keys=['Center','Threshold','Shadows up to','Strength','Black Lift','Gain','Width','Ratio',
     'Curvature','Start at','Amount','Knee','Softness','Offset'];
@@ -876,6 +877,15 @@ for(const locale of ['fr_fr','fr_ca'])Object.assign(studioTranslations[locale],{
   'Profile unavailable.':'Profil indisponible.',
   'Profile changed in Kodi. Save your draft as a new profile.':'Profil modifié dans Kodi. Enregistrez le brouillon sous un autre nom.',
   'The draft changed. Please try again.':'Le brouillon a changé. Réessayez.'
+});
+
+for(const locale of ['fr_fr','fr_ca']) Object.assign(studioTranslations[locale], {
+  'Expansion start':'Début de l’expansion',
+  'Expansion needs a higher target peak.':'Choisissez un pic de sortie supérieur au pic source.',
+  'Start must be below both peaks.':'Le départ doit rester sous les pics d’entrée et de sortie.',
+  'Enter a start of 0 nits or higher, below the target peak.':'Choisissez un départ entre 0 nit et le pic de sortie, sans atteindre ce pic.',
+  'Limit highlights':'Limiter les hautes lumières',
+  'stops':'IL'
 });
 
 // Responsive editor and transport labels.
