@@ -316,7 +316,12 @@ test('Responsive Studio preserves all tabs and puts the analyzer at the bottom',
     await page.waitForSelector('#profile-name');
     await page.waitForSelector('#playback-trigger');
     assert.equal(await page.textContent('#playback-input'), player.title);
-    await page.click('#studio-navigation');
+    const menuButton = page.locator('#studio-navigation');
+    assert.equal((await menuButton.textContent()).trim(), '');
+    assert.ok(await menuButton.getAttribute('aria-label'));
+    assert.ok(await menuButton.locator('svg').isVisible());
+    assert.ok((await menuButton.boundingBox()).width >= 44);
+    await menuButton.click();
     const language=await page.locator('#studio-language').boundingBox();
     const logout=await page.locator('#sign-out').boundingBox();
     assert.ok(language.x+language.width<=logout.x && Math.abs(language.y-logout.y)<1);

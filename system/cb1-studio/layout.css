@@ -362,8 +362,6 @@ body.editing #studio-shell #main{height:100%}
 /* One visual language across the editor and all settings screens. */
 :root{--studio-scale:1;--studio-header-height:clamp(61px,8dvh,86px);font-size:16px;line-height:1.35;--muted:#a9bcb9;--line:#c1dfd522}
 #studio-header{height:var(--studio-header-height);min-height:var(--studio-header-height)}
-#studio-header #studio-navigation{width:auto;display:inline-flex;align-items:center;gap:8px;padding:8px 10px}
-#studio-header #studio-navigation span{font-size:.92rem;font-weight:550}
 @media(max-width:370px){
   #editor .tabs{gap:4px}
   #editor .tabs button{padding-inline:0}
@@ -437,7 +435,7 @@ body.editing #studio-shell #main{height:100%}
   #editor .editor-grid #video-analyzer:not(.detached){height:fit-content;align-self:end}
 }
 @media(max-width:900px){
-  #studio-header #studio-navigation span,#desktop-graph-settings{display:none}
+  #desktop-graph-settings{display:none}
   #editor #graph-panel .panel-heading{display:none}
   #editor #graph-tools[popover]{inset:auto 0 0;margin:0 auto;width:min(100%,520px);border-radius:22px 22px 0 0}
   #editor #onscreen .onscreen-transport .player-actions{max-width:300px}
