@@ -1281,11 +1281,6 @@ button.graph-key[aria-pressed=false]::before { opacity:.35; }
   #output-controls .recipe-line {
     align-items:flex-start;min-height:46px;padding:4px 8px;gap:15px;
   }
-  #output-controls .recipe-line .base-mapping-group {
-    flex:0 0 197px;grid-template-rows:15px 23px;gap:1px 5px;
-  }
-  #editor #output-controls #base-mapping-heading { line-height:15px; }
-  #output-controls #base-curve { min-height:23px;padding:0;line-height:17px; }
 }
 
 #editor #onscreen .onscreen-comparison .control-label {

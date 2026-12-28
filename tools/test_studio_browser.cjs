@@ -616,8 +616,17 @@ test('Base values fit before the rail, and expansion uses percentages end to end
   await page.locator('#compressor-thresholdNits').waitFor();
   assert.equal(await page.locator('label[for=compressor-thresholdNits]').innerText(), 'Seuil');
   assert.equal(await page.locator('label[for=compressor-kneeStops]').innerText(), 'Coude');
-  for(const width of [1920,1366,1024,390,320]){
+  for(const width of [1920,1536,1366,1024,390,320]){
     await page.setViewportSize({width,height:1000});
+    const peak = await page.locator('.output-peak-fields').evaluate(fields => {
+      const rect = selector => fields.querySelector(selector).getBoundingClientRect();
+      const label = rect('label'), number = rect('input'), unit = rect('.recipe-value span');
+      const heading = document.getElementById('base-mapping-heading').getBoundingClientRect();
+      return {offset: label.left + label.width / 2 - (number.left + unit.right) / 2,
+        top: label.top - heading.top, fits: fields.querySelector('input').scrollWidth <= number.width + 1};
+    });
+    assert.ok(peak.fits && Math.abs(peak.offset) <= 1, JSON.stringify({width,peak}));
+    if (width >= 1536) assert.ok(Math.abs(peak.top) <= 1, JSON.stringify({width,peak}));
     const rows = await page.locator('#compressor-controls .compressor-field').evaluateAll(fields =>
       fields.map(row=>{
         const value=row.querySelector('input[type=number]');
