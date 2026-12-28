@@ -28149,7 +28149,7 @@ msgid "Choose the shared colours for CB1 Skins, player panels, CB1 Studio and Re
 msgstr ""
 
 msgctxt "#42754"
-msgid "Green Slate"
+msgid "Slate"
 msgstr ""
 
 msgctxt "#42755"

@@ -351,6 +351,7 @@ input[type=range]::-moz-range-track{height:6px;border-radius:4px;background:line
 :root[data-palette] input[type=checkbox]:checked:before{background:var(--bar)}
 :root[data-palette]:not([data-palette=Vert]) #pair button:enabled:hover{background:#d3e6fb}
 .tools button svg {color:var(--accent)}
+:root[data-palette=Ink] .tools button svg{color:#f5f7fc}
 :root[data-palette]:not([data-palette=Vert]) .line{--fill:var(--track);--rail:#bed6ff6b}
 :root[data-palette=Altair] :is(.brand span,.tools button svg,.wheel button[data-do=ok]){color:var(--nav-focus)}
 
