@@ -2142,8 +2142,8 @@ void CRenderManager::PrepareNextRender()
   double ptsTolerance = 0;
   if (m_clockSync.m_enabled)
   {
-    // Keep calibrating, as Kodi does; missing anchors never contribute CPU phase.
-    if (!physicalPhase || completionAge)
+    // Keep calibrating while playing; missing anchors never contribute CPU phase.
+    if (!m_dvdClock.IsPaused() && (!physicalPhase || completionAge))
     {
       double err = fmod(renderPts - nextFramePts - completionAge.value_or(0.0), frametime);
       if (physicalPhase)
