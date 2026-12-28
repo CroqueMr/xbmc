@@ -490,8 +490,15 @@ bool CRenderManager::PrepareHDR10AILookahead(std::unique_lock<CCriticalSection>&
 #ifdef HAVE_DVBRIDGE
   // Recaching can stop the clock between priming and selecting the same first picture.
   if (paused && (selected || primingSelected) && m_aiQueueReady && !m_aiGuiReady &&
-      !m_pRenderer->HDR10AIFrameCommitted() && CServiceBroker::GetDataCacheCore().GetSpeed() == 1.0f)
-    paused = false;
+      !m_pRenderer->HDR10AIFrameCommitted())
+  {
+    const auto speed = CServiceBroker::GetDataCacheCore().GetSpeed();
+    // A user pause during priming can reach FLIP after analysis finished.
+    // Complete just that draw. The presentation clock stays paused.
+    if (speed == 1.0f ||
+        (speed == 0.0f && selected && m_aiSwitchPriming && !m_cb1PresentPending))
+      paused = false;
+  }
 #endif
   // A seek can retain the old scanout, but only the new queue may prime AI.
   if (primingSelected || (m_aiStartPts != DVD_NOPTS_VALUE && (paused || pending || selected)))
