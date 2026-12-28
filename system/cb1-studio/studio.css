@@ -787,7 +787,7 @@ button.graph-key[aria-pressed=false]::before { opacity:.35; }
 .tonal-remove { width:26px; font-size:1.02rem; }
 .tonal-remove:hover:not(:disabled) { color:var(--text); }
 .tonal-mobile-label { display:none; }
-#tonal-filters { min-block-size:48px; }
+#tonal-filters:empty { display:none; }
 #tonal-filters > p { padding:4px 0; font-size:.86rem; }
 #editor .quick-grid .tonal-panel { min-width:0; }
 #editor .tonal-title {

@@ -1906,8 +1906,7 @@ function startStudio() {
         (dormant?'<small class="filter-dormant">'+(filtersUseSource(draft)?'Inactive at this threshold. Set it within the source luminance range.':
           'Inactive at this target. Threshold must be between display black and output peak.')+'</small>':'')+'</div>';
     }).join('');
-    return (rows||'<p class="muted">'+esc(t('Add an adjustment to shape the tone curve.'))+'</p>')+
-      (toneFeedback?'<p class="muted" role="status">'+esc(toneFeedback)+'</p>':'');
+    return rows+(toneFeedback?'<p class="muted" role="status">'+esc(toneFeedback)+'</p>':'');
   }
   function makeFilter(type,name,enabled,peak,black){
     if(type==='offset')return {name,type,enabled,anchorNits:0,gainStops:0,widthStops:0,shape:'standard',offsetNits:0};

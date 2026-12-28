@@ -340,8 +340,13 @@ function syncTracks() {
     if (output.textContent !== text) output.textContent = text;
   });
 }
-function row(action, title, detail = '', selected = false) {
-  return `<button class="row" data-do="${action}"><span>${safe(title)}
+function libraryCover(src) {
+  const valid = typeof src === 'string' && /^data:image\/jpeg;base64,[a-zA-Z0-9+/]+=*$/.test(src);
+  return '<span class="library-cover" aria-hidden="true">'+
+    (valid ? '<img alt="" decoding="async" src="'+src+'">' : icon('film'))+'</span>';
+}
+function row(action, title, detail = '', selected = false, cover = '') {
+  return `<button class="row" data-do="${action}">${cover}<span>${safe(title)}
     ${detail ? '<small>'+safe(detail)+'</small>' : ''}</span>${icon(selected ? 'tick' : 'right')}</button>`;
 }
 function showBody() {
@@ -411,7 +416,7 @@ async function loadItems(id) {
     const entries = data.items.map((item, i) => {
       const detail = kind === 'episode' ? item.show+' · S'+item.season+' E'+item.episode : item.year;
       return row('item-'+(i+start),item.title,[detail,item.duration && fmt(item.duration),
-        item.resume && t('Resume at ','Reprendre à ')+fmt(item.resume)].filter(Boolean).join(' · '));
+        item.resume && t('Resume at ','Reprendre à ')+fmt(item.resume)].filter(Boolean).join(' · '),false,libraryCover(item.cover));
     });
     results.push(...data.items);
     if (!results.length) target.textContent = t('No results','Aucun résultat');

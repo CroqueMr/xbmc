@@ -47,7 +47,6 @@ const studioFrenchAdjustments = {
   'Waiting for chromaticity data':'En attente des données de chromaticité',
   'Curve adjustments':'Réglages de la courbe', 'Adjustments only':'Réglages seuls',
   '+ Add adjustment':'+ Ajouter un filtre', 'No adjustments':'Sans réglages',
-  'Add an adjustment to shape the tone curve.':'Ajoutez un réglage pour modifier la courbe.',
   'Live Edit available for this playback.':'Édition en direct disponible pour cette lecture.',
   'Live Edit unavailable.':'Édition en direct indisponible.',
   'Profile and playback routes differ.':'Les trajets du profil et de la lecture diffèrent.',
