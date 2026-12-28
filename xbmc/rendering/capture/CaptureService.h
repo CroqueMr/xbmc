@@ -93,8 +93,10 @@ public:
   //! first, leaves it running.
   void Complete(const std::shared_ptr<CaptureRequest>& request, CaptureResult result);
 
-  //! Claim the latched Studio request for a native presentation (possibly deferred).
-  std::shared_ptr<CaptureRequest> ClaimStudio();
+  //! Keep a one-shot latched for the final carrier instead of sampling a GUI-only redraw.
+  bool AwaitPresentation(const std::shared_ptr<CaptureRequest>& request, uint64_t generation);
+  //! Claim the latched request for a native presentation (possibly deferred).
+  std::shared_ptr<CaptureRequest> ClaimPresentation();
 
   //! Render thread: fail a serviced request and wake its waiter, whatever its
   //! cadence. Use this when the capture cannot succeed for the current

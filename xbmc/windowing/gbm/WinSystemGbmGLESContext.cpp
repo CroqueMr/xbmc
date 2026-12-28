@@ -1044,6 +1044,7 @@ void CWinSystemGbmGLESContext::PublishVideoSource(
 void CWinSystemGbmGLESContext::PresentFrame(bool rendered, bool videoLayer)
 {
 #ifdef HAVE_DVBRIDGE
+  m_managedStudio.Poll();
   // A refused render may already have drawn or cleared the EGL backbuffer.
   if (m_nativeCurveFrameAbandoned)
     return;
@@ -1474,7 +1475,6 @@ void CWinSystemGbmGLESContext::PresentFrame(bool rendered, bool videoLayer)
     if (m_dvFrame && m_dvBridge && m_dvBridge->Pack(0, m_nWidth, m_nHeight, true))
     {
       submitted = m_dvBridge->CaptureSubmission();
-      m_managedStudio.Begin(*this, *m_dvBridge, submitted.sequence);
       submitted.sourceSideData = m_videoSourceSideData;
       submitted.capture = {m_preparedCapture.source, std::move(m_preparedCapture.picture)};
 #ifdef CB1_HAS_HDR10_AI
@@ -1487,7 +1487,6 @@ void CWinSystemGbmGLESContext::PresentFrame(bool rendered, bool videoLayer)
                CB1::ToneCurves::CurveCircuit::Hdr10PlusToDv),false).revision!=selection->revision)))
       {
         if (expectedCandidate) FinishGeneratedCadence(false,"stale-prepared-frame");
-        m_managedStudio.Finish(false);
         m_dvBridge->Cancel();
         m_cb1FramePending=m_cb1SourcePreparing=m_dvFrame=false;
         return;
@@ -1514,6 +1513,8 @@ void CWinSystemGbmGLESContext::PresentFrame(bool rendered, bool videoLayer)
 #else
       constexpr bool measuring = false, probationAsync = false;
 #endif
+      if (!measuring)
+        m_managedStudio.Begin(*this, *m_dvBridge, submitted.sequence);
       const bool asynchronous = !measuring &&
           (!DVBRIDGE::AwaitingCurveSwitch(submitted.selectionRevision) || probationAsync) &&
           CreateCB1GPUFence(submitted);
@@ -1536,7 +1537,6 @@ void CWinSystemGbmGLESContext::PresentFrame(bool rendered, bool videoLayer)
             if (page && m_generatedOwner && page->selection==*m_generatedOwner)
               FinishGeneratedCadence(false,"first-pack");
             surface.CompleteTransactionalBuffer(false);
-            m_managedStudio.Finish(false);
             m_dvBridge->Cancel();
             m_cb1FramePending = m_cb1SourcePreparing = m_dvFrame = false;
             return;
@@ -5769,6 +5769,12 @@ bool KODI::WINDOWING::GBM::HasDVBridgeScreenshot(CWinSystemBase& window)
   return gbm && gbm->HasDVBridgeScreenshot();
 }
 
+bool KODI::WINDOWING::GBM::UsesPresentedScreenshot(CWinSystemBase& window)
+{
+  auto* gbm = dynamic_cast<CWinSystemGbmGLESContext*>(&window);
+  return gbm && gbm->UsesPresentedScreenshot();
+}
+
 bool KODI::WINDOWING::GBM::IsDVBridgeScreenshotSDR(CWinSystemBase& window)
 {
   auto* gbm = dynamic_cast<CWinSystemGbmGLESContext*>(&window);
@@ -6027,10 +6033,12 @@ bool CWinSystemGbmGLESContext::RenderDVBridge(const CDVBridgeGLES::Layer& layer,
     return true;
 
   const bool studioCapture = !compositeRequests.empty() && compositeRequests.front()->spec.studio;
+  const bool presentedCapture = studioCapture || (!compositeRequests.empty() &&
+      compositeRequests.front()->spec.IsCompositeScreenshot() && UsesPresentedScreenshot());
   bool capturing = !compositeRequests.empty() &&
-      (!studioCapture || (capturePlayer && capturePlayer->IsPausedPlayback()));
+      (!presentedCapture || (capturePlayer && capturePlayer->IsPausedPlayback()));
   const bool masterCapture=capturing && dvbridge_mode_native_reference(m_dvSelection.policy.mode);
-  if (masterCapture || (studioCapture && capturing))
+  if (masterCapture || (presentedCapture && capturing))
     m_dvBridge->InvalidateScreenshot();
   else if (capture && (m_hdrConversion || dvbridge_mode_native_reference(m_dvSelection.policy.mode)))
   {
@@ -6967,6 +6975,7 @@ bool CWinSystemGbmGLESContext::EndDVBridge()
 bool CWinSystemGbmGLESContext::DestroyWindowSystem()
 {
 #ifdef HAVE_DVBRIDGE
+  m_managedStudio.Finish(false);
   ReleaseNativePlus();
 #endif
   m_modeHold.Cancel();
@@ -7025,6 +7034,7 @@ bool CWinSystemGbmGLESContext::RetireDVContext()
 bool CWinSystemGbmGLESContext::DestroyWindow()
 {
 #ifdef HAVE_DVBRIDGE
+  m_managedStudio.Finish(false);
   ReleaseNativePlus();
 #endif
   m_modeHold.Cancel();

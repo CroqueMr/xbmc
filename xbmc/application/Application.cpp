@@ -880,6 +880,15 @@ void ServiceCaptureTaps(CApplicationPlayer& player, StudioCaptureDelivery& studi
   // presentation owner captures and confirms the exact submitted picture.
   if (request->spec.studio && winSystem && KODI::WINDOWING::GBM::HasDVBridgeScreenshot(*winSystem))
     return;
+  const bool presented = request->spec.IsCompositeScreenshot() && winSystem &&
+                         KODI::WINDOWING::GBM::UsesPresentedScreenshot(*winSystem);
+  if (presented || request->presentationGeneration)
+  {
+    if (!presented || !captureService->AwaitPresentation(
+            request, CServiceBroker::GetDataCacheCore().GetVideoProcessingGeneration()))
+      captureService->Fail(request);
+    return;
+  }
 #endif
   auto surface = CScreenShot::CreateSurface();
   if (!winSystem || !surface)

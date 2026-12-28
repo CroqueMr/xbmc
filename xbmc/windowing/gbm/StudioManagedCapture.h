@@ -9,6 +9,7 @@
 #include "rendering/capture/CaptureReadback.h"
 #include "rendering/capture/CaptureService.h"
 #include "utils/log.h"
+#include "windowing/gbm/DVBridgeCapture.h"
 
 namespace KODI::WINDOWING::GBM
 {
@@ -19,6 +20,20 @@ class StudioManagedCapture
   using Result = KODI::RENDERING::CAPTURE::CaptureResult;
 
 public:
+  void Poll()
+  {
+    using namespace KODI::RENDERING::CAPTURE;
+    if (!m_request)
+      return;
+    // A timed-out HTTP request cannot release a pending readback off the GL thread.
+    const auto service = CServiceBroker::GetCaptureService();
+    if (!service || service->GetState(*m_request) != CaptureState::IN_FLIGHT ||
+        m_request->PresentationExpired())
+      Finish(false);
+    else if (m_waitingTransfer)
+      Finish(true);
+  }
+
   // Called only with a prepared native picture, before its EGL swap.
   void Begin(CWinSystemBase& window, CDVBridgeGLES& bridge, uint64_t sequence)
   {
@@ -33,23 +48,32 @@ public:
     // be submitted. Its existing bounded HTTP waiter owns cancellation.
     if (peakRequest && peakRequest != bridge.StudioPeakAttempt())
       return;
-    m_request = service->ClaimStudio();
+    m_request = service->ClaimPresentation();
     if (!m_request)
       return;
     const auto identity = bridge.StudioScreenshotIdentity();
     ReadbackBuffer pixels;
-    if (!identity.Valid() ||
-        !bridge.ReadScaledScreenshot(pixels, m_request->spec.width, m_request->spec.height,
-                                     &m_result.referenceCarrier) ||
-        (!pixels.colorEncodingVerified && !m_result.referenceCarrier.pending) || !pixels.pixels || !pixels.width || !pixels.height ||
-        pixels.width > m_request->spec.width || pixels.height > m_request->spec.height ||
+    const auto& spec = m_request->spec;
+    const bool file = spec.IsCompositeScreenshot();
+    const bool presented = UsesPresentedScreenshot(window);
+    if (presented)
+      pixels.transfer = &m_transfer;
+    const bool read = identity.Valid() &&
+        (file ? (presented && identity.generation == m_request->presentationGeneration &&
+                 bridge.ReadScreenshot(pixels, false, 0, 0, &m_result.referenceCarrier))
+              : bridge.ReadScaledScreenshot(pixels, spec.width, spec.height, &m_result.referenceCarrier));
+    if (!read ||
+        (!pixels.colorEncodingVerified && !m_result.referenceCarrier.pending) ||
+        (!pixels.pixels && !m_transfer.Active()) || !pixels.width || !pixels.height ||
+        (!file && (pixels.width > spec.width || pixels.height > spec.height)) ||
         bridge.StudioScreenshotIdentity() != identity)
     {
-      CLog::Log(LOGDEBUG, "CB1 Studio: native capture readback unavailable");
+      CLog::Log(LOGDEBUG, "CB1: native capture readback unavailable");
       Finish(false);
       return;
     }
-    m_result.pixels = std::make_shared<CHeapCapturePixels>(std::move(pixels.pixels));
+    if (pixels.pixels)
+      m_result.pixels = std::make_shared<CHeapCapturePixels>(std::move(pixels.pixels));
     m_result.width = pixels.width;
     m_result.height = pixels.height;
     m_result.stride = pixels.stride;
@@ -61,6 +85,8 @@ public:
         : GetOutputColorMetadata(window);
     m_result.content = CaptureContent::COMPOSITE;
     m_result.identity = identity;
+    if (file)
+      m_result.screenshotPeakNits = bridge.ScreenshotPeakNits();
     if (m_request->spec.studioPeak)
     {
       m_result.frameInputPeakNits = bridge.StudioInputPeak();
@@ -102,11 +128,27 @@ public:
 
   void Finish(bool accepted)
   {
+    using namespace KODI::RENDERING::CAPTURE;
     if (m_request)
     {
+      if (accepted && m_transfer.Active())
+      {
+        std::unique_ptr<uint8_t[]> pixels;
+        const auto status = m_transfer.Poll(pixels);
+        if (status == CReadbackTransfer::Status::PENDING)
+        {
+          m_waitingTransfer = true;
+          m_waitingPage = false;
+          return;
+        }
+        accepted = status == CReadbackTransfer::Status::COMPLETE;
+        if (accepted)
+          m_result.pixels = std::make_shared<CHeapCapturePixels>(std::move(pixels));
+      }
+      m_transfer.Reset();
       if (const auto service = CServiceBroker::GetCaptureService())
       {
-        if (accepted && m_result.identity.generation ==
+        if (accepted && !m_request->PresentationExpired() && m_result.identity.generation ==
                             CServiceBroker::GetDataCacheCore().GetVideoProcessingGeneration())
           service->Complete(m_request, std::move(m_result));
         else
@@ -116,12 +158,15 @@ public:
       m_result = {};
     }
     m_waitingPage = false;
+    m_waitingTransfer = false;
     m_sequence = 0;
   }
 
 private:
   std::shared_ptr<Request> m_request;
   Result m_result;
+  KODI::RENDERING::CAPTURE::CReadbackTransfer m_transfer;
+  bool m_waitingTransfer{false};
   bool m_waitingPage{false};
   uint64_t m_sequence{};
 };
