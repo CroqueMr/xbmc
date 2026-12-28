@@ -190,38 +190,56 @@ dialog .picture select{min-width:0;width:auto;max-width:70%;margin-left:auto}
 #reconnect a{display:flex;color:var(--accent)}
 main[inert],dialog section[inert]{opacity:.45}
 dialog:has(section[inert]) #heading{color:var(--muted)}
-@media(min-width:761px) and (orientation:landscape), (min-width:620px) and (max-height:469px){
+@media(orientation:landscape){
   main{display:grid;width:min(100%,1090px);height:100dvh;min-height:470px;
-    grid-template-columns:minmax(0,.84fr) minmax(362px,1fr);grid-template-rows:auto 1fr auto auto auto auto auto 1.7fr;
-    row-gap:clamp(8px,3.55dvh,42px);
+    grid-template-columns:minmax(0,.84fr) minmax(min(55%,362px),1fr);grid-template-rows:auto 1fr auto auto auto auto auto 1.7fr;
+    row-gap:clamp(6px,calc(10dvh - 52px),42px);
     column-gap:clamp(28px,6vw,80px);padding:clamp(16px,3vw,32px)}
   main header{grid-area:1/1/2/3}
   main article{display:contents}
   .art,.wheel{grid-area:3/1/8/2}
-  .idle .wheel{justify-self:center;width:min(40vw,62dvh,360px)}
+  .idle .wheel{justify-self:center;width:min(100%,40vw,62dvh,360px)}
   .title,.idle-title{grid-area:3/2}
+  .title{flex-direction:column;justify-content:center;text-align:center;gap:clamp(4px,1.5dvh,14px)}
+  .title h1{display:block;width:100%;font-size:clamp(1rem,2.1vw,1.55rem);line-height:1.2;
+    min-height:2lh;max-height:4lh;overflow-y:auto;text-overflow:clip}
+  .title .tools{gap:clamp(12px,3vw,30px)}
   .timeline{grid-area:4/2}
-  .transport{grid-area:5/2}
-  .volume{grid-area:6/2}
+  .movie .transport{grid-area:5/2}
+  main > .volume{grid-area:6/2}
   nav{grid-area:7/2;align-self:start}
   dialog{margin:auto;border-radius:26px}
+  .wheel button[data-do=ok]{inset:29%;width:42%;height:42%}
   dialog.spaces{margin-left:max(3vw,calc(50% - 520px));width:320px}
 }
 @media(max-height:670px){
-  main,article{gap:4px}
+  main,article{row-gap:4px}
   .transport button{height:52px}
   .pad .wheel{width:min(96%,34dvh)}
   .pad .transport button{height:45px}
 }
-@media(min-width:620px) and (max-height:469px){
-  main{min-height:0;padding:6px max(16px,env(safe-area-inset-right)) max(6px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));
-    grid-template-columns:minmax(0,1fr) minmax(334px,1.2fr);gap:2px 18px}
-  .idle .wheel{width:min(100%,60dvh)}
+@media(orientation:landscape) and (max-height:670px){
+  .pad{width:min(96vw,760px)}
+  .pad section{display:grid;grid-template-columns:1fr minmax(280px,1.3fr);align-items:center;
+    padding-bottom:max(12px,env(safe-area-inset-bottom));gap:clamp(3px,calc(7dvh - 20px),16px) 16px}
+  .pad .nav-tools{padding-block:0}
+  .pad .wheel{grid-area:1/1/5/2;justify-self:center;width:min(100%,54dvh,250px)}
 }
-@media(min-width:620px) and (max-height:359px){
+@media(orientation:landscape) and (max-height:469px){
+  main{min-height:0;padding:6px max(16px,env(safe-area-inset-right)) max(6px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));
+    grid-template-columns:minmax(0,1fr) minmax(min(62%,334px),1.2fr);gap:2px 18px}
+  main:has(.movie){grid-template-rows:auto 0 minmax(0,1fr) auto auto auto}
+  .times{min-height:20px;margin-inline:-6px}
+  .times [data-do=chapters]{padding:2px;gap:3px;line-height:1.15}
+  .title{min-height:0}
+  .title h1{line-height:1.15;min-height:0}
   main .art,main .idle .wheel{grid-row-end:6}
   main .idle .wheel{width:min(100%,50dvh)}
-  main nav{grid-area:6/1/8/2;align-self:end}
+  main nav{grid-area:6/1;align-self:center}
+}
+@media(orientation:landscape) and (max-height:349px){
+  main:has(.movie){padding-block:max(2px,env(safe-area-inset-top)) max(2px,env(safe-area-inset-bottom));row-gap:0}
+  .title{gap:3px}
 }
 @media(max-width:370px){
   main{padding-inline:10px}
@@ -255,7 +273,8 @@ main > nav button:focus-visible{outline-offset:-3px}
 .transport button:active:not(:disabled){color:var(--accent)}
 .wheel svg{width:32px;height:32px;stroke-width:2.6}
 .wheel{box-shadow:inset 0 1px 1px #ffffff18,0 6px 12px #0001}
-@media(max-width:760px) and (min-height:470px),(orientation:portrait){
+@media(orientation:portrait){
+  .title h1{font-size:clamp(1rem,4.8vw,1.25rem)}
   main{padding-inline:clamp(16px,6.65vw,34px);gap:clamp(4px,1.4dvh,16px)}
   main > nav{margin-inline:calc(10px - clamp(16px,6.65vw,34px))}
   .idle{justify-content:space-between;padding-top:clamp(12px,2dvh,22px);padding-bottom:clamp(16px,15dvh,132px)}
@@ -274,10 +293,10 @@ main > nav button:focus-visible{outline-offset:-3px}
 
 .tools [data-do=analyzer] svg{color:var(--accent)}
 main > header [data-do=power][aria-pressed=true]{color:#ff8b89}
-.title h1{font-size:clamp(1rem,4.8vw,1.25rem);font-weight:600;letter-spacing:-.025em}
+.title h1{font-weight:600;letter-spacing:-.025em}
 @media(min-width:761px) and (orientation:landscape){
-  main{width:min(94%,1160px);padding-inline:min(3vw,42px);column-gap:clamp(34px,6.3vw,92px)}
-  .title h1{font-size:clamp(1.1rem,2.1vw,1.55rem)}
+  main{width:min(94%,1160px);column-gap:clamp(34px,6.3vw,92px);
+    padding-inline:max(min(3vw,42px),env(safe-area-inset-left)) max(min(3vw,42px),env(safe-area-inset-right))}
   .art div{height:min(100cqh,126cqw)}
   main header{margin-inline:clamp(-54px,-3.75vw,-20px)}
   .transport{justify-self:center}
@@ -298,7 +317,7 @@ input[type=range]::-moz-range-track{height:6px;border-radius:4px;background:line
 
 .times [data-do=chapters]{font-weight:620;font-size:.86rem}
 .times [data-do=chapters]:not([hidden])::after{content:"";width:6px;height:6px;border:solid var(--muted);border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg);margin-left:3px}
-@media(max-width:760px) and (min-height:680px),(orientation:portrait) and (min-height:680px){
+@media(orientation:portrait) and (min-height:680px){
   main{padding-top:max(14px,env(safe-area-inset-top))}
   main article.movie{margin-bottom:clamp(10px,2.4dvh,23px)}
   main > .volume{margin-bottom:clamp(8px,2dvh,18px)}
@@ -330,7 +349,7 @@ input[type=range]::-moz-range-track{height:6px;border-radius:4px;background:line
 /* On phones the poster fades into the controls. Both images share the
    already loaded poster. Only the decorative background is cropped. */
 .art .wash{display:none}
-@media (max-width:760px) and (min-height:470px), (orientation:portrait){
+@media (orientation:portrait){
   main:has(.movie){
     --edge:clamp(16px,5.75vw,26px);
     position:relative;isolation:isolate;padding-inline:var(--edge)
@@ -369,7 +388,7 @@ input[type=range]::-moz-range-track{height:6px;border-radius:4px;background:line
   .title .tools svg{width:23px;height:23px}
   .title .tools [data-do=analyzer] svg{width:25px;height:24px}
 }
-@media (max-width:760px) and (min-height:470px) and (max-height:700px){
+@media (orientation:portrait) and (max-width:760px) and (min-height:470px) and (max-height:700px){
   main:has(.movie){padding-top:max(7px,env(safe-area-inset-top));gap:6px}
   .movie{gap:4px}
   .title{gap:6px}
