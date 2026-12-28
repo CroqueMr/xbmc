@@ -795,7 +795,12 @@ async function poll() {
     if (!active) return;
     const old = player;
     state = data;
-    document.documentElement.dataset.palette = ['Vert', 'Frost', 'Altair'][data.palette] || 'Vert';
+    const palette = ['Vert', 'Frost', 'Altair'][data.palette] || 'Frost';
+    if (document.documentElement.dataset.palette !== palette) {
+      document.documentElement.dataset.palette = palette;
+      $('meta[name="theme-color"]').content =
+        getComputedStyle(document.documentElement).getPropertyValue('--bar').trim() || '#111a19';
+    }
     player = state.player;
     const key = JSON.stringify([player.playing,player.serial,player.title,player.chapters?.length]);
     if (key !== titleKey) {
@@ -808,7 +813,9 @@ async function poll() {
         const image = new Image();
         image.alt = '';
         image.src = src;
-        $('.art div').replaceChildren(image);
+        const wash = image.cloneNode();
+        wash.className = 'wash';
+        $('.art div').replaceChildren(wash, image);
       }).catch(() => {});
     }
     if (screen === 'tracks') {
