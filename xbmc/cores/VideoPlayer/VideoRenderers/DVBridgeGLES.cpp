@@ -5315,6 +5315,8 @@ void CDVBridgeGLES::CountPresentation(bool committed, uint64_t receiptStream, ui
 bool CDVBridgeGLES::Presented(bool success)
 {
   if (m_live) return Presented(success,m_submission);
+  const bool transmittedL5 = (m_pendingInfo & CDVPlaybackInfo::HDMI) &&
+                             dvbridge_candidate_has_l5(dvbridge_render_candidate(m_renderer));
   const bool committed = success && m_prepared && m_packed && dvbridge_render_commit(m_renderer);
   FinishStudioAnalyzer(committed);
   CountPresentation(committed);
@@ -5323,7 +5325,7 @@ bool CDVBridgeGLES::Presented(bool success)
   {
     const float target = m_hdr10 && m_hdr10Session ? m_hdr10Session->target.hdr.max_luma : 0.0f;
     const bool level6 = m_hdr10 && m_hdr10Session && m_hdr10Session->output.level6;
-    DVBRIDGE::StreamTelemetry::Presented(m_pendingInfo, m_outputBits, target, level6);
+    DVBRIDGE::StreamTelemetry::Presented(m_pendingInfo, m_outputBits, target, level6, transmittedL5);
     // Immutable session policy is announced only on its first accepted frame.
     // Picture reset and changing CM/FEL metadata do not start a new session.
     if (m_hdr10 && DVBRIDGE::DiagnosticsEnabled() && m_presentations == 1)
@@ -5396,6 +5398,9 @@ bool CDVBridgeGLES::Presented(bool success, const Submission& submission, bool p
   const float analyzerPeak = !hdrOutput && m_hdr10 && m_hdr10Session && m_pendingCurveTarget > 0 ?
       m_pendingCurveTarget : peak;
   const auto preparedDynamicPeak = StudioDynamicPeak();
+  const auto* dvOutput = m_dvPolicyActive ? dvbridge_render_dv_policy_output(m_renderer) : nullptr;
+  const bool transmittedL5 = (m_pendingInfo & CDVPlaybackInfo::HDMI) &&
+      dvbridge_candidate_has_l5(dvOutput ? dvOutput->candidate : dvbridge_render_candidate(m_renderer));
   const bool committed = success && m_prepared && m_packed &&
       (m_advanced ? (m_dvPolicyActive ?
           dvbridge_render_dv_policy_commit(m_renderer,&submission.identity,
@@ -5558,6 +5563,7 @@ bool CDVBridgeGLES::Presented(bool success, const Submission& submission, bool p
 #endif
       m_requested.output==DVBRIDGE::OutputMode::AdaptiveB)output.effective=6;
   output.ignoreL5 = m_sourceGeometry.ignore_l5;
+  output.transmittedL5 = transmittedL5;
   output.method = m_requested.method;
   output.cmv40Appended = submission.cmv40Status == CB1_CMV40_APPEND;
   if (output.cmv40Appended) output.flags |= CDVPlaybackInfo::CM4;
