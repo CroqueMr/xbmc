@@ -3445,6 +3445,10 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareFrame(const Layer& base, const 
     }
     bl.frame.enhancement_layer = &el.frame;
   }
+  if (metadata.Data() && !geometry.ignore_l5 &&
+      (policy.mode == DVBRIDGE_MODE_PLAYER_LED || policy.mode == DVBRIDGE_MODE_HDR10_EXPERT))
+    dvbridge_lldv_picture_area(m_renderer, &m_pendingIdentity, &bl.frame, metadata.Data(),
+                               metadata.Size(), &geometry);
   if (dtm && geometry.ignore_l5 && metadata.Data() &&
       !dvbridge_profile_picture_area(m_renderer, &bl.frame, metadata.Data(), metadata.Size(), &geometry))
   {
