@@ -1090,7 +1090,7 @@ void FillPlaybackUpscalers(CGUIDialogSelect& dialog,
     auto item = std::make_shared<CFileItem>(option.label);
     item->SetProperty("CB1.UpscalerMethod", option.value);
     item->SetProperty("disabled", reason != 0);
-    item->SetProperty("CB1.TextColor", reason ? "FFBEC7CB" : active ? "FF65E18D" : "FFF2F5F6");
+    item->SetProperty("CB1.TextColor", reason ? "FFBEC7CB" : active ? "CB1Accent" : "FFF2F5F6");
     item->SetProperty("CB1.SwitchStatus", reason ? strings.Get(40851) : active ? strings.Get(40878) : std::string{});
     item->SetLabel2(reason ? strings.Get(reason) : std::string{});
     items.Add(item);
@@ -1587,7 +1587,7 @@ bool CDVPlaybackModes::ShowMenu(bool settingsMenu)
           item.SetLabel2(strings.Get(presented.output.nativeCurveReason));
       }
       item.SetProperty("CB1.TextColor", disabled ? "FFBEC7CB" :
-                                      active && presented.output.flags ? "FF65E18D" : "FFF2F5F6");
+                                      active && presented.output.flags ? "CB1Accent" : "FFF2F5F6");
       if (!settingsMenu)
       {
         item.SetProperty("CB1.SwitchStatus", disabled ? strings.Get(40851) :
@@ -2668,6 +2668,7 @@ constexpr StudioSetting STUDIO_SETTINGS[] = {
     {"video","subtitles.bitmapoffset","live"}, {"video","subtitles.bitmapzoom","live"},
     {"video","subtitles.bitmapsdrbrightness","live"}, {"video","subtitles.bitmapsdrsaturation","live"},
     {"video","subtitles.bitmaphdrbrightness","live"}, {"video","subtitles.bitmaphdrsaturation","live"},
+    {"general",CSettings::SETTING_CB1_PALETTE,"general"},
     {"general","dvbridge.processingtweaks","live"}, {"general","dvbridge.enhancedinfo","general"},
     {"general","dvbridge.startupmode","general"}, {"general","debug.cb1logdetail","general"}};
 

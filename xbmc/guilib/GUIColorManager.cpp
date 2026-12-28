@@ -12,6 +12,8 @@
 #include "addons/Skin.h"
 #include "filesystem/SpecialProtocol.h"
 #include "guilib/GUIComponent.h"
+#include "settings/Settings.h"
+#include "settings/SettingsComponent.h"
 #include "utils/ColorUtils.h"
 #include "utils/StringUtils.h"
 #include "utils/URIUtils.h"
@@ -43,6 +45,16 @@ void CGUIColorManager::Load(const std::string &colorFile)
   CXBMCTinyXML xmlDoc;
   if (xmlDoc.LoadFile(CSpecialProtocol::TranslatePathConvertCase("special://xbmc/system/colors.xml")))
     LoadXML(xmlDoc);
+
+#ifdef HAVE_DVBRIDGE
+  // Only namespaced colours are shared with the system player dialogs.
+  const int palette = CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(
+      CSettings::SETTING_CB1_PALETTE);
+  const auto file = palette == 1 ? "Frost.xml" : palette == 2 ? "Altair.xml" : "Vert.xml";
+  const auto pathCB1 = URIUtils::AddFileToFolder("special://xbmc/media/cb1", file);
+  if (xmlDoc.LoadFile(CSpecialProtocol::TranslatePathConvertCase(pathCB1)))
+    LoadXML(xmlDoc);
+#endif
 
   // first load the default color map if it exists
   std::string path = URIUtils::AddFileToFolder(skin->Path(), "colors", "defaults.xml");

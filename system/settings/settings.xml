@@ -798,6 +798,16 @@
           <requirement>HAVE_DVBRIDGE</requirement><level>0</level>
           <control type="button" format="action" />
         </setting>
+        <setting id="cb1.palette" type="integer" label="42752" help="42753">
+          <requirement>HAVE_DVBRIDGE</requirement>
+          <level>0</level><default>0</default>
+          <constraints><options>
+            <option label="42754">0</option>
+            <option label="42755">1</option>
+            <option label="42756">2</option>
+          </options></constraints>
+          <control type="list" format="string" />
+        </setting>
         <setting id="dvbridge.studio" type="boolean" label="42706" help="42707">
           <requirement><and><condition>HAVE_DVBRIDGE</condition><condition>HAS_WEB_SERVER</condition></and></requirement>
           <level>0</level><default>false</default>

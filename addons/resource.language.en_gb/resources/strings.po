@@ -28140,6 +28140,26 @@ msgctxt "#42751"
 msgid "CB1 Remote"
 msgstr ""
 
+msgctxt "#42752"
+msgid "CB1 theme"
+msgstr ""
+
+msgctxt "#42753"
+msgid "Choose the shared colours for Abyss, player panels, CB1 Studio and Remote."
+msgstr ""
+
+msgctxt "#42754"
+msgid "Vert"
+msgstr ""
+
+msgctxt "#42755"
+msgid "Frost"
+msgstr ""
+
+msgctxt "#42756"
+msgid "Altair"
+msgstr ""
+
 msgctxt "#41513"
 msgid "Reset CB1 settings to defaults"
 msgstr ""

@@ -170,7 +170,7 @@ void CGUIDialogSelect::FrameMove()
       return;
     const auto& strings = CServiceBroker::GetResourcesComponent().GetLocalizeStrings();
     item->SetProperty("CB1.SwitchStatus", active ? strings.Get(40878) : std::string{});
-    item->SetProperty("CB1.TextColor", active ? "FF65E18D" : "FFF2F5F6");
+    item->SetProperty("CB1.TextColor", active ? "CB1Accent" : "FFF2F5F6");
   };
   update(m_activePlaybackRow, false);
   update(received, true);

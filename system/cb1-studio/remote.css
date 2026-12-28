@@ -299,3 +299,23 @@ input[type=range]::-moz-range-track{height:6px;border-radius:4px;background:line
   main article.movie{margin-bottom:clamp(10px,2.4dvh,23px)}
   main > .volume{margin-bottom:clamp(8px,2dvh,18px)}
 }
+
+
+:root[data-palette=Frost] {
+  --bg:#020918;--bar:#07142a;--panel:#0a1730;--active:#152e4e;--focus:#204e79;
+  --text:#dde2eb;--muted:#a9b5c8;--green:#d9eaff;--accent:var(--green);--track:#8aaaca;
+  --back:linear-gradient(156deg,#0a1c34,#07142a 26%,#040e21 53%,#020918 87%);
+}
+:root[data-palette=Altair] {
+  --bg:#040a14;--bar:#0a1525;--panel:#0c192c;--active:#192f4e;--focus:#244d78;
+  --text:#d5deea;--muted:#aab8ca;--green:#b7d6f5;--accent:var(--green);--track:#79a3d1;
+  --back:linear-gradient(156deg,#0e1e33,#0a1525 26%,#070f1c 53%,#040a14 87%);
+}
+:root:is([data-palette=Frost],[data-palette=Altair]) {color:var(--text);background:var(--bg)}
+:root:is([data-palette=Frost],[data-palette=Altair]) body {background:var(--back) fixed}
+:root:is([data-palette=Frost],[data-palette=Altair]) .wheel{background:var(--active)}
+:root:is([data-palette=Frost],[data-palette=Altair]) .wheel::before{background:var(--bar)}
+:root:is([data-palette=Frost],[data-palette=Altair]) .wheel button[data-do=ok], :root:is([data-palette=Frost],[data-palette=Altair]) .tools button[aria-pressed=true], :root:is([data-palette=Frost],[data-palette=Altair]) .lg-search button{background:var(--focus)}
+:root:is([data-palette=Frost],[data-palette=Altair]) input[type=checkbox]:checked:before{background:var(--bar)}
+:root:is([data-palette=Frost],[data-palette=Altair]) #pair button:enabled:hover{background:#d3e6fb}
+[data-palette=Altair] :is(.brand span,.tools button svg,.wheel button[data-do=ok]){color:#ebc887}

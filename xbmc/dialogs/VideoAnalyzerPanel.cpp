@@ -4,6 +4,8 @@
 #include "ServiceBroker.h"
 #include "cores/DataCacheCore.h"
 #include "cores/VideoPlayer/DVDCodecs/Video/DVPlaybackInfo.h"
+#include "guilib/GUIColorManager.h"
+#include "guilib/GUIComponent.h"
 #include "guilib/GUIFont.h"
 #include "guilib/GUIFontManager.h"
 #include "guilib/GUITextLayout.h"
@@ -131,11 +133,12 @@ struct Panel
 
   void Header(Tab tab)
   {
+    const auto accent = CServiceBroker::GetGUI()->GetColorManager().GetColor("CB1Accent");
     for (int i = 0; i < 5; ++i)
     {
       const int h = std::array{4, 10, 15, 10, 4}[i];
       for (int j = 0; j < 3; ++j)
-        Line(30 + 8 * i + j, 28 - h, 30 + 8 * i + j, 28 + h, output);
+        Line(30 + 8 * i + j, 28 - h, 30 + 8 * i + j, 28 + h, accent);
     }
     heading.Update(Text(41770));
     Line(20, 54, width - 20, 54, grid);
@@ -155,10 +158,10 @@ struct Panel
     Title(x - 14, 26, "‹", muted, XBFONT_RIGHT);
     for (int i = 0; i < Count; ++i)
     {
-      Title(x + sizes[i] / 2, 27, Text(tabs[i]), i == tab ? output : white, XBFONT_CENTER_X);
+      Title(x + sizes[i] / 2, 27, Text(tabs[i]), i == tab ? accent : white, XBFONT_CENTER_X);
       if (i == tab)
         for (int y = 52; y < 55; ++y)
-          Line(x + 9, y, x + sizes[i] - 9, y, output);
+          Line(x + 9, y, x + sizes[i] - 9, y, accent);
       x += sizes[i];
     }
     Title(x + 14, 26, "›", muted);

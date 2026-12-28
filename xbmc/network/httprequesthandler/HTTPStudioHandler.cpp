@@ -551,6 +551,11 @@ Json StudioAudioOutput(const Json& playback)
           {"codec",AE::SinkCodec(format)}};
 }
 
+int StudioPalette()
+{
+  return CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(CSettings::SETTING_CB1_PALETTE);
+}
+
 Json StudioState()
 {
   using namespace CB1::ToneCurves;
@@ -567,7 +572,8 @@ Json StudioState()
   const auto playback=CDVPlaybackModes::HandleProcessingRequest({{"op","state"},{"version",1}},true);
   const auto player=PlayerState();
   const auto observation=ObservationState(playback,player);
-  return {{"version",1},{"ok",true},{"enabled",DVBRIDGE::ProcessingTweaksEnabled()},{"defaults",defaults},
+  return {{"version",1},{"ok",true},{"palette",StudioPalette()},
+          {"enabled",DVBRIDGE::ProcessingTweaksEnabled()},{"defaults",defaults},
           {"playback",playback},{"observation",observation},{"videoInfo",StudioVideoInfo(player,observation)},
           {"player",player},{"audioOutput",StudioAudioOutput(player)},{"display",CDVPlaybackModes::StudioDisplayState()},
           {"target",CDVPlaybackModes::StudioTargetState()}};
@@ -692,7 +698,11 @@ Json Dispatch(const Json& request)
 {
   const auto op=request.value("op",std::string{});
   if (op == "remoteState")
-    return OnNativeOwner([] { return CB1::Studio::RemoteState(PlayerState(true)); });
+    return OnNativeOwner([] {
+      auto state = CB1::Studio::RemoteState(PlayerState(true));
+      state["palette"] = StudioPalette();
+      return state;
+    });
   if (op == "remoteAction")
     return OnNativeOwner([request] { return CB1::Studio::RemoteAction(request); });
   if (op == "remoteService")

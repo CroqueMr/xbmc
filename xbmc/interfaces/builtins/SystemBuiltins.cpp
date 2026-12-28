@@ -11,6 +11,13 @@
 #include "ServiceBroker.h"
 #if defined(HAVE_DVBRIDGE) && defined(TARGET_LINUX) && !defined(TARGET_ANDROID)
 #include "dialogs/CB1BootTargets.h"
+#if defined(HAS_WEB_SERVER)
+#include "GUIPassword.h"
+#include "network/Network.h"
+#include "network/NetworkServices.h"
+#include "profiles/ProfileManager.h"
+#include "settings/SettingsComponent.h"
+#endif
 #endif
 #include "messaging/ApplicationMessenger.h"
 #include "utils/StringUtils.h"
@@ -93,6 +100,16 @@ static int Reboot(const std::vector<std::string>& params)
 }
 
 #if defined(HAVE_DVBRIDGE) && defined(TARGET_LINUX) && !defined(TARGET_ANDROID)
+#if defined(HAS_WEB_SERVER)
+static int ActivateStudio(const std::vector<std::string>&)
+{
+  if (CServiceBroker::GetSettingsComponent()->GetProfileManager()->IsMasterProfile() &&
+      g_passwordManager.IsMasterLockUnlocked(true))
+    CServiceBroker::GetNetwork().GetServices().ActivateStudio(true);
+  return 0;
+}
+#endif
+
 static int RestartInto(const std::vector<std::string>&)
 {
   CB1::BootTargets::OpenDialog();
@@ -274,6 +291,9 @@ CBuiltins::CommandMap CSystemBuiltins::GetOperations() const
           {"quit", {"Quit Kodi", 0, Quit}},
           {"reboot", {"Reboot the system", 0, Reboot}},
 #if defined(HAVE_DVBRIDGE) && defined(TARGET_LINUX) && !defined(TARGET_ANDROID)
+#if defined(HAS_WEB_SERVER)
+          {"cb1.activatestudio", {"Ask to enable CB1 Studio and Remote", 0, ActivateStudio}},
+#endif
           {"restartinto", {"Restart into another UEFI boot entry once", 0, RestartInto}},
 #endif
           {"reset", {"Reset the system (same as reboot)", 0, Reboot}},

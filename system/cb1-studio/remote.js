@@ -790,6 +790,7 @@ async function poll() {
     if (!active) return;
     const old = player;
     state = data;
+    document.documentElement.dataset.palette = ['Vert', 'Frost', 'Altair'][data.palette] || 'Vert';
     player = state.player;
     const key = JSON.stringify([player.playing,player.serial,player.title,player.chapters?.length]);
     if (key !== titleKey) {
