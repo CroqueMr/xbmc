@@ -1479,11 +1479,12 @@ void CVideoPlayer::PublishBlurayStreams()
                : nullptr;
   };
   if (const auto* audio = selected(m_CurrentAudio);
-      audio && bluray.SetActiveAudioStream(audio->dvdNavId))
+      audio && bluray.SetActiveAudioStream(audio->dvdNavId, true))
     m_dvd.iSelectedAudioStream = audio->dvdNavId;
   if (const auto* subtitle = selected(m_CurrentSubtitle);
       subtitle &&
-      bluray.SetActiveSubtitleStream(subtitle->dvdNavId, m_VideoPlayerVideo->IsSubtitleEnabled()))
+      bluray.SetActiveSubtitleStream(subtitle->dvdNavId, m_VideoPlayerVideo->IsSubtitleEnabled(),
+                                     true))
     m_dvd.iSelectedSPUStream = subtitle->dvdNavId;
 #endif
 }
