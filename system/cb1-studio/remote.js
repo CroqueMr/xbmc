@@ -799,7 +799,7 @@ async function poll() {
     if (document.documentElement.dataset.palette !== palette) {
       document.documentElement.dataset.palette = palette;
       $('meta[name="theme-color"]').content =
-        getComputedStyle(document.documentElement).getPropertyValue('--bar').trim() || '#111a19';
+        getComputedStyle(document.documentElement).getPropertyValue('--bar').trim() || '#14171c';
     }
     player = state.player;
     const key = JSON.stringify([player.playing,player.serial,player.title,player.chapters?.length]);
