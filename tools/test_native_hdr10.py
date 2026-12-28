@@ -10,6 +10,46 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class NativeHDR10(unittest.TestCase):
+    def test_player_led_output_grid_and_converted_fit(self):
+        source = (ROOT / "xbmc/cores/VideoPlayer/VideoRenderers/DVBridgeGLES.cpp").read_text()
+        start = source.index("policy.expert_output_bits=")
+        grid = source[start:source.index(";", source.index("policy.expert_output_limited=", start)) + 1]
+        start = source.index("m_playerLedPicture =", source.index("if (dvbridge_render_player_led_source_curve("))
+        fit = source[start:source.index(";", start) + 1]
+        program = r'''
+#include <cassert>
+struct Policy { unsigned expert_output_bits; bool expert_output_limited; };
+int main()
+{
+  int m_renderer = 1, m_playerLedSource = 2, m_playerLedFitted = 0, geometry = 4;
+  const int* curve = &geometry;
+  int m_playerLedPicture = 0;
+  Policy policy{};
+  auto dvbridge_fit_player_led_frame = [&](int renderer, int src, int* fitted, int rect,
+                                          const void* metadata, unsigned bytes,
+                                          const Policy* p, const int* config) {
+    assert(renderer == 1 && src == 2 && fitted == &m_playerLedFitted && rect == geometry);
+    assert(!metadata && !bytes && p == &policy && config == curve);
+    return 17;
+  };
+  @FIT@
+  assert(m_playerLedPicture == 17);
+  for (int i = 0; i < 8; ++i) {
+    const bool m_hdr10Packed = i & 1, m_hdr10Limited = i & 2;
+    const unsigned m_hdr10PackedBits = (i & 4) ? 10 : 12;
+    const unsigned m_outputBits = m_hdr10Packed ? 8 : 10;
+    @GRID@
+    assert(policy.expert_output_bits == (m_hdr10Packed ? m_hdr10PackedBits : 10));
+    assert(policy.expert_output_limited == (m_hdr10Packed || m_hdr10Limited));
+  }
+}
+'''.replace("@GRID@", grid).replace("@FIT@", fit)
+        with tempfile.TemporaryDirectory() as tmp:
+            binary = Path(tmp) / "player-led-output"
+            subprocess.run(["g++", "-std=c++20", "-x", "c++", "-", "-o", binary],
+                           input=program, text=True, check=True)
+            subprocess.run([binary], check=True)
+
     def test_player_led_zoom_preserves_native_filter_and_crop(self):
         renderer = ROOT / "xbmc/cores/VideoPlayer/VideoRenderers"
         source = (renderer / "DVBridgeGLES.cpp").read_text()
