@@ -805,6 +805,8 @@
             <option label="42755">1</option>
             <option label="42754">0</option>
             <option label="42756">2</option>
+            <option label="42757">3</option>
+            <option label="42758">4</option>
           </options></constraints>
           <control type="list" format="string" />
         </setting>

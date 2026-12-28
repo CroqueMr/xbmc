@@ -90,7 +90,7 @@ bool IsStudioAsset(const std::string& path)
 {
   return path == "/cb1" || path == "/cb1/" || path == "/cb1/index.html" ||
       path == "/cb1/remote" || path == "/cb1/remote/" || path == "/cb1/remote.js" ||
-      path == "/cb1/remote.css" || path == "/cb1/layout.css" ||
+      path == "/cb1/remote.css" || path == "/cb1/layout.css" || path == "/cb1/theme.css" ||
       path == "/cb1/studio.js" || path == "/cb1/studio.css" ||
       path == "/cb1/studio-language.js" || path == "/cb1/studio-analyzer.js" || LocaleAsset(path);
 }
@@ -952,6 +952,7 @@ MHD_RESULT CHTTPStudioHandler::HandleRequest()
   else if(path=="/cb1/remote" || path=="/cb1/remote/"){asset="remote.html";type="text/html; charset=utf-8";}
   else if(path=="/cb1/remote.js"){asset="remote.js";type="text/javascript; charset=utf-8";}
   else if(path=="/cb1/remote.css"){asset="remote.css";type="text/css; charset=utf-8";}
+  else if(path=="/cb1/theme.css"){asset="theme.css";type="text/css; charset=utf-8";}
   else if(path=="/cb1/layout.css"){asset="layout.css";type="text/css; charset=utf-8";}
   else if(path=="/cb1/studio.js"){asset="studio.js";type="text/javascript; charset=utf-8";}
   else if(path=="/cb1/studio.css"){asset="studio.css";type="text/css; charset=utf-8";}

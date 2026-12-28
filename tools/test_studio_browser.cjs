@@ -279,7 +279,7 @@ test('LG discovery is optional and a manual LAN address survives failed pairing'
   await page.getByText(/Aucune TV trouvée/).waitFor();
   await page.hover('#pair button');
   assert.equal(await page.locator('#pair button').evaluate(el => getComputedStyle(el).backgroundColor),
-    'rgb(211, 230, 251)'); // Ink, the default palette
+    'rgb(211, 230, 251)'); // Frost, the default palette
   if (process.env.CB1_UI_SCREENSHOTS)
     await page.screenshot({path: path.join(process.env.CB1_UI_SCREENSHOTS, 'lg-pairing.png')});
   assert.equal(scans, 1);
@@ -595,14 +595,14 @@ test('SDR gamma shares the peak row and the curve wash follows the palette', asy
   await gamma.selectOption('0');
   await accepted('0');
   assert.ok(await step(-1).isDisabled());
-  const marks = await page.evaluate(() => ['Ink','Vert','Altair'].map(name => {
+  const marks = await page.evaluate(() => ['Frost','Vert','Altair','Fjord','Boreal'].map(name => {
     document.documentElement.dataset.palette = name;
     const style = selector => getComputedStyle(document.querySelector(selector));
     return [style('#curve-wash stop').stopColor,style('.curve-line').stroke,
       getComputedStyle(document.querySelector('#output-controls'),'::before').borderLeftColor];
   }));
   for (const [wash,stroke] of marks) assert.equal(wash,stroke);
-  for (const i of [0,2]) assert.equal(new Set(marks.map(row => row[i])).size,3);
+  for (const i of [0,2]) assert.equal(new Set(marks.map(row => row[i])).size,5);
 });
 
 test('Base values fit before the rail, and expansion uses percentages end to end', async t => {

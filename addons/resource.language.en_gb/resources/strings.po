@@ -28153,11 +28153,19 @@ msgid "Vert"
 msgstr ""
 
 msgctxt "#42755"
-msgid "Ink"
+msgid "Frost"
 msgstr ""
 
 msgctxt "#42756"
 msgid "Altair"
+msgstr ""
+
+msgctxt "#42757"
+msgid "Fjord"
+msgstr ""
+
+msgctxt "#42758"
+msgid "Boreal"
 msgstr ""
 
 msgctxt "#41513"

@@ -2638,7 +2638,8 @@ function startStudio() {
     $('graph-neutral').textContent=t(showBase&&!dynamicBase?'Base mapping':sourceAxis?'Neutral':'No adjustments');
     if(points.length){
       svg+='<defs><linearGradient id="curve-wash" x2="0" y2="1"><stop stop-opacity=".19"/>'+
-        '<stop offset="1" stop-opacity=".008"/></linearGradient></defs>'+
+        '<stop offset="1" stop-opacity=".008"/></linearGradient>'+
+        '<linearGradient id="curve-spectrum"><stop/><stop offset=".55"/><stop offset="1"/></linearGradient></defs>'+
         '<polygon fill="url(#curve-wash)" points="'+coordinates([[points[0][0],0],...points,[points[points.length-1][0],0]])+'"/>';
     }
     if(dynamicBase&&points.length){
@@ -4307,7 +4308,7 @@ function startStudio() {
     try{
       const previous=state,refs=page==='editor'&&draft?currentRef():null;
       state=snapshot??await readStudioState(()=>api('studioState'),waitForStudioOwner);
-      document.documentElement.dataset.palette = ['Vert', 'Ink', 'Altair'][state.palette] || 'Ink';
+      document.documentElement.dataset.palette = ['Vert', 'Frost', 'Altair', 'Fjord', 'Boreal'][state.palette] || 'Frost';
       ownerRecovering=false;status('connection','Connected',true);
       if(!equalId(previous.player?.serial,state.player?.serial)){circuitFeedback='';circuitReconciling=false;}
       if(live&&!equalId(live.serial,state.player?.serial)){
