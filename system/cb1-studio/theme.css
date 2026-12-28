@@ -1,5 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* Shared Studio and Remote colours. Vert uses the original app defaults. */
+:root:is([data-palette=Frost],[data-palette=Altair]) :is(.line input[type=range],#timeline)::-webkit-slider-thumb{box-shadow:0 0 0 2px var(--bg)}
+:root:is([data-palette=Frost],[data-palette=Altair]) :is(.line input[type=range],#timeline)::-moz-range-thumb{box-shadow:0 0 0 2px var(--bg)}
 :root[data-palette=Ink] {
   --nav:#101e32;--bg:#020918;--bar:#07142a;--panel:#0a1730;--active:#152e4e;--focus:#204e79;
   --text:#dde2eb;--muted:#a9b5c8;--green:#d9eaff;--accent:var(--green);--track:#8aaaca;--filter-rail-color:#8aaacaaa;

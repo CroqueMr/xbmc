@@ -53,9 +53,9 @@ void CGUIColorManager::Load(const std::string &colorFile)
   const int palette = CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(
       CSettings::SETTING_CB1_PALETTE);
   // These indices are persisted by cb1.palette. The display order is independent.
-  static constexpr std::array files{"Vert.xml", "Frost.xml", "Altair.xml", "Fjord.xml", "Boreal.xml"};
-  const auto file = files[static_cast<size_t>(palette) < files.size() ? palette : 1];
-  const auto pathCB1 = URIUtils::AddFileToFolder("special://xbmc/media/cb1", file);
+  static constexpr std::array names{"Vert", "Ink", "Altair", "Frost", "Boreal"};
+  m_cb1Palette = names[static_cast<size_t>(palette) < names.size() ? palette : 1];
+  const auto pathCB1 = URIUtils::AddFileToFolder("special://xbmc/media/cb1", m_cb1Palette + ".xml");
   if (xmlDoc.LoadFile(CSpecialProtocol::TranslatePathConvertCase(pathCB1)))
     LoadXML(xmlDoc);
 #endif

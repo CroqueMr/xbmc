@@ -576,7 +576,10 @@ body.editing #studio-shell #main{height:100%}
   height:4px;border-radius:4px;background:var(--chapters,none),var(--rail-spectrum,linear-gradient(var(--fill),var(--fill))) left center/var(--progress) 100% no-repeat,var(--active)}
 #editor :is(.compressor-field,.tweak-track,.tonal-slider) input[type=range]::-webkit-slider-thumb,#editor #timeline::-webkit-slider-thumb{
   appearance:none;width:15px;height:15px;border-radius:50%;background:#f6fff9;margin-top:-5.5px}
-#editor #timeline::-webkit-slider-thumb{background:var(--green);width:17px;height:17px;margin-top:-6.5px}
+#editor #timeline{--playhead:var(--green)}
+:root:is([data-palette=Frost],[data-palette=Altair]) #editor #timeline{--playhead:var(--fill)}
+#editor #timeline::-webkit-slider-thumb{background:var(--playhead);width:17px;height:17px;margin-top:-6.5px}
+#editor #timeline::-moz-range-thumb{background:var(--playhead);border:0;width:17px;height:17px}
 #editor :is(.compressor-field,.tweak-track,.tonal-slider) input[type=range]::-moz-range-track,#editor #timeline::-moz-range-track{
   height:4px;border-radius:4px;background:var(--chapters,none),var(--rail-spectrum,linear-gradient(var(--fill),var(--fill))) left center/var(--progress) 100% no-repeat,var(--active)}
 #editor :is(.compressor-field,.tweak-track,.tonal-slider) input[type=range]::-moz-range-thumb{background:#f6fff9;border:0}
