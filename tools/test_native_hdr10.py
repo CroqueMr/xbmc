@@ -100,6 +100,45 @@ int main()
                            input=program, text=True, check=True)
             subprocess.run([binary], check=True)
 
+    def test_missing_l5_probe_is_local_to_dolby_vision_player_led(self):
+        source = (ROOT / "xbmc/cores/VideoPlayer/VideoRenderers/DVBridgeGLES.cpp").read_text()
+        prepare = source.index("CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareFrame(")
+        start = source.index("  if (metadata.Data() && !geometry.ignore_l5", prepare)
+        end = source.index("  if (dtm && geometry.ignore_l5", start)
+        program = r'''
+#include <cassert>
+enum { DVBRIDGE_MODE_PLAYER_LED, DVBRIDGE_MODE_HDR10_EXPERT, TV_LED, SDR };
+int main()
+{
+  for (int mode = 0; mode <= SDR; ++mode)
+    for (int flags = 0; flags < 4; ++flags)
+    {
+      struct { int mode; } policy{mode};
+      struct { bool ignore_l5; int bars; } geometry{bool(flags & 1), 0};
+      struct { int frame; } bl{};
+      struct Metadata {
+        bool dv;
+        const void* Data() const { return dv ? this : nullptr; }
+        int Size() const { return dv ? 1 : 0; }
+      } metadata{bool(flags & 2)};
+      int m_renderer = 7, m_pendingIdentity = 42;
+      auto dvbridge_lldv_picture_area = [&](int renderer, int* id, int* frame, const void* data,
+                                            int size, auto* area) {
+        assert(renderer == 7 && id == &m_pendingIdentity && frame == &bl.frame);
+        assert(data == &metadata && size == 1 && area == &geometry);
+        area->bars = 276;
+      };
+      @PROBE@
+      assert(geometry.bars == (mode <= DVBRIDGE_MODE_HDR10_EXPERT && flags == 2 ? 276 : 0));
+    }
+}
+'''.replace("@PROBE@", source[start:end])
+        with tempfile.TemporaryDirectory() as tmp:
+            binary = Path(tmp) / "player-led-matte"
+            subprocess.run(["g++", "-std=c++20", "-x", "c++", "-", "-o", binary],
+                           input=program, text=True, check=True)
+            subprocess.run([binary], check=True)
+
     def test_player_led_zoom_preserves_native_filter_and_crop(self):
         renderer = ROOT / "xbmc/cores/VideoPlayer/VideoRenderers"
         source = (renderer / "DVBridgeGLES.cpp").read_text()
