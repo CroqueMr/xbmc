@@ -680,6 +680,7 @@ void CDVDVideoCodecFFmpeg::Dispose()
 #ifdef HAVE_DVBRIDGE
   m_dvPending.clear();
   m_dvFel.reset();
+  m_dvEpochDrain = false;
   m_dvLayerEpoch = 0;
   m_dvVideoWindow = false;
   m_dvFailed = false;
@@ -805,6 +806,13 @@ bool CDVDVideoCodecFFmpeg::AddData(const DemuxPacket &packet)
         CLog::Log(LOGERROR, "DV FEL: stale epoch={} current={}", layer.epoch, m_dvLayerEpoch);
       m_dvFailed = true;
       return true;
+    }
+    // Pictures from before the boundary are still inside the decoders. Refuse the packet
+    // until GetPicture() has handed them over, or the end of the clip is never shown.
+    if (m_dvEpochDrain || (m_startedInput && !m_eof))
+    {
+      m_dvEpochDrain = true;
+      return false;
     }
     Reset(); // Both native decoders and pending pictures share this boundary.
   }
@@ -987,6 +995,30 @@ void CDVDVideoCodecFFmpeg::ReportDVStartup(unsigned fact, const char* stage) noe
 #endif
 
 CDVDVideoCodec::VCReturn CDVDVideoCodecFFmpeg::GetPicture(VideoPicture* pVideoPicture)
+{
+#ifdef HAVE_DVBRIDGE
+  if (m_dvEpochDrain && !(m_codecControlFlags & DVD_CODEC_CTRL_POLL))
+  {
+    // Drop requests belong to the incoming packet, never to the previous clip.
+    const int flags = m_codecControlFlags;
+    SetCodecControl((flags & ~(DVD_CODEC_CTRL_DROP | DVD_CODEC_CTRL_DROP_ANY)) | DVD_CODEC_CTRL_DRAIN);
+    const auto result = GetPairedPicture(pVideoPicture);
+    SetCodecControl(flags);
+    // Retrying the new packet cannot recover a failed drain.
+    if (result == VC_ERROR)
+      return VC_FATAL;
+    if (result != VC_EOF)
+      return result;
+
+    m_dvEpochDrain = false;
+    m_eof = true;
+    return VC_BUFFER;
+  }
+#endif
+  return GetPairedPicture(pVideoPicture);
+}
+
+CDVDVideoCodec::VCReturn CDVDVideoCodecFFmpeg::GetPairedPicture(VideoPicture* pVideoPicture)
 {
 #ifdef HAVE_DVBRIDGE
   if (m_dvFel)
@@ -1641,6 +1673,7 @@ void CDVDVideoCodecFFmpeg::Reset()
   m_dvPending.clear();
   dvbridge_fel_reset(m_dvFel.get());
   m_dvFailed = false;
+  m_dvEpochDrain = false;
   m_dvLayerEpoch = 0;
   m_dvVideoWindow = false;
 #endif

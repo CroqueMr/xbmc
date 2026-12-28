@@ -2059,8 +2059,8 @@ void CRenderManager::PrepareNextRender()
   // Renderers that hand frames to a hardware plane queue (VideoBypassesFramebuffer)
   // cannot take a released frame back: frames released without the latency during an
   // internal pause (caching, display reset) keep that lead and video stays ahead of audio.
-  const bool isPaused =
-      m_dvdClock.IsPaused() && !(m_pRenderer && m_pRenderer->VideoBypassesFramebuffer());
+  const bool clockPaused = m_dvdClock.IsPaused();
+  const bool isPaused = clockPaused && !(m_pRenderer && m_pRenderer->VideoBypassesFramebuffer());
 
   bool cb1Async = false;
   bool generatedFirst = false;
@@ -2068,6 +2068,7 @@ void CRenderManager::PrepareNextRender()
   bool resetPhase = false;
   bool adaptive = false;
   std::optional<double> completionAge;
+  std::optional<std::pair<double, uint64_t>> presented;
 #ifdef HAVE_DVBRIDGE
 #if defined(CB1_HAS_HDR10_AI) && defined(HAS_GLES)
   uint64_t selectionAnchor = 0;
@@ -2087,7 +2088,7 @@ void CRenderManager::PrepareNextRender()
       completionAge = window->CB1PresentationAge();
     if (cb1Async)
     {
-      const auto presented = window->CB1PresentedPicture();
+      presented = window->CB1PresentedPicture();
       if (presented && !generatedClock)
         m_clockSync.m_cb1Latency.Completed(presented->first, presented->second);
 #if defined(CB1_HAS_HDR10_AI) && defined(HAS_GLES)
@@ -2122,6 +2123,32 @@ void CRenderManager::PrepareNextRender()
   const double nextFramePts =
       m_dvdClock.GetClockSpeed() < 0 ? renderPts : m_Queue[m_queued.front()].pts;
 
+#ifdef HAVE_DVBRIDGE
+  // After a long opening still there is no pending picture to provide the second
+  // refresh of the usual async DV lead. With one picture per refresh the first
+  // moving picture can go straight to the next scanout. Keep the normal lead
+  // for its successor so the queue can fill behind it. A generated page queue
+  // already counts its own depth.
+  if (cb1Async && !generatedClock && !clockPaused && !m_forceNext &&
+      m_dvdClock.GetClockSpeed() == 1.0 &&
+      !completionAge && presented && m_clockSync.m_enabled &&
+      !m_clockSync.m_cb1Latency.EstimateUs() &&
+      frametime > 16000.0 && frametime < 17500.0 &&
+      std::abs(static_cast<double>(m_fps) * frametime - DVD_TIME_BASE) < 0.002 * DVD_TIME_BASE &&
+      m_Queue[m_presentsource].pts != DVD_NOPTS_VALUE &&
+      std::abs(presented->first - m_Queue[m_presentsource].pts) < 1000.0 &&
+      nextFramePts > presented->first && presented->second != 0 &&
+      std::abs(m_displayLatency - 2.0 * frametime) < 0.1 * frametime &&
+      !window->HasPendingCB1VideoPresentation())
+  {
+    // Adjacent timestamps can follow a held preroll. A PTS jump alone
+    // (for example after a seek) says nothing about time on screen.
+    const auto now = DVBRIDGE::MonotonicNowNs();
+    if (now > presented->second && (now - presented->second) / 1000.0 > 3.0 * frametime)
+      renderPts -= frametime;
+  }
+#endif
+
   const bool physicalPhase = cb1Async && m_clockSync.m_enabled && !isPaused &&
       m_dvdClock.GetClockSpeed() == 1.0;
   // An audio rebase after a seek invalidates the phase samples taken before it.
@@ -2143,7 +2170,7 @@ void CRenderManager::PrepareNextRender()
   if (m_clockSync.m_enabled)
   {
     // Keep calibrating while playing; missing anchors never contribute CPU phase.
-    if (!m_dvdClock.IsPaused() && (!physicalPhase || completionAge))
+    if (!clockPaused && (!physicalPhase || completionAge))
     {
       double err = fmod(renderPts - nextFramePts - completionAge.value_or(0.0), frametime);
       if (physicalPhase)

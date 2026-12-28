@@ -507,6 +507,8 @@ void CDVDInputStreamBluray::Close()
   m_bd = nullptr;
   m_audioStreamNumber = 0;
   m_pgStreamNumber = 0;
+  m_preferredAudio = 0;
+  m_preferredPg = 0;
   m_pstream.reset();
   m_rootPath.clear();
 
@@ -730,6 +732,11 @@ void CDVDInputStreamBluray::ProcessEvent() {
       m_clip = &m_titleInfo->clips[m_event.param];
       UpdateClipInfo(m_event.param);
       UpdateGraphicsDynamicRange();
+      // A shorter clip may have selected a fallback for just that play item.
+      if (!m_navmode && m_preferredAudio && m_preferredAudio <= m_clip->audio_stream_count)
+        m_audioStreamNumber = m_preferredAudio;
+      if (!m_navmode && m_preferredPg && m_preferredPg <= m_clip->pg_stream_count)
+        m_pgStreamNumber = m_preferredPg;
       if (m_audioStreamNumber)
         UpdateSelectedStream(true);
       if (m_pgStreamNumber)
@@ -749,17 +756,24 @@ void CDVDInputStreamBluray::ProcessEvent() {
     /* stream selection */
 
   case BD_EVENT_AUDIO_STREAM:
+    if (!FollowsDiscStream(true))
+      break;
     m_audioStreamNumber = m_event.param;
     UpdateSelectedStream(true);
     break;
 
   case BD_EVENT_PG_TEXTST:
+    // A playlist seek can replay the disc default after Kodi enabled a track.
+    if (!m_navmode && m_preferredPg)
+      break;
     CLog::Log(LOGDEBUG, "CDVDInputStreamBluray - BD_EVENT_PG_TEXTST {}", m_event.param);
     pid = m_event.param;
     m_player->OnDiscNavResult(static_cast<void*>(&pid), BD_EVENT_PG_TEXTST);
     break;
 
   case BD_EVENT_PG_TEXTST_STREAM:
+    if (!FollowsDiscStream(false))
+      break;
     m_pgStreamNumber = m_event.param;
     UpdateSelectedStream(false);
     break;
@@ -1905,6 +1919,19 @@ std::shared_ptr<CDVDInputStreamBlurayFile> CDVDInputStreamBluray::OpenClipStream
   return stream;
 }
 
+bool CDVDInputStreamBluray::FollowsDiscStream(bool audio) const
+{
+  if (m_navmode)
+    return true;
+
+  // Without the disc's menu the player makes the choice. libbluray reports its own again on each
+  // clip and seek. It only counts until there is a choice, or when the clip has no such stream.
+  const auto number = audio ? m_preferredAudio : m_preferredPg;
+  if (!number)
+    return true;
+  return m_clip && number > (audio ? m_clip->audio_stream_count : m_clip->pg_stream_count);
+}
+
 void CDVDInputStreamBluray::UpdateSelectedStream(bool audio)
 {
   if (!m_clip)
@@ -1930,37 +1957,41 @@ static unsigned int StreamNumber(int pid, const BLURAY_STREAM_INFO* streams, int
 bool CDVDInputStreamBluray::CanSelectStream() const
 {
   // A held event can already refer to the next play item inside libbluray.
-  return m_bd && m_navmode && m_titleInfo && m_clip && m_hold != HOLD_HELD &&
-         m_event.event == BD_EVENT_NONE;
+  return m_bd && m_titleInfo && m_clip && m_hold != HOLD_HELD && m_event.event == BD_EVENT_NONE;
 }
 
-bool CDVDInputStreamBluray::SetActiveAudioStream(int pid)
+bool CDVDInputStreamBluray::SetActiveAudioStream(int pid, bool automatic)
 {
-  if (!CanSelectStream())
+  if (!CanSelectStream() || (automatic && m_preferredAudio))
     return false;
   const auto number = StreamNumber(pid, m_clip->audio_streams, m_clip->audio_stream_count);
   if (!number)
     return false;
   bd_select_stream(m_bd, BLURAY_AUDIO_STREAM, number, 1);
   m_audioStreamNumber = number;
+  if (!m_navmode)
+    m_preferredAudio = number;
   return true;
 }
 
-bool CDVDInputStreamBluray::SetActiveSubtitleStream(int pid, bool visible)
+bool CDVDInputStreamBluray::SetActiveSubtitleStream(int pid, bool visible, bool automatic)
 {
-  if (!CanSelectStream())
+  if (!CanSelectStream() || (automatic && m_preferredPg))
     return false;
   const auto number = StreamNumber(pid, m_clip->pg_streams, m_clip->pg_stream_count);
   if (!number)
     return false;
   bd_select_stream(m_bd, BLURAY_PG_TEXTST_STREAM, number, visible);
   m_pgStreamNumber = number;
+  if (!m_navmode)
+    m_preferredPg = number;
   return true;
 }
 
 void CDVDInputStreamBluray::SetSubtitleVisible(bool visible)
 {
-  if (CanSelectStream() && m_pgStreamNumber && m_pgStreamNumber <= m_clip->pg_stream_count)
+  if (m_navmode && CanSelectStream() && m_pgStreamNumber &&
+      m_pgStreamNumber <= m_clip->pg_stream_count)
     bd_select_stream(m_bd, BLURAY_PG_TEXTST_STREAM, m_pgStreamNumber, visible);
 }
 
