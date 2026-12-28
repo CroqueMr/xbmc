@@ -100,6 +100,14 @@ public:
     return CWinSystemBase::UseGuiCoverageAlpha();
   }
 #ifdef HAVE_DVBRIDGE
+  bool UsesPremultipliedGui() const override
+  {
+    return CWinSystemBase::UsesPremultipliedGui() ||
+           (m_guiCompositing && !m_cb1RestoringPreferences && !m_dvOrdinaryFrame &&
+            ((m_dvState.Captured() && m_dvConfiguredOutput == DVBRIDGE_MODE_PLAYER_LED) ||
+             (m_hdrConversion && !m_dvSelection.curve &&
+              m_dvConfiguredOutput == DVBRIDGE_MODE_HDR10_EXPERT)));
+  }
   void InvalidateGuiComposite();
   static bool DVBridgeRequested(const VideoPicture* picture);
   bool CreateNewWindow(const std::string& name, bool fullScreen, RESOLUTION_INFO& res) override;
@@ -196,7 +204,7 @@ public:
   // Kodi presentation timestamp and KMS completion time of the latest presented CB1 picture.
   std::optional<std::pair<double, uint64_t>> CB1PresentedPicture() const;
   void RecordDVSubtitle(const CRect& rect, unsigned texture);
-  bool BeginDVPQSubtitle();
+  bool BeginDVPQSubtitle(bool behindMenu = false);
   void EndDVPQSubtitle();
   bool DVPQSubtitlesReady() const { return m_dvPQSubtitleDraws != 0; }
   bool HasDVBridgeScreenshot() const { return m_dvState.Captured() || m_hdrConversion; }
@@ -443,6 +451,11 @@ private:
   uint64_t m_dvSubtitleContent{};
   uint64_t m_dvGUIContentGeneration{};
   CFrameBufferObject m_dvPQSubtitleFbo;
+  CFrameBufferObject m_dvMenuSubtitleFbo;
+  CRect m_dvMenuSubtitleBounds;
+  uint64_t m_dvMenuSubtitleGeneration{};
+  unsigned m_dvMenuSubtitleDraws{};
+  bool m_dvMenuSubtitleRendering{};
   int m_dvPQSubtitleWidth{}, m_dvPQSubtitleHeight{}, m_dvPQPreviousFbo{};
   unsigned m_dvPQSubtitleDraws{};
   bool m_dvPQGuiMergeAttempted{}, m_dvPQGuiComposed{};

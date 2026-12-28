@@ -71,6 +71,7 @@ struct StreamSnapshot
     bool iptTransport{};
     bool l2TrimsDisabled{};
     bool ignoreL5{}; // Actual accepted frame geometry, independent of later preferences.
+    bool transmittedL5{};
     bool cmv40Appended{};
     int felUpscaling{-1};
     std::optional<VideoProcessingInfo::PlayerLed> lldv{};
@@ -163,13 +164,12 @@ struct StreamSnapshot
   {
     std::bitset<256> result;
     if (!(output.flags & CDVPlaybackInfo::HDMI) || output.lldv || !metadata) return result;
-    if (output.authoredLegacy) { result[1]=result[5]=true; return result; }
+    if (output.authoredLegacy) { result[1]=true; result[5]=output.transmittedL5; return result; }
     result=blocks;
     if (output.l2TrimsDisabled) result[2]=false;
     if (output.cmv40Appended) result[3]=result[9]=result[11]=result[254]=true;
     result[6]=false; // L6 is static HDR metadata, not dynamic DV wire data.
-    // A disabled, absent L5 stays absent even with player-added borders.
-    if (!output.ignoreL5) result[5]=true;
+    result[5]=output.transmittedL5;
     return result;
   }
 };
@@ -180,13 +180,14 @@ public:
   static void PublishNativeInfo(uint64_t generation, bool force = false);
   static void PublishNativePending(uint64_t generation);
 
-  // The adapter session fixes target/precision. Only flag transitions publish.
-  static bool Presented(unsigned flags, unsigned bits, float target, bool level6)
+  // The adapter session fixes target/precision. L5 can change within a stream.
+  static bool Presented(unsigned flags, unsigned bits, float target, bool level6, bool transmittedL5)
   {
-    if (CDVPlaybackInfo::presented.load() == flags)
-      return false;
     std::lock_guard<std::mutex> lock(m_mutex);
+    if (CDVPlaybackInfo::presented.load() == flags && m_snapshot.output.transmittedL5 == transmittedL5)
+      return false;
     m_snapshot.output = {flags, bits, target, level6};
+    m_snapshot.output.transmittedL5 = transmittedL5;
     CDVPlaybackInfo::presented.store(flags);
     return true;
   }
@@ -294,6 +295,7 @@ public:
     const auto now=std::chrono::steady_clock::now();
     // A player-led plan and its source facts describe the same accepted picture.
     if (metadata.Data() && (output.lldv || output.hdr10ScenePQ != m_snapshot.output.hdr10ScenePQ ||
+        output.transmittedL5!=m_snapshot.output.transmittedL5 ||
         !m_snapshot.metadata || output.stream!=m_snapshot.output.stream ||
         output.revision!=m_snapshot.output.revision || now>=m_next))
     {

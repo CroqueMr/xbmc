@@ -564,7 +564,8 @@ private:
     params.num_hooks = static_cast<int>(m_hooks.size());
     params.upscaler = &pl_filter_bilinear;
     params.downscaler = &pl_filter_hermite;
-    params.min_fbo_precision = m_exact && !carrier && image.color.transfer == PL_COLOR_TRC_PQ ? 32 : 16;
+    params.min_fbo_precision = m_exact && !carrier &&
+        (image.color.transfer == PL_COLOR_TRC_PQ || domain == DVBRIDGE_SPATIAL_DISPLAY_LINEAR) ? 32 : 16;
     params.dither_params = nullptr;
     params.peak_detect_params = nullptr;
     params.sigmoid_params = nullptr;
@@ -645,6 +646,19 @@ private:
         !image.planes[0].texture || !target.planes[0].texture ||
         m_method == VS_SCALINGMETHOD_AUTO || glGetError() != GL_NO_ERROR)
       return false;
+    const bool enlarging = KODI::VIDEO::UPSCALER::Enlarges(
+        image.crop.x1 - image.crop.x0, image.crop.y1 - image.crop.y0,
+        target.crop.x1 - target.crop.x0, target.crop.y1 - target.crop.y0);
+    if (domain == DVBRIDGE_SPATIAL_DISPLAY_LINEAR && m_method == VS_SCALINGMETHOD_LINEAR &&
+        !image.planes[0].flipped &&
+        (image.planes[0].texture->params.format->caps & PL_FMT_CAP_LINEAR))
+    {
+      // The final pass can perform the same GL_LINEAR sample without a full-size copy.
+      fitted = image;
+      if (enlarging)
+        m_upscaler = m_method;
+      return true;
+    }
     State state;
     const int width = target.planes[0].texture->params.w;
     const int height = target.planes[0].texture->params.h;
@@ -659,9 +673,6 @@ private:
     fitted.planes[0].texture = m_texture;
     fitted.planes[0].flipped = false;
     fitted.crop = target.crop;
-    const bool enlarging = KODI::VIDEO::UPSCALER::Enlarges(
-        image.crop.x1 - image.crop.x0, image.crop.y1 - image.crop.y0,
-        target.crop.x1 - target.crop.x0, target.crop.y1 - target.crop.y0);
     if (enlarging && KODI::VIDEO::UPSCALER::UsesShaderHooks(m_method))
     {
       if (!RenderSpatialShader(image, fitted, domain))
@@ -2724,6 +2735,9 @@ bool CDVBridgeGLES::SetNativeOverlay(unsigned texture, unsigned degamma, unsigne
     return false;
   m_nativeOverlay.input_pq = inputPQ;
   m_nativeOverlay.optimized = optimized;
+#if DVBRIDGE_NATIVE_OVERLAY_API >= 2
+  m_nativeOverlay.sdr_premultiplied = m_playerLed && !inputPQ;
+#endif
   std::copy(std::begin(nextRect),std::end(nextRect),std::begin(m_nativeOverlay.rect));
   const unsigned ids[]{texture, degamma, pq};
   pl_tex* wrapped[]{&m_nativeOverlay.texture, &m_nativeOverlay.degamma, &m_nativeOverlay.pq};
@@ -3431,6 +3445,10 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareFrame(const Layer& base, const 
     }
     bl.frame.enhancement_layer = &el.frame;
   }
+  if (metadata.Data() && !geometry.ignore_l5 &&
+      (policy.mode == DVBRIDGE_MODE_PLAYER_LED || policy.mode == DVBRIDGE_MODE_HDR10_EXPERT))
+    dvbridge_lldv_picture_area(m_renderer, &m_pendingIdentity, &bl.frame, metadata.Data(),
+                               metadata.Size(), &geometry);
   if (dtm && geometry.ignore_l5 && metadata.Data() &&
       !dvbridge_profile_picture_area(m_renderer, &bl.frame, metadata.Data(), metadata.Size(), &geometry))
   {
@@ -3596,7 +3614,7 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareFrame(const Layer& base, const 
   {
     // Reserve the film's representable ceiling before the GUI is composed.
     policy.expert_output_bits=m_hdr10Packed ? m_hdr10PackedBits : m_outputBits;
-    policy.expert_output_limited=m_hdr10Limited;
+    policy.expert_output_limited=m_hdr10Packed || m_hdr10Limited;
     // Original decoded DV and original raw HDR are distinct from generated RPU work.
     const bool originalDV = base.sourceInfo.profile && base.sourceInfo.rpu && metadata.Data();
     const bool originalHDR = !base.sourceInfo.profile && !base.sourceInfo.rpu &&
@@ -4914,7 +4932,8 @@ bool CDVBridgeGLES::PreparePlayerLed(const pl_frame& source, const CDVMetadataBu
             m_playerLedSource, gui, curve, m_pendingIdentity.stream, pts))
       {
         m_guiComposed = gui != nullptr;
-        m_playerLedPicture = dvbridge_fit_player_led(m_renderer,m_playerLedSource,&m_playerLedFitted,geometry);
+        m_playerLedPicture = dvbridge_fit_player_led_frame(m_renderer, m_playerLedSource,
+            &m_playerLedFitted, geometry, nullptr, 0, &policy, curve);
       }
       return m_playerLedPicture != nullptr;
     }
@@ -4927,7 +4946,8 @@ bool CDVBridgeGLES::PreparePlayerLed(const pl_frame& source, const CDVMetadataBu
     if (m_guiComposed ||
         dvbridge_render_player_led_frame(m_renderer, &policy, &source, metadata.Data(), metadata.Size(),
           pts,elPts,m_playerLedSource,nullptr,&m_playerLedPlan,nullptr,nullptr,curve,&geometry) == CB1_MASTER_READY)
-      m_playerLedPicture = dvbridge_fit_player_led(m_renderer,m_playerLedSource,&m_playerLedFitted,geometry);
+      m_playerLedPicture = dvbridge_fit_player_led_frame(m_renderer, m_playerLedSource,
+          &m_playerLedFitted, geometry, metadata.Data(), metadata.Size(), &policy, curve);
   }
   return m_playerLedPicture != nullptr;
 }
@@ -5302,6 +5322,8 @@ void CDVBridgeGLES::CountPresentation(bool committed, uint64_t receiptStream, ui
 bool CDVBridgeGLES::Presented(bool success)
 {
   if (m_live) return Presented(success,m_submission);
+  const bool transmittedL5 = (m_pendingInfo & CDVPlaybackInfo::HDMI) &&
+                             dvbridge_candidate_has_l5(dvbridge_render_candidate(m_renderer));
   const bool committed = success && m_prepared && m_packed && dvbridge_render_commit(m_renderer);
   FinishStudioAnalyzer(committed);
   CountPresentation(committed);
@@ -5310,7 +5332,7 @@ bool CDVBridgeGLES::Presented(bool success)
   {
     const float target = m_hdr10 && m_hdr10Session ? m_hdr10Session->target.hdr.max_luma : 0.0f;
     const bool level6 = m_hdr10 && m_hdr10Session && m_hdr10Session->output.level6;
-    DVBRIDGE::StreamTelemetry::Presented(m_pendingInfo, m_outputBits, target, level6);
+    DVBRIDGE::StreamTelemetry::Presented(m_pendingInfo, m_outputBits, target, level6, transmittedL5);
     // Immutable session policy is announced only on its first accepted frame.
     // Picture reset and changing CM/FEL metadata do not start a new session.
     if (m_hdr10 && DVBRIDGE::DiagnosticsEnabled() && m_presentations == 1)
@@ -5383,6 +5405,9 @@ bool CDVBridgeGLES::Presented(bool success, const Submission& submission, bool p
   const float analyzerPeak = !hdrOutput && m_hdr10 && m_hdr10Session && m_pendingCurveTarget > 0 ?
       m_pendingCurveTarget : peak;
   const auto preparedDynamicPeak = StudioDynamicPeak();
+  const auto* dvOutput = m_dvPolicyActive ? dvbridge_render_dv_policy_output(m_renderer) : nullptr;
+  const bool transmittedL5 = (m_pendingInfo & CDVPlaybackInfo::HDMI) &&
+      dvbridge_candidate_has_l5(dvOutput ? dvOutput->candidate : dvbridge_render_candidate(m_renderer));
   const bool committed = success && m_prepared && m_packed &&
       (m_advanced ? (m_dvPolicyActive ?
           dvbridge_render_dv_policy_commit(m_renderer,&submission.identity,
@@ -5545,6 +5570,7 @@ bool CDVBridgeGLES::Presented(bool success, const Submission& submission, bool p
 #endif
       m_requested.output==DVBRIDGE::OutputMode::AdaptiveB)output.effective=6;
   output.ignoreL5 = m_sourceGeometry.ignore_l5;
+  output.transmittedL5 = transmittedL5;
   output.method = m_requested.method;
   output.cmv40Appended = submission.cmv40Status == CB1_CMV40_APPEND;
   if (output.cmv40Appended) output.flags |= CDVPlaybackInfo::CM4;

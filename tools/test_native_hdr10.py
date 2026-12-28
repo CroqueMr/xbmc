@@ -10,6 +10,299 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class NativeHDR10(unittest.TestCase):
+    def test_gui_composite_shader_pairs(self):
+        shaders = ROOT / "system/shaders"
+        with tempfile.TemporaryDirectory() as tmp:
+            for path, version in (("GL/1.5/gl", ""), ("GLES/2.0/gles", "100"),
+                                  ("GLES/2.0/gles", "300 es")):
+                for limited in (False, True):
+                    with self.subTest(path=path, version=version, limited=limited):
+                        pair = []
+                        for stage in ("vert", "frag"):
+                            code = (shaders / f"{path}_gui_composite.{stage}").read_text()
+                            if version:
+                                code = f"#version {version}\n" + code
+                            dst = Path(tmp) / f"gui.{stage}"
+                            dst.write_text(code)
+                            pair.append(dst)
+                        defines = ["-DKODI_LIMITED_RANGE=1"] if limited else []
+                        subprocess.run(["glslangValidator", "-l", *defines, *pair], check=True)
+
+    def test_native_overlay_premultiplication(self):
+        source = (ROOT / "xbmc/cores/VideoPlayer/VideoRenderers/DVBridgeGLES.cpp").read_text()
+        start = source.index("m_nativeOverlay.input_pq = inputPQ;")
+        flags = source[start:source.index("std::copy(", start)]
+        program = r'''
+#include <cassert>
+int main()
+{
+  struct {
+    bool input_pq, optimized;
+#if DVBRIDGE_NATIVE_OVERLAY_API >= 2
+    bool sdr_premultiplied;
+#endif
+  } m_nativeOverlay{};
+  for (int i = 0; i < 8; ++i) {
+    const bool m_playerLed = i & 1, inputPQ = i & 2, optimized = i & 4;
+    @FLAGS@
+    assert(m_nativeOverlay.input_pq == inputPQ);
+    assert(m_nativeOverlay.optimized == optimized);
+#if DVBRIDGE_NATIVE_OVERLAY_API >= 2
+    assert(m_nativeOverlay.sdr_premultiplied == ((i & 3) == 1));
+#endif
+  }
+}
+'''.replace("@FLAGS@", flags)
+        with tempfile.TemporaryDirectory() as tmp:
+            binary = Path(tmp) / "native-overlay"
+            for api in (1, 2):
+                subprocess.run(["g++", "-std=c++20", f"-DDVBRIDGE_NATIVE_OVERLAY_API={api}",
+                                "-x", "c++", "-", "-o", binary], input=program, text=True, check=True)
+                subprocess.run([binary], check=True)
+
+    def test_pq_palette_and_menu_clip(self):
+        util = ROOT / "xbmc/cores/VideoPlayer/VideoRenderers/OverlayRendererUtil.cpp"
+        upload = re.search(r"^bool UploadPQPalette\(.*?^}", util.read_text(), re.S | re.M)
+        self.assertIsNotNone(upload)
+        program = r'''
+#include <EGL/egl.h>
+#include <GLES3/gl3.h>
+#include <algorithm>
+#include <array>
+#include <cassert>
+#include <cstdint>
+#include <memory>
+#include <vector>
+
+// Use a solid draw to check the scissor independently of the compositing shader.
+#define glDrawElements(...) glClear(GL_COLOR_BUFFER_BIT)
+#include "windowing/gbm/MenuSubtitle.h"
+#undef glDrawElements
+
+constexpr int PIXEL_ASHIFT = 24, PIXEL_RSHIFT = 16, PIXEL_GSHIFT = 8, PIXEL_BSHIFT = 0;
+struct CDVDOverlayImage
+{
+  int width{16}, height{16}, linesize{17};
+  uint8_t pixels[16 * 17]{};
+};
+@UPLOAD@
+
+int main()
+{
+  EGLDisplay display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
+  assert(eglInitialize(display, nullptr, nullptr));
+  EGLConfig config;
+  EGLint count;
+  const EGLint attr[] = {EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT, EGL_SURFACE_TYPE,
+                         EGL_PBUFFER_BIT, EGL_NONE};
+  assert(eglChooseConfig(display, attr, &config, 1, &count) && count);
+  const EGLint version[] = {EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
+  EGLContext context = eglCreateContext(display, config, EGL_NO_CONTEXT, version);
+  assert(eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, context));
+
+  CDVDOverlayImage image;
+  GLuint texture, fb;
+  glGenTextures(1, &texture);
+  glBindTexture(GL_TEXTURE_2D, texture);
+  assert(!UploadPQPalette(image, {0, 0xffffffffu}));
+  std::vector<uint32_t> palette;
+  for (unsigned a = 0; a < 256; ++a)
+  {
+    palette.push_back((a << 24) | 0x949494);
+    image.pixels[a / 16 * image.linesize + a % 16] = a;
+  }
+  assert(UploadPQPalette(image, palette));
+  glGenFramebuffers(1, &fb);
+  glBindFramebuffer(GL_FRAMEBUFFER, fb);
+  glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
+  assert(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
+  float rgba[256][4]{};
+  glReadPixels(0, 0, 16, 16, GL_RGBA, GL_FLOAT, rgba);
+  for (int a = 0; a < 256; ++a)
+  {
+    assert(std::abs(rgba[a][3] - a / 255.f) < 0.00025f);
+    for (int c = 0; c < 3; ++c)
+    {
+      assert(std::abs(rgba[a][c] - rgba[a][3] * (148.f / 255)) < 0.00025f);
+      if (a)
+        assert(rgba[a][c] > rgba[a - 1][c]);
+    }
+  }
+
+  for (bool direct : {false, true})
+  {
+    glDisable(GL_SCISSOR_TEST);
+    glClearColor(0, 0, 0, 0);
+    glClear(GL_COLOR_BUFFER_BIT);
+    glEnable(GL_SCISSOR_TEST);
+    glScissor(3, 0, 10, 16);
+    glClearColor(1, 1, 1, 1);
+    KODI::WINDOWING::GBM::DrawMenuSubtitle({1, 2, 5, 4}, 16, 16, direct, nullptr);
+    GLint box[4];
+    glGetIntegerv(GL_SCISSOR_BOX, box);
+    assert(glIsEnabled(GL_SCISSOR_TEST) && box[0] == 3 && box[1] == 0 && box[2] == 10 && box[3] == 16);
+    glReadPixels(0, 0, 16, 16, GL_RGBA, GL_FLOAT, rgba);
+    for (int i = 0; i < 256; ++i)
+    {
+      const int x = i % 16, y = direct ? 15 - i / 16 : i / 16;
+      assert(rgba[i][3] == (x >= 3 && x < 6 && y >= 1 && y < 5));
+    }
+  }
+  assert(glGetError() == GL_NO_ERROR);
+  eglTerminate(display);
+}
+'''.replace("@UPLOAD@", upload.group())
+        with tempfile.TemporaryDirectory() as tmp:
+            binary = Path(tmp) / "disc"
+            subprocess.run(["c++", "-std=c++20", "-I", ROOT / "xbmc", "-x", "c++", "-",
+                            "-o", binary, "-lEGL", "-lGLESv2"], input=program, text=True, check=True)
+            subprocess.run(["env", "EGL_PLATFORM=surfaceless", "LIBGL_ALWAYS_SOFTWARE=1",
+                            binary], check=True)
+
+    def test_player_led_output_grid_and_converted_fit(self):
+        source = (ROOT / "xbmc/cores/VideoPlayer/VideoRenderers/DVBridgeGLES.cpp").read_text()
+        start = source.index("policy.expert_output_bits=")
+        grid = source[start:source.index(";", source.index("policy.expert_output_limited=", start)) + 1]
+        start = source.index("m_playerLedPicture =", source.index("if (dvbridge_render_player_led_source_curve("))
+        fit = source[start:source.index(";", start) + 1]
+        program = r'''
+#include <cassert>
+struct Policy { unsigned expert_output_bits; bool expert_output_limited; };
+int main()
+{
+  int m_renderer = 1, m_playerLedSource = 2, m_playerLedFitted = 0, geometry = 4;
+  const int* curve = &geometry;
+  int m_playerLedPicture = 0;
+  Policy policy{};
+  auto dvbridge_fit_player_led_frame = [&](int renderer, int src, int* fitted, int rect,
+                                          const void* metadata, unsigned bytes,
+                                          const Policy* p, const int* config) {
+    assert(renderer == 1 && src == 2 && fitted == &m_playerLedFitted && rect == geometry);
+    assert(!metadata && !bytes && p == &policy && config == curve);
+    return 17;
+  };
+  @FIT@
+  assert(m_playerLedPicture == 17);
+  for (int i = 0; i < 8; ++i) {
+    const bool m_hdr10Packed = i & 1, m_hdr10Limited = i & 2;
+    const unsigned m_hdr10PackedBits = (i & 4) ? 10 : 12;
+    const unsigned m_outputBits = m_hdr10Packed ? 8 : 10;
+    @GRID@
+    assert(policy.expert_output_bits == (m_hdr10Packed ? m_hdr10PackedBits : 10));
+    assert(policy.expert_output_limited == (m_hdr10Packed || m_hdr10Limited));
+  }
+}
+'''.replace("@GRID@", grid).replace("@FIT@", fit)
+        with tempfile.TemporaryDirectory() as tmp:
+            binary = Path(tmp) / "player-led-output"
+            subprocess.run(["g++", "-std=c++20", "-x", "c++", "-", "-o", binary],
+                           input=program, text=True, check=True)
+            subprocess.run([binary], check=True)
+
+    def test_missing_l5_probe_is_local_to_dolby_vision_player_led(self):
+        source = (ROOT / "xbmc/cores/VideoPlayer/VideoRenderers/DVBridgeGLES.cpp").read_text()
+        prepare = source.index("CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareFrame(")
+        start = source.index("  if (metadata.Data() && !geometry.ignore_l5", prepare)
+        end = source.index("  if (dtm && geometry.ignore_l5", start)
+        program = r'''
+#include <cassert>
+enum { DVBRIDGE_MODE_PLAYER_LED, DVBRIDGE_MODE_HDR10_EXPERT, TV_LED, SDR };
+int main()
+{
+  for (int mode = 0; mode <= SDR; ++mode)
+    for (int flags = 0; flags < 4; ++flags)
+    {
+      struct { int mode; } policy{mode};
+      struct { bool ignore_l5; int bars; } geometry{bool(flags & 1), 0};
+      struct { int frame; } bl{};
+      struct Metadata {
+        bool dv;
+        const void* Data() const { return dv ? this : nullptr; }
+        int Size() const { return dv ? 1 : 0; }
+      } metadata{bool(flags & 2)};
+      int m_renderer = 7, m_pendingIdentity = 42;
+      auto dvbridge_lldv_picture_area = [&](int renderer, int* id, int* frame, const void* data,
+                                            int size, auto* area) {
+        assert(renderer == 7 && id == &m_pendingIdentity && frame == &bl.frame);
+        assert(data == &metadata && size == 1 && area == &geometry);
+        area->bars = 276;
+      };
+      @PROBE@
+      assert(geometry.bars == (mode <= DVBRIDGE_MODE_HDR10_EXPERT && flags == 2 ? 276 : 0));
+    }
+}
+'''.replace("@PROBE@", source[start:end])
+        with tempfile.TemporaryDirectory() as tmp:
+            binary = Path(tmp) / "player-led-matte"
+            subprocess.run(["g++", "-std=c++20", "-x", "c++", "-", "-o", binary],
+                           input=program, text=True, check=True)
+            subprocess.run([binary], check=True)
+
+    def test_player_led_zoom_preserves_native_filter_and_crop(self):
+        renderer = ROOT / "xbmc/cores/VideoPlayer/VideoRenderers"
+        source = (renderer / "DVBridgeGLES.cpp").read_text()
+        start = source.index("  bool Fit(const pl_frame& image,")
+        # Stop at the allocation of the separate Kodi filter pass.
+        fit = source[start:source.index("    State state;", start)]
+        settings = (renderer / "UpscalerSettings.h").read_text()
+        start = settings.index("constexpr bool Enlarges(")
+        enlarges = settings[start:settings.index("\n}", start) + 2]
+        program = r'''
+#include <cassert>
+namespace KODI::VIDEO::UPSCALER { @ENLARGES@ }
+enum dvbridge_spatial_domain { DVBRIDGE_SPATIAL_COLOR, DVBRIDGE_SPATIAL_DOVI_CARRIER,
+                               DVBRIDGE_SPATIAL_DISPLAY_LINEAR };
+enum { VS_SCALINGMETHOD_AUTO, VS_SCALINGMETHOD_LINEAR, VS_SCALINGMETHOD_LANCZOS3 };
+constexpr int PL_FMT_CAP_LINEAR = 4, GL_NO_ERROR = 0;
+int glGetError() { return GL_NO_ERROR; }
+struct Format { int caps; };
+struct Texture { struct { const Format* format; } params; };
+struct pl_frame {
+  int num_planes = 1, rotation = 0;
+  struct { const Texture* texture; bool flipped; } planes[1]{};
+  struct { float x0, y0, x1, y1; } crop{};
+};
+struct Filter {
+  int m_method = VS_SCALINGMETHOD_LINEAR, m_upscaler = -1;
+  @FIT@
+    return false;
+  }
+};
+int main()
+{
+  Format fmt{PL_FMT_CAP_LINEAR};
+  Texture src{{&fmt}}, dst{{&fmt}};
+  pl_frame image, target, fitted;
+  image.planes[0].texture = &src;
+  image.crop = {480.25f, 270.5f, 3360.25f, 1890.5f};
+  target.planes[0].texture = &dst;
+  target.crop = {0, 0, 3840, 2160};
+  Filter filter;
+  auto reuse = [&]{ return filter.Fit(image, target, fitted, DVBRIDGE_SPATIAL_DISPLAY_LINEAR); };
+  assert(reuse() && filter.m_upscaler == VS_SCALINGMETHOD_LINEAR);
+  assert(fitted.planes[0].texture == &src && fitted.crop.x0 == 480.25f &&
+         fitted.crop.y0 == 270.5f && fitted.crop.x1 == 3360.25f && fitted.crop.y1 == 1890.5f);
+  filter.m_upscaler = -1;
+  target.crop = {0, 0, 1920, 1080};
+  assert(reuse() && filter.m_upscaler == -1);
+  assert(!filter.Fit(image, target, fitted, DVBRIDGE_SPATIAL_COLOR));
+  assert(!filter.Fit(image, target, fitted, DVBRIDGE_SPATIAL_DOVI_CARRIER));
+  filter.m_method = VS_SCALINGMETHOD_LANCZOS3;
+  assert(!reuse());
+  filter.m_method = VS_SCALINGMETHOD_LINEAR;
+  image.planes[0].flipped = true;
+  assert(!reuse());
+  image.planes[0].flipped = false;
+  fmt.caps = 0;
+  assert(!reuse());
+}
+'''.replace("@FIT@", fit).replace("@ENLARGES@", enlarges)
+        with tempfile.TemporaryDirectory() as tmp:
+            binary = Path(tmp) / "player-led-zoom"
+            subprocess.run(["c++", "-std=c++20", "-x", "c++", "-", "-o", binary],
+                           input=program, text=True, check=True)
+            subprocess.run([binary], check=True)
+
     def test_lookahead_reopens_after_the_last_picture_of_a_segment(self):
         renderer = ROOT / "xbmc/cores/VideoPlayer/VideoRenderers"
         header = (renderer / "HDR10AISource.h").read_text()
@@ -961,7 +1254,7 @@ int main()
                            input=program, text=True, check=True)
             subprocess.run([binary], check=True)
 
-    def test_reference_pq_intermediate_precision(self):
+    def test_reference_intermediate_precision(self):
         source = (ROOT / "xbmc/cores/VideoPlayer/VideoRenderers/DVBridgeGLES.cpp").read_text()
         assignment = re.search(r"params\.min_fbo_precision\s*=[^;]+;", source)
         self.assertIsNotNone(assignment)
@@ -970,18 +1263,23 @@ int main()
             program = r"""
 #include <cassert>
 #include <initializer_list>
-enum Transfer { PL_COLOR_TRC_PQ, PL_COLOR_TRC_SRGB };
+enum Transfer { PL_COLOR_TRC_PQ, PL_COLOR_TRC_SRGB, PL_COLOR_TRC_LINEAR };
+enum Domain { DVBRIDGE_SPATIAL_COLOR, DVBRIDGE_SPATIAL_DOVI_CARRIER,
+              DVBRIDGE_SPATIAL_DISPLAY_LINEAR };
 int main()
 {
   for (bool m_exact : {false, true})
-    for (bool carrier : {false, true})
-      for (auto transfer : {PL_COLOR_TRC_PQ, PL_COLOR_TRC_SRGB})
+    for (auto domain : {DVBRIDGE_SPATIAL_COLOR, DVBRIDGE_SPATIAL_DOVI_CARRIER,
+                        DVBRIDGE_SPATIAL_DISPLAY_LINEAR})
+      for (auto transfer : {PL_COLOR_TRC_PQ, PL_COLOR_TRC_SRGB, PL_COLOR_TRC_LINEAR})
       {
+        const bool carrier = domain == DVBRIDGE_SPATIAL_DOVI_CARRIER;
         struct { struct { Transfer transfer; } color; } image{{transfer}};
         struct { int min_fbo_precision; } params{};
         """ + assignment.group() + r"""
-        const bool referencePQ = m_exact && !carrier && transfer == PL_COLOR_TRC_PQ;
-        assert(params.min_fbo_precision == (referencePQ ? 32 : 16));
+        const bool exact = domain == DVBRIDGE_SPATIAL_DISPLAY_LINEAR ||
+                           (domain == DVBRIDGE_SPATIAL_COLOR && transfer == PL_COLOR_TRC_PQ);
+        assert(params.min_fbo_precision == (m_exact && exact ? 32 : 16));
       }
 }
 """

@@ -22,7 +22,9 @@
 #endif
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <memory>
 
 namespace OVERLAY
 {
@@ -399,9 +401,51 @@ unsigned BitmapPaletteOutputState()
   auto* window = CServiceBroker::GetWinSystem();
   if (window->UsesNativeSDRBT2020())
     return 1u; // The compositor applies the output range after gamut conversion.
-  return (ShouldConvertPQPaletteToSRGB(true) ? 1u : 0u) |
+  const bool toSDR = ShouldConvertPQPaletteToSRGB(true);
+#ifdef HAVE_DVBRIDGE
+  if (cb1PQ && !toSDR && window->UsesPremultipliedGui())
+    return PQ_PALETTE_HIGH_PRECISION;
+#endif
+  return (toSDR ? 1u : 0u) |
          (window->IsHdrComposite() && window->UseLimitedColor() && !cb1PQ ? 2u : 0u);
 }
+
+#ifdef HAVE_DVBRIDGE
+bool UploadPQPalette(const CDVDOverlayImage& image, const std::vector<uint32_t>& palette)
+{
+  // Quantising premultiplied PQ to bytes before filtering loses most of the
+  // colour at low coverage. Keep the existing byte path for binary masks.
+  if (std::none_of(palette.begin(), palette.end(), [](uint32_t color) {
+        const auto alpha = (color >> PIXEL_ASHIFT) & 255;
+        return alpha != 0 && alpha != 255;
+      }))
+    return false;
+
+  using Pixel = std::array<_Float16, 4>;
+  std::array<Pixel, 256> colors{};
+  for (size_t i = 0; i < std::min(palette.size(), colors.size()); ++i)
+  {
+    auto& pixel = colors[i];
+    pixel[3] = static_cast<_Float16>(((palette[i] >> PIXEL_ASHIFT) & 255) / 255.0f);
+    const float scale = static_cast<float>(pixel[3]) / 255.0f;
+    pixel[0] = static_cast<_Float16>(((palette[i] >> PIXEL_RSHIFT) & 255) * scale);
+    pixel[1] = static_cast<_Float16>(((palette[i] >> PIXEL_GSHIFT) & 255) * scale);
+    pixel[2] = static_cast<_Float16>(((palette[i] >> PIXEL_BSHIFT) & 255) * scale);
+  }
+  const size_t size = static_cast<size_t>(image.width) * image.height;
+  std::unique_ptr<Pixel[]> pixels(new (std::nothrow) Pixel[size]);
+  if (!pixels)
+    return false;
+  for (int y = 0; y < image.height; ++y)
+    for (int x = 0; x < image.width; ++x)
+      pixels[y * image.width + x] = colors[image.pixels[y * image.linesize + x]];
+
+  glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, image.width, image.height, 0, GL_RGBA,
+               GL_HALF_FLOAT, pixels.get());
+  return glGetError() == GL_NO_ERROR;
+}
+#endif
 
 namespace
 {
