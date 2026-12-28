@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 
@@ -23,6 +24,27 @@ namespace RENDERING
 namespace CAPTURE
 {
 
+// Owned by the presentation thread. Only the completed CPU copy leaves GL.
+class CReadbackTransfer
+{
+public:
+  CReadbackTransfer() = default;
+  CReadbackTransfer(const CReadbackTransfer&) = delete;
+  CReadbackTransfer& operator=(const CReadbackTransfer&) = delete;
+  enum class Status { PENDING, COMPLETE, FAILED };
+  bool Start(int x, int y, unsigned width, unsigned height, unsigned type, size_t bytes);
+  Status Poll(std::unique_ptr<uint8_t[]>& pixels);
+  bool Active() const { return m_fence != nullptr; }
+  void Reset();
+
+private:
+  unsigned m_buffer{};
+  void* m_fence{};
+  size_t m_bytes{};
+  size_t m_copied{};
+  std::unique_ptr<uint8_t[]> m_staging;
+};
+
 //! Raw pixels read back from the GPU, tagged with their coding. No swap, flip,
 //! expand, or alpha fixup happens here; the consumer's swscale does it in one pass.
 struct ReadbackBuffer
@@ -36,6 +58,8 @@ struct ReadbackBuffer
   bool colorEncodingVerified{true};
   bool studioSrgb{false};
   float screenshotPeakNits{0};
+  // For final targets only. When active, Poll supplies the pixels after presentation.
+  CReadbackTransfer* transfer{nullptr};
 };
 
 //! Read a width x height region of the bound read framebuffer at (x, y) in GL

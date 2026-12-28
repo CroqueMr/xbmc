@@ -9,6 +9,7 @@ namespace KODI::RENDERING::CAPTURE { struct ReadbackBuffer; struct StudioFrameId
 namespace KODI::WINDOWING::GBM
 {
 bool HasDVBridgeScreenshot(CWinSystemBase& window);
+bool UsesPresentedScreenshot(CWinSystemBase& window);
 bool IsDVBridgeScreenshotSDR(CWinSystemBase& window);
 bool ReadScaledDVBridgeScreenshot(CWinSystemBase& window, KODI::RENDERING::CAPTURE::ReadbackBuffer& out,
                                   unsigned int width, unsigned int height);

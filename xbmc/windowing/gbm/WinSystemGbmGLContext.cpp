@@ -493,6 +493,7 @@ void CWinSystemGbmGLContext::PublishVideoSource(
 void CWinSystemGbmGLContext::PresentFrame(bool rendered, bool videoLayer)
 {
 #ifdef HAVE_DVBRIDGE
+  m_managedStudio.Poll();
   // Keep the last scanout during a flush and cancel only unsubmitted output.
   if ((m_cb1FramePending || m_dvFrame) && m_dvBridge)
   {
@@ -4281,6 +4282,12 @@ bool KODI::WINDOWING::GBM::HasDVBridgeScreenshot(CWinSystemBase& window)
   return gbm && gbm->HasDVBridgeScreenshot();
 }
 
+bool KODI::WINDOWING::GBM::UsesPresentedScreenshot(CWinSystemBase& window)
+{
+  auto* gbm = dynamic_cast<CWinSystemGbmGLContext*>(&window);
+  return gbm && gbm->UsesPresentedScreenshot();
+}
+
 bool KODI::WINDOWING::GBM::IsDVBridgeScreenshotSDR(CWinSystemBase& window)
 {
   auto* gbm = dynamic_cast<CWinSystemGbmGLContext*>(&window);
@@ -4468,10 +4475,12 @@ bool CWinSystemGbmGLContext::RenderDVBridge(const CDVBridgeGLES::Layer& layer,
     return true;
 
   const bool studioCapture = !compositeRequests.empty() && compositeRequests.front()->spec.studio;
+  const bool presentedCapture = studioCapture || (!compositeRequests.empty() &&
+      compositeRequests.front()->spec.IsCompositeScreenshot() && UsesPresentedScreenshot());
   bool capturing = !compositeRequests.empty() &&
-      (!studioCapture || (capturePlayer && capturePlayer->IsPausedPlayback()));
+      (!presentedCapture || (capturePlayer && capturePlayer->IsPausedPlayback()));
   const bool masterCapture=capturing && dvbridge_mode_native_reference(m_dvSelection.policy.mode);
-  if (masterCapture)
+  if (masterCapture || (presentedCapture && capturing))
     m_dvBridge->InvalidateScreenshot();
   else if (capture && (m_hdrConversion || dvbridge_mode_native_reference(m_dvSelection.policy.mode)))
   {
@@ -5124,6 +5133,9 @@ bool CWinSystemGbmGLContext::EndDVBridge()
 
 bool CWinSystemGbmGLContext::DestroyWindowSystem()
 {
+#ifdef HAVE_DVBRIDGE
+  m_managedStudio.Finish(false);
+#endif
   m_modeHold.Cancel();
   if (!EndDVBridge())
     return false;
@@ -5171,6 +5183,9 @@ bool CWinSystemGbmGLContext::RetireDVContext()
 
 bool CWinSystemGbmGLContext::DestroyWindow()
 {
+#ifdef HAVE_DVBRIDGE
+  m_managedStudio.Finish(false);
+#endif
   m_modeHold.Cancel();
   if (!EndDVBridge() || !RetireDVContext()) return false;
   // Drawable retirement must not discard deferred playback/SDR cleanup.

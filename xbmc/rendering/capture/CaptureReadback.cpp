@@ -29,6 +29,95 @@ namespace CAPTURE
 
 #if defined(HAS_GL) || HAS_GLES == 3
 
+void CReadbackTransfer::Reset()
+{
+  if (m_fence)
+    glDeleteSync(static_cast<GLsync>(m_fence));
+  if (m_buffer)
+    glDeleteBuffers(1, &m_buffer);
+  m_fence = nullptr;
+  m_buffer = 0;
+  m_bytes = 0;
+  m_copied = 0;
+  m_staging.reset();
+}
+
+bool CReadbackTransfer::Start(int x, int y, unsigned width, unsigned height, unsigned type,
+                              size_t bytes)
+{
+  if (Active() || !bytes)
+    return false;
+  GLint previous = 0;
+  glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &previous);
+  glGenBuffers(1, &m_buffer);
+  if (!m_buffer)
+    return false;
+  GLint alignment{}, rowLength{}, skipRows{}, skipPixels{};
+  glGetIntegerv(GL_PACK_ALIGNMENT, &alignment);
+  glGetIntegerv(GL_PACK_ROW_LENGTH, &rowLength);
+  glGetIntegerv(GL_PACK_SKIP_ROWS, &skipRows);
+  glGetIntegerv(GL_PACK_SKIP_PIXELS, &skipPixels);
+  glPixelStorei(GL_PACK_ALIGNMENT, 1);
+  glPixelStorei(GL_PACK_ROW_LENGTH, 0);
+  glPixelStorei(GL_PACK_SKIP_ROWS, 0);
+  glPixelStorei(GL_PACK_SKIP_PIXELS, 0);
+  glBindBuffer(GL_PIXEL_PACK_BUFFER, m_buffer);
+  glBufferData(GL_PIXEL_PACK_BUFFER, bytes, nullptr, GL_STREAM_READ);
+  if (glGetError() == GL_NO_ERROR)
+  {
+    glReadPixels(x, y, width, height, GL_RGBA, type, nullptr);
+    if (glGetError() == GL_NO_ERROR)
+      m_fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+  }
+  glBindBuffer(GL_PIXEL_PACK_BUFFER, previous);
+  glPixelStorei(GL_PACK_ALIGNMENT, alignment);
+  glPixelStorei(GL_PACK_ROW_LENGTH, rowLength);
+  glPixelStorei(GL_PACK_SKIP_ROWS, skipRows);
+  glPixelStorei(GL_PACK_SKIP_PIXELS, skipPixels);
+  if (glGetError() != GL_NO_ERROR || !m_fence)
+  {
+    Reset();
+    return false;
+  }
+  m_bytes = bytes;
+  return true;
+}
+
+CReadbackTransfer::Status CReadbackTransfer::Poll(std::unique_ptr<uint8_t[]>& pixels)
+{
+  if (!m_fence || m_copied >= m_bytes)
+    return Status::FAILED;
+  const auto status = glClientWaitSync(static_cast<GLsync>(m_fence), 0, 0);
+  if (status == GL_TIMEOUT_EXPIRED)
+    return Status::PENDING;
+  if (status != GL_ALREADY_SIGNALED && status != GL_CONDITION_SATISFIED)
+    return Status::FAILED;
+  // Even after the fence signals, faulting in a whole UHD buffer in one
+  // presentation can miss a vblank. Publish only after the last slice.
+  constexpr size_t slice = 8 * 1024 * 1024;
+  const size_t count = std::min(slice, m_bytes - m_copied);
+  if (!m_staging)
+    m_staging = std::make_unique_for_overwrite<uint8_t[]>(m_bytes);
+  GLint previous = 0;
+  glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &previous);
+  glBindBuffer(GL_PIXEL_PACK_BUFFER, m_buffer);
+  const auto* data = glMapBufferRange(GL_PIXEL_PACK_BUFFER, m_copied, count, GL_MAP_READ_BIT);
+  bool valid = false;
+  if (data)
+  {
+    std::memcpy(m_staging.get() + m_copied, data, count);
+    valid = glUnmapBuffer(GL_PIXEL_PACK_BUFFER) == GL_TRUE;
+  }
+  glBindBuffer(GL_PIXEL_PACK_BUFFER, previous);
+  if (glGetError() != GL_NO_ERROR || !valid)
+    return Status::FAILED;
+  m_copied += count;
+  if (m_copied < m_bytes)
+    return Status::PENDING;
+  pixels = std::move(m_staging);
+  return Status::COMPLETE;
+}
+
 bool ReadFramebufferRegion(int x,
                            int y,
                            unsigned int width,
@@ -89,7 +178,19 @@ bool ReadFramebufferRegion(int x,
 #endif
   }
 
-  out.pixels.reset(new uint8_t[static_cast<size_t>(rowBytes) * height]);
+  const size_t bytes = static_cast<size_t>(rowBytes) * height;
+  if (out.transfer && glType != GL_FLOAT)
+  {
+    if (!out.transfer->Start(x, y, width, height, glType, bytes))
+      return false;
+    out.pixels.reset();
+    out.width = width;
+    out.height = height;
+    out.stride = flipY ? -static_cast<int>(rowBytes) : static_cast<int>(rowBytes);
+    out.format = glType == GL_UNSIGNED_BYTE ? AV_PIX_FMT_RGBA : avFormat;
+    return true;
+  }
+  out.pixels.reset(new uint8_t[bytes]);
   const size_t samples = static_cast<size_t>(width) * height * 4;
   std::unique_ptr<float[]> floats;
   if (glType == GL_FLOAT)
@@ -164,7 +265,8 @@ bool ReadScaledFramebufferRegion(int x, int y, unsigned int width, unsigned int 
                                  unsigned int maxWidth, unsigned int maxHeight,
                                  int bitDepth, bool flipY, ReadbackBuffer& out, bool carrierPairs)
 {
-  if (!width || !height || !maxWidth || !maxHeight)
+  // The carrier fallback interleaves its pairs on the CPU immediately below.
+  if (!width || !height || !maxWidth || !maxHeight || (carrierPairs && out.transfer))
     return false;
 
   const double scale = std::min({1.0, double(maxWidth) / width, double(maxHeight) / height});

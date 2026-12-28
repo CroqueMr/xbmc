@@ -14,6 +14,7 @@
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <optional>
 
 extern "C"
 {
@@ -75,6 +76,12 @@ struct CaptureSpec
   bool studioPeak{false};
   // File captures can reconstruct a native DV carrier on their callback worker.
   bool deferReferenceCarrier{false};
+
+  bool IsCompositeScreenshot() const
+  {
+    return deferReferenceCarrier && !studio && content == CaptureContent::COMPOSITE &&
+           cadence == CaptureCadence::ONESHOT && format == CaptureFormat::NATIVE && !width && !height;
+  }
 };
 
 struct StudioFrameIdentity
@@ -114,6 +121,15 @@ private:
 // doing the CPU color conversion on the presentation thread.
 struct StudioReferenceCarrier
 {
+  struct SDRTarget
+  {
+    unsigned bits;
+    bool limited;
+    double gamma;
+    bool wide;
+    float gamut[3][3]{};
+  };
+  std::optional<SDRTarget> sdr;
   std::array<float, 12> decode{};
   std::array<float, 9> linear{};
   bool pending{false};

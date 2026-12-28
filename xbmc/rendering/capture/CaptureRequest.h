@@ -11,6 +11,7 @@
 #include "rendering/capture/CaptureTypes.h"
 #include "threads/Event.h"
 
+#include <chrono>
 #include <cstdint>
 #include <functional>
 
@@ -47,6 +48,12 @@ struct CaptureRequest
   //! still false at FrameComplete, a frame drew and no tap served the request.
   bool served{false};
   bool studioPeakTaken{false}; // Diagnostic demand stays immutable.
+  uint64_t presentationGeneration{};
+  std::chrono::steady_clock::time_point presentationDeadline{};
+  bool PresentationExpired() const
+  {
+    return presentationGeneration && std::chrono::steady_clock::now() >= presentationDeadline;
+  }
   CEvent event;
 };
 

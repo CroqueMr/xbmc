@@ -4207,7 +4207,7 @@ bool CDVBridgeGLES::ReadScaledScreenshot(KODI::RENDERING::CAPTURE::ReadbackBuffe
     return false;
 
   if (dvbridge_mode_native_reference(m_effectiveMode) || RegradedNativeDV() || StandardDVScreenshot() ||
-      ResolvedPolicyDVScreenshot())
+      ResolvedPolicyDVScreenshot() || (deferred && m_effectiveMode == DVBRIDGE_MODE_SDR))
     return ReadScreenshot(out, false, width, height, deferred);
 
   const bool sdr = m_effectiveMode == DVBRIDGE_MODE_SDR;
@@ -4437,13 +4437,16 @@ bool CDVBridgeGLES::ReadScreenshot(KODI::RENDERING::CAPTURE::ReadbackBuffer& out
     return (!videoOnly && ReadPlayerLedScreenshot(out)) || failed("player-led-readback");
   // Capture taps precede Flip: resolve the actual corrected carrier once,
   // then let Pack reuse this identity and resolve receipt for presentation.
-  if (regraded && (videoOnly || !Pack(m_scanoutFramebuffer, m_scanout->params.w,
-                                      m_scanout->params.h, true)))
+  if (regraded && (videoOnly || ((!m_packed || master) &&
+      !Pack(m_scanoutFramebuffer, m_scanout->params.w, m_scanout->params.h, true))))
     return failed("regraded-carrier");
   if ((master || sdr) && !m_direct && !regraded) return failed("direct-target");
   const bool directHDR = m_hdr10 && m_direct && !sdr;
   const bool standard = StandardDVScreenshot();
   const bool policyCarrier = ResolvedPolicyDVScreenshot();
+  if (m_packed && m_advanced && m_dvPolicyActive && !m_hdr10 &&
+      !master && !standard && !policyCarrier)
+    return failed("unconfirmed-carrier");
   const bool carrier = master || regraded || policyCarrier || (standard && m_direct);
   const bool policyFrame = regraded || policyCarrier || (standard && m_pendingExpansion);
   const auto* policy = policyFrame ? dvbridge_render_dv_policy_output(m_renderer) : nullptr;
@@ -4487,6 +4490,8 @@ bool CDVBridgeGLES::ReadScreenshot(KODI::RENDERING::CAPTURE::ReadbackBuffer& out
   glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&previous);
   glBindFramebuffer(GL_READ_FRAMEBUFFER,framebuffer);
   ReadbackBuffer pixels;
+  if (deferred && !videoOnly && (sdr || (carrier && !maxWidth && !maxHeight)))
+    pixels.transfer = out.transfer;
   const unsigned bits = carrier ? 8 : scanout ? m_outputBits : 16;
   const bool read = (maxWidth || maxHeight)
       ? ReadScaledFramebufferRegion(0, 0, m_scanout->params.w, m_scanout->params.h,
@@ -4513,6 +4518,15 @@ bool CDVBridgeGLES::ReadScreenshot(KODI::RENDERING::CAPTURE::ReadbackBuffer& out
     const bool wide=output && output->container.primaries==PL_COLOR_PRIM_BT_2020;
     const auto matrix=wide ? pl_get_color_mapping_matrix(pl_raw_primaries_get(PL_COLOR_PRIM_BT_2020),
         pl_raw_primaries_get(PL_COLOR_PRIM_BT_709),PL_INTENT_RELATIVE_COLORIMETRIC) : pl_matrix3x3_identity;
+    if (sdr && deferred && !videoOnly)
+    {
+      auto& target = deferred->sdr.emplace(m_outputBits, m_hdr10Limited, *gamma, wide);
+      std::memcpy(target.gamut, matrix.m, sizeof(target.gamut));
+      deferred->pending = true;
+      pixels.colorEncodingVerified = false;
+      out = std::move(pixels);
+      return true;
+    }
     auto rgb=std::make_unique<uint8_t[]>(size_t(pixels.width)*pixels.height*8);
     if (!DVBRIDGE::DecodeRGBScreenshot(pixels.pixels.get(),pixels.width,pixels.height,
         format,m_outputBits,m_hdr10Limited,gamma,reinterpret_cast<uint16_t*>(rgb.get()),

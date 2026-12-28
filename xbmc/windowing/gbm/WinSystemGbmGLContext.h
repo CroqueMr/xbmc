@@ -200,6 +200,12 @@ public:
   void EndDVPQSubtitle();
   bool DVPQSubtitlesReady() const { return m_dvPQSubtitleDraws != 0; }
   bool HasDVBridgeScreenshot() const { return m_dvState.Captured() || m_hdrConversion; }
+  bool UsesPresentedScreenshot() const
+  {
+    return (m_hdrConversion && m_sdrConversion) ||
+           (m_dvState.Captured() && (m_dvSelection.policy.mode == DVBRIDGE_MODE_STANDARD ||
+                                     m_dvSelection.policy.mode == DVBRIDGE_MODE_ENHANCED_DV));
+  }
   float StudioInputPeak(const KODI::RENDERING::CAPTURE::StudioFrameIdentity& id) const
   { return m_dvBridge && HasDVBridgeScreenshot() && m_dvBridge->StudioScreenshotIdentity() == id ? m_dvBridge->StudioInputPeak() : -1.0f; }
   float StudioSourcePeak(const KODI::RENDERING::CAPTURE::StudioFrameIdentity& id) const

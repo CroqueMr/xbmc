@@ -123,6 +123,7 @@ bool CCaptureService::LatchFrame()
     return false;
 
   bool needsFrame = false;
+  std::vector<std::shared_ptr<CaptureRequest>> expired;
 
   {
     std::unique_lock lock(m_lock);
@@ -154,6 +155,11 @@ bool CCaptureService::LatchFrame()
     // until the continuous is gone (a rare late or lost screenshot, accepted)
     for (auto& request : m_stack)
     {
+      if (request->PresentationExpired())
+      {
+        expired.push_back(request);
+        continue;
+      }
       if (request->state == CaptureState::LATCHED)
         request->state = CaptureState::PENDING;
     }
@@ -180,6 +186,8 @@ bool CCaptureService::LatchFrame()
       needsFrame = true;
   }
 
+  for (const auto& request : expired)
+    Fail(request);
   return needsFrame;
 }
 
@@ -230,7 +238,24 @@ std::shared_ptr<CaptureRequest> CCaptureService::StudioPeakRequest()
   return {};
 }
 
-std::shared_ptr<CaptureRequest> CCaptureService::ClaimStudio()
+bool CCaptureService::AwaitPresentation(const std::shared_ptr<CaptureRequest>& request,
+                                        uint64_t generation)
+{
+  std::unique_lock lock(m_lock);
+  if (!generation || request->state != CaptureState::LATCHED || !request->spec.IsCompositeScreenshot())
+    return false;
+  const auto now = std::chrono::steady_clock::now();
+  if (!request->presentationGeneration)
+  {
+    request->presentationGeneration = generation;
+    request->presentationDeadline = now + std::chrono::milliseconds(750);
+  }
+  if (generation != request->presentationGeneration || now >= request->presentationDeadline)
+    return false;
+  return true;
+}
+
+std::shared_ptr<CaptureRequest> CCaptureService::ClaimPresentation()
 {
   if (m_stack.empty())
     return {};
@@ -239,7 +264,7 @@ std::shared_ptr<CaptureRequest> CCaptureService::ClaimStudio()
   {
     if (request->state != CaptureState::LATCHED)
       continue;
-    if (!request->spec.studio)
+    if (!request->spec.studio && (!request->presentationGeneration || request->PresentationExpired()))
       return {};
     request->state = CaptureState::IN_FLIGHT;
     return request;
@@ -330,7 +355,7 @@ void CCaptureService::FrameComplete()
         continue;
       // A managed presentation can occur on a later render iteration. Studio has
       // its own bounded waiter; do not fail it merely because a GUI frame drew.
-      if (!request->served && !request->spec.studio)
+      if (!request->served && !request->spec.studio && !request->presentationGeneration)
         unserved = request;
       break; // at most one request is latched per frame
     }
