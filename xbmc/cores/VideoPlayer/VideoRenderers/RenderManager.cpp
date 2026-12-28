@@ -483,14 +483,18 @@ bool CRenderManager::PrepareHDR10AILookahead(std::unique_lock<CCriticalSection>&
 #endif
       );
   const bool selected = m_presentstep == PRESENT_FLIP && m_pRenderer->HDR10AILookahead();
+  // A switch can start after selection. The new analysis still owns that
+  // picture until its first commit, even before the renderer has drawn it.
+  const bool primingSelected = m_presentstep == PRESENT_FRAME && m_aiSwitchPriming &&
+                               !m_aiGuiReady;
 #ifdef HAVE_DVBRIDGE
   // Recaching can stop the clock between priming and selecting the same first picture.
-  if (paused && selected && m_aiQueueReady && !m_aiGuiReady &&
+  if (paused && (selected || primingSelected) && m_aiQueueReady && !m_aiGuiReady &&
       !m_pRenderer->HDR10AIFrameCommitted() && CServiceBroker::GetDataCacheCore().GetSpeed() == 1.0f)
     paused = false;
 #endif
   // A seek can retain the old scanout, but only the new queue may prime AI.
-  if (m_aiStartPts != DVD_NOPTS_VALUE && (paused || pending || selected))
+  if (primingSelected || (m_aiStartPts != DVD_NOPTS_VALUE && (paused || pending || selected)))
     queue.push_front(m_presentsource);
   if (queue.empty()) { m_aiStartupBuffered = false; return false; }
   uint64_t deadline = 0;
@@ -548,10 +552,13 @@ bool CRenderManager::ExecuteHDR10AIQueuePreparation(
   {
     m_aiGUIOwnsRenderer = true;
 #if defined(HAVE_DVBRIDGE) && defined(HAS_GLES)
+    const bool switchHead = m_presentstep == PRESENT_READY ||
+        (!m_cb1PresentPending && (m_presentstep == PRESENT_FLIP || m_presentstep == PRESENT_FRAME) &&
+         queue.front() == m_presentsource);
     // The first preparation can already spend a refresh on the new profile.
     if (lookahead && DVBRIDGE::curveSwitchReceipt.load(std::memory_order_relaxed) &&
         m_showVideo && m_aiGuiReady && !m_aiSwitchPriming && !paused &&
-        !m_forceNext && m_presentstep == PRESENT_READY &&
+        !m_forceNext && switchHead &&
         CServiceBroker::GetDataCacheCore().GetSpeed() == 1.0f)
     {
       auto* window = dynamic_cast<KODI::WINDOWING::GBM::CWinSystemGbmDVContext*>(
@@ -596,7 +603,7 @@ bool CRenderManager::ExecuteHDR10AIQueuePreparation(
 #if defined(HAVE_DVBRIDGE) && defined(HAS_GLES)
     // A profile switch also rebuilds the analysis window. Buffer A/V until its first commit.
     if (lookahead && outcome.lookahead && m_showVideo && m_aiGuiReady && !paused &&
-        !m_forceNext && m_presentstep == PRESENT_READY)
+        !m_forceNext && switchHead)
     {
       auto* window = dynamic_cast<KODI::WINDOWING::GBM::CWinSystemGbmDVContext*>(
           CServiceBroker::GetWinSystem());
@@ -627,7 +634,7 @@ bool CRenderManager::ExecuteHDR10AIQueuePreparation(
   {
     m_aiStartPts = startPts;
     // A new AI epoch must select its primed head, not redraw the retained native frame.
-    if (m_pRenderer->HDR10AILookahead() && m_presentstep == PRESENT_FRAME)
+    if (m_pRenderer->HDR10AILookahead() && m_presentstep == PRESENT_FRAME && !m_aiSwitchPriming)
       m_presentstep = PRESENT_READY;
   }
   return m_aiQueueReady;
@@ -851,7 +858,8 @@ void CRenderManager::FrameMove()
         && !m_cb1PresentPending && !m_pRenderer->VideoRenderLayerPending()
 #endif
 #ifdef CB1_HAS_HDR10_AI
-        && !(m_presentstep == PRESENT_FRAME && m_pRenderer->HDR10AIFramePending())
+        && !(m_presentstep == PRESENT_FRAME &&
+             (m_pRenderer->HDR10AIFramePending() || (m_aiSwitchPriming && !m_aiGuiReady)))
 #endif
         )
     {
