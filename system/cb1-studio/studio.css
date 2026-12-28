@@ -98,7 +98,9 @@ main { min-width:0; padding:32px 26px 40px 24px; }
 #curve-graph text { fill:var(--muted); font-size:12px; }
 #curve-graph .grid-line { stroke:var(--line); stroke-width:1; }
 #curve-graph .axis { stroke:#899499; }
-#curve-graph .curve-line { fill:none; stroke:var(--green); stroke-width:3; vector-effect:non-scaling-stroke; }
+#curve-graph { --curve-color:var(--green); }
+#curve-graph #curve-wash stop { stop-color:var(--curve-color); }
+#curve-graph .curve-line { fill:none; stroke:var(--curve-color); stroke-width:3; vector-effect:non-scaling-stroke; }
 #curve-graph .baseline { fill:none; stroke:#8c989e; stroke-width:1; vector-effect:non-scaling-stroke; }
 #curve-graph .reference-line { fill:none; stroke-width:1.6; vector-effect:non-scaling-stroke; }
 #curve-graph .ref-1 { stroke:#83c5cc; stroke-dasharray:5 3; }
@@ -537,15 +539,15 @@ dialog h2 { font-size:1.6rem; }
 #curve-graph .frame-peak-readout { pointer-events:none; font-size:12px; }
 #curve-graph .frame-peak-readout .frame-peak-label { fill:var(--dynamic-blue);font-weight:650; }
 #curve-graph .frame-peak-tag { pointer-events:none; }
-#curve-graph .frame-peak-tag rect { fill:#202824; stroke:#52645a; }
+#curve-graph .frame-peak-tag rect { fill:var(--panel); stroke:var(--filter-rail-color); }
 #curve-graph .frame-peak-tag text { fill:#e9eeeb; font-size:11.5px; font-weight:650; font-variant-numeric:tabular-nums; }
 #curve-graph .frame-peak-tag .frame-peak-label { fill:#b8c5c6; font-weight:500; }
 #curve-graph .curve-hover { pointer-events:none; }
-#curve-graph .curve-hover path { fill:none; stroke:#9cc5aa; stroke-dasharray:4 4; opacity:.82; }
-#curve-graph .curve-hover circle { fill:#17221b; stroke:var(--green); stroke-width:2; }
-#curve-graph .curve-hover rect { fill:#202824; stroke:#3e5148; }
+#curve-graph .curve-hover path { fill:none; stroke:var(--track,#9cc5aa); stroke-dasharray:4 4; opacity:.82; }
+#curve-graph .curve-hover circle { fill:var(--panel); stroke:var(--green); stroke-width:2; }
+#curve-graph .curve-hover rect { fill:var(--panel); stroke:var(--filter-rail-color); }
 #curve-graph .curve-hover text { fill:#e9eeeb; font-size:11.5px; font-weight:600; font-variant-numeric:tabular-nums; }
-#curve-graph .curve-hover-value:nth-of-type(2) text { fill:#a1edb6; }
+#curve-graph .curve-hover-value:nth-of-type(2) text { fill:var(--green); }
 #editor { --dynamic-blue:#a9d7f3; }
 .graph-readout, .scene-stats { display:flex; align-items:center; gap:10px; white-space:nowrap; }
 .graph-readout { height:31px; min-width:0; overflow-x:auto; color:var(--muted); font-size:.8rem; }
@@ -566,7 +568,7 @@ button.graph-key[aria-pressed=false]::before { opacity:.35; }
 .scene-stats .scene-range-0::before { background:repeating-linear-gradient(90deg,currentColor 0 2px,transparent 2px 4px); }
 .scene-stats .scene-range-1::before { background:repeating-linear-gradient(90deg,currentColor 0 5px,transparent 5px 8px); }
 #curve-graph .outside-scene { stroke-dasharray:6 6; }
-#editor .dynamic-graph #curve-graph .curve-line { stroke:var(--dynamic-blue); stroke-width:3; }
+#editor .dynamic-graph #curve-graph { --curve-color:var(--dynamic-blue); }
 #dynamic-base-label { margin-inline-start:9px; color:var(--dynamic-blue); font-size:.76rem; font-weight:600; }
 .dynamic-base #base-compressor-icon svg,
 #base-curve-options .dynamic-base-option svg {
@@ -579,8 +581,8 @@ button.graph-key[aria-pressed=false]::before { opacity:.35; }
   display:grid; grid-auto-flow:column; grid-auto-columns:1fr; flex:none; height:auto; max-width:100%;
 }
 #editor .graph-views button { min-width:max-content; min-height:24px; padding:3px 8px; }
-#curve-graph .source-guide { stroke:#89b59b; stroke-dasharray:4 4; opacity:.72; }
-#curve-graph .source-guide-label { fill:#c3dfce; }
+#curve-graph .source-guide { stroke:var(--track,#89b59b); stroke-dasharray:4 4; opacity:.72; }
+#curve-graph .source-guide-label { fill:var(--text); }
 #quick-output-slot:empty { display:none; }
 .recipe-row { margin:0; }
 .recipe-line {
@@ -631,7 +633,7 @@ button.graph-key[aria-pressed=false]::before { opacity:.35; }
 #editor .recipe-adjust .tonal-step { width:17px; min-height:24px; }
 .recipe-value {
   display:inline-flex; align-items:center; gap:3px; min-height:25px; padding:0 2px;
-  border-bottom:1px solid #53605e; font-weight:650;
+  border-bottom:1px solid var(--filter-rail-color); font-weight:650;
 }
 .recipe-value input[type=number] {
   width:42px; min-width:0; padding:3px 1px; border:0; border-radius:3px;
@@ -782,7 +784,6 @@ button.graph-key[aria-pressed=false]::before { opacity:.35; }
 }
 #editor .tonal-panel .tonal-row {
   --filter-rail-x:13px; --filter-identity-x:26px;
-  --filter-rail-color:#78988b;
   position:relative; padding-left:var(--filter-identity-x); border-top:1px solid var(--line);
 }
 #editor .tonal-panel .tonal-identity { position:relative; align-self:stretch; }
@@ -841,7 +842,7 @@ button.graph-key[aria-pressed=false]::before { opacity:.35; }
 }
 
 #live-trigger:has(button:disabled) button { pointer-events:none; }
-#curve-graph .transition-guide { stroke:#889c91; stroke-dasharray:3 4; vector-effect:non-scaling-stroke; }
+#curve-graph .transition-guide { stroke:var(--muted); stroke-dasharray:3 4; vector-effect:non-scaling-stroke; }
 #curve-graph .transition-label { fill:#c4d2cb; font-size:11px; }
 .transition-help { margin-top:8px; font-size:.8rem; }
 

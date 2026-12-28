@@ -28153,7 +28153,7 @@ msgid "Vert"
 msgstr ""
 
 msgctxt "#42755"
-msgid "Frost"
+msgid "Ink"
 msgstr ""
 
 msgctxt "#42756"

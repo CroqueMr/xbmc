@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-:root{--green:#72e79d;--bar:#121b1c;--bg:#0b0f11;--panel:#161e20;--active:#293537;--line:#ffffff16;
+:root{--green:#72e79d;--filter-rail-color:#7ca99aaa;--bar:#121b1c;--bg:#0b0f11;--panel:#161e20;--active:#293537;--line:#ffffff16;
   --text:#f1f6f5;--muted:#a8b5b7;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
 body{background:linear-gradient(156deg,#1d3734 0%,#132524 26%,#101b1c 53%,#0d1415 87%) fixed;min-height:var(--studio-height)}
 body :is(button,input,select,a):focus-visible{outline:2px solid var(--green);outline-offset:2px}
@@ -111,7 +111,7 @@ body.editing #studio-shell #main{height:100%}
 #editor #graph-panel .panel-heading h2,#editor #onscreen .panel-heading h2,#editor .analyzer-heading h2{
   font-size:1.14rem;letter-spacing:-.025em}
 #editor .editor-actions button,#editor .primary{border-radius:18px;padding-inline:14px}
-#editor .tonal-panel{--joint:12px;--indent:39px;--wire:#7ca99aaa}
+#editor .tonal-panel{--joint:12px;--indent:39px;--wire:var(--filter-rail-color)}
 #editor .tonal-panel:has(.dynamic-base){--wire:#8bbad594}
 #editor .tonal-panel .recipe-line{background:transparent;min-height:60px;padding:8px 0}
 #editor .tonal-panel .base-mapping-group{grid-template-columns:30px minmax(0,1fr);gap:1px 9px}
@@ -504,7 +504,7 @@ body.editing #studio-shell #main{height:100%}
 #editor #activate-live:disabled::before{background:var(--muted)}
 
 /* The base, its settings and each enabled adjustment share a single rail. */
-#tone-controls{--joint:12px;--indent:39px;--wire:#7ca99aaa;--elbow:9px}
+#tone-controls{--joint:12px;--indent:39px;--wire:var(--filter-rail-color);--elbow:9px}
 #tone-controls:has(.dynamic-base){--wire:#8bbad594}
 #editor .tonal-panel{--indent:inherit;--joint:inherit;--wire:inherit}
 #editor .editor-grid .editor-work .tone-controls{padding-top:0}
@@ -577,10 +577,10 @@ body.editing #studio-shell #main{height:100%}
 #editor .tone-controls .tonal-actions{margin:0;position:relative;display:flex;align-items:center;padding:0 0 0 var(--indent);min-height:48px}
 #editor .tonal-actions::before{content:"";position:absolute;inset:0 auto 50% var(--joint);
   width:calc(var(--indent) - var(--joint) - 7px);border:solid var(--wire);border-width:0 0 1px 1px;border-bottom-left-radius:var(--elbow)}
-#editor .tonal-panel .tonal-row input.switch{width:39px;height:23px;border:none;background:#45514f}
+#editor .tonal-panel .tonal-row input.switch{width:39px;height:23px;border:none;background:var(--focus,#45514f)}
 #editor .tonal-panel .tonal-row input.switch:checked{background:var(--green)}
 #editor .tonal-panel .tonal-row input.switch::after{width:17px;height:17px;top:3px;left:3px}
-#editor .tonal-panel .tonal-row input.switch:checked::after{left:19px;background:#102121}
+#editor .tonal-panel .tonal-row input.switch:checked::after{left:19px;background:var(--bar)}
 #editor .dynamic-base{--rail-fill:var(--dynamic-blue)}
 #editor :is(.compressor-field,.tweak-track,.tonal-slider) input[type=range],#editor #timeline{
   appearance:none;background:transparent;border:0;cursor:pointer;min-width:0;padding:0}
@@ -895,24 +895,24 @@ body.editing #studio-shell #main{height:100%}
   background:linear-gradient(#03080955,#03080999);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
 
 
-:root[data-palette=Frost] {
+:root[data-palette=Ink] {
   --bg:#020918;--bar:#07142a;--panel:#0a1730;--active:#152e4e;--focus:#204e79;
-  --text:#dde2eb;--muted:#a9b5c8;--green:#d9eaff;--accent:var(--green);--track:#8aaaca;
+  --text:#dde2eb;--muted:#a9b5c8;--green:#d9eaff;--accent:var(--green);--track:#8aaaca;--filter-rail-color:#8aaacaaa;
   --back:linear-gradient(156deg,#0a1c34,#07142a 26%,#040e21 53%,#020918 87%);
 }
 :root[data-palette=Altair] {
   --bg:#040a14;--bar:#0a1525;--panel:#0c192c;--active:#192f4e;--focus:#244d78;
-  --text:#d5deea;--muted:#aab8ca;--green:#b7d6f5;--accent:var(--green);--track:#79a3d1;
+  --text:#d5deea;--muted:#aab8ca;--green:#b7d6f5;--accent:var(--green);--track:#79a3d1;--filter-rail-color:#79a3d1aa;
   --back:linear-gradient(156deg,#0e1e33,#0a1525 26%,#070f1c 53%,#040a14 87%);
 }
-:root:is([data-palette=Frost],[data-palette=Altair]) {color:var(--text);background:var(--bg)}
-:root:is([data-palette=Frost],[data-palette=Altair]) body {background:var(--back) fixed}
-:root:is([data-palette=Frost],[data-palette=Altair]) dialog {background:var(--panel);color:var(--text)}
-:root:is([data-palette=Frost],[data-palette=Altair]) :is(#space-menu,#studio-sidebar,#editor-profiles,#playback-menu,#base-curve-options){background:linear-gradient(155deg,var(--active),var(--panel) 55%)}
-:root:is([data-palette=Frost],[data-palette=Altair]) :is(button.primary,#editor #activate-live):hover:enabled{background:#d3e6fb;color:#09172a}
-:root:is([data-palette=Frost],[data-palette=Altair]) #editor :is(select,input,button):focus-visible{outline-color:var(--track)}
-:root:is([data-palette=Frost],[data-palette=Altair]) #editor #base-curve-options [aria-selected=true], :root:is([data-palette=Frost],[data-palette=Altair]) #editor #add-tonal:hover{background:var(--active)}
-:root:is([data-palette=Frost],[data-palette=Altair]) :is(#studio-sidebar,#space-menu) [aria-current]{background:var(--focus)}
+:root:is([data-palette=Ink],[data-palette=Altair]) {color:var(--text);background:var(--bg)}
+:root:is([data-palette=Ink],[data-palette=Altair]) body {background:var(--back) fixed}
+:root:is([data-palette=Ink],[data-palette=Altair]) dialog {background:var(--panel);color:var(--text)}
+:root:is([data-palette=Ink],[data-palette=Altair]) :is(#space-menu,#studio-sidebar,#editor-profiles,#playback-menu,#base-curve-options){background:linear-gradient(155deg,var(--active),var(--panel) 55%)}
+:root:is([data-palette=Ink],[data-palette=Altair]) :is(button.primary,#editor #activate-live):hover:enabled{background:#d3e6fb;color:#09172a}
+:root:is([data-palette=Ink],[data-palette=Altair]) #editor :is(select,input,button):focus-visible{outline-color:var(--track)}
+:root:is([data-palette=Ink],[data-palette=Altair]) #editor #base-curve-options [aria-selected=true], :root:is([data-palette=Ink],[data-palette=Altair]) #editor #add-tonal:hover{background:var(--active)}
+:root:is([data-palette=Ink],[data-palette=Altair]) :is(#studio-sidebar,#space-menu) [aria-current]{background:var(--focus)}
 [data-palette=Altair] :is(#studio-header .brand span,#playback-active,#studio-sidebar [aria-current],#space-menu [aria-current]){color:#ebc887}
 
 /* Keep the curve and the player still while the adjustment stack grows. */
@@ -922,7 +922,7 @@ body.editing #studio-shell #main{height:100%}
   scrollbar-gutter:stable; padding-inline-end:6px; padding-block-end:6px;
 }
 #editor .editor-grid .editor-work:has(#tone-controls:not([hidden])) { overflow:visible }
-#editor #base-fields > :is(#sdr-output-gamma-control,#expansion-start-control,#adaptation-speed-control),
+#editor #base-fields > :is(#expansion-start-control,#adaptation-speed-control),
 #editor #base-fields .compressor-field:not(:has(input[type=range])) {
   display:flex; align-items:center; justify-content:space-between;
   flex-wrap:wrap; gap:4px 10px; min-height:42px; block-size:auto; inline-size:auto;
@@ -930,16 +930,22 @@ body.editing #studio-shell #main{height:100%}
 #editor #base-fields :is(.compact,.speed-label,.compressor-field label) {
   font-size:.93rem; line-height:1.28; white-space:normal; height:auto;
 }
-#editor #base-fields .output-peak-fields .compact { font-size:.77rem }
-#editor #base-fields #sdr-output-gamma-control .recipe-adjust {
-  padding:0; block-size:auto; inline-size:auto; max-width:100%;
+#editor #base-fields .output-peak-fields {
+  display:flex; align-items:start; gap:clamp(10px,1.3vw,24px);
 }
-#editor #base-fields #sdr-output-gamma-control .recipe-value { inline-size:auto; block-size:auto }
+#editor #base-fields .output-peak-fields > div {
+  display:grid; justify-items:center; gap:1px; min-width:0;
+}
+#editor #base-fields .output-peak-fields .compact {
+  font-size:.77rem; text-align:center; max-width:13em; overflow-wrap:anywhere;
+}
 #editor #base-fields #sdr-output-gamma {
-  min-height:34px; padding-inline:10px; inline-size:auto; text-align:end;
-  font-size:.92rem; color:var(--text); background:var(--panel); border-radius:8px;
+  min-height:24px; min-width:0; inline-size:auto; max-width:10ch; padding:0;
+  appearance:none; font-size:.92rem; font-weight:600; color:inherit;
+  text-align:center; text-align-last:center; background:none; border-radius:0;
 }
-#editor #base-fields #sdr-output-gamma:disabled {background:none; color:var(--muted); appearance:none; padding:0; opacity:1}
+#editor #base-fields #sdr-output-gamma:disabled {color:var(--muted);opacity:1}
+#editor #base-fields #sdr-output-gamma option {color:var(--text);background:var(--panel)}
 @media (min-height:630px) {
   body.editing #studio-shell {height:calc(var(--studio-height) - var(--studio-header-height));min-height:0}
   body.editing #studio-shell #main {display:flex;flex-direction:column;min-height:0}
@@ -970,11 +976,9 @@ body.editing #studio-shell #main{height:100%}
 @media(max-width:540px) {
   #editor .tonal-panel #output-controls .recipe-line:has(#fold-base:not([hidden])) {grid-template-columns:minmax(0,1fr) 40px}
   #editor #fold-base:not([hidden]){grid-column:2}
-  #editor #base-fields > .output-peak-fields{grid-area:2/1/auto/-1;margin-left:var(--indent);display:flex;align-items:center;justify-content:space-between;gap:8px}
+  #editor #base-fields > .output-peak-fields{grid-area:2/1/auto/-1;justify-content:space-evenly;gap:6px}
 }
-#editor #base-fields #sdr-output-gamma-control .recipe-adjust {margin-inline-start:auto}
 #editor #base-fields .output-peak-fields .recipe-adjust {display:flex;inline-size:auto;gap:5px}
 #editor #base-fields .output-peak-fields .recipe-value {display:flex;padding-inline:0}
 #editor #base-fields .output-peak-fields .recipe-value #output-peak-nits {inline-size:5.5ch}
-#editor #base-fields .output-peak-fields {inline-size:auto;justify-items:center}
 #editor #base-fields :is(.output-peak-fields,#expansion-start-control) .tonal-step {inline-size:24px;min-height:28px}

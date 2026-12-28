@@ -1369,6 +1369,7 @@ function startStudio() {
     $('sdr-output-gamma-control').hidden=!showGamma;
     if(showGamma)renderGamma(gamma,base?.[3]??draft.gamma??0);
     gamma.disabled=!showGamma||toneLocked()||fixed;
+    syncBaseSteps(gamma);
     const sourceLabel=$('output-peak-source');
     const manualTarget=ref.native?.manualLldvTarget||ref.native?.circuit==='dv-hdr10-calibrated';
     sourceLabel.textContent=ref.displayTarget!==null?nativeText(manualTarget?43877:43923,manualTarget?'TV profile':'Display EDID'):ref.inheritedPeak!==null?t('Circuit target'):'';
@@ -1539,9 +1540,12 @@ function startStudio() {
   function syncBaseSteps(input,value=input.valueAsNumber){
     const slider=input.closest('.compressor-field')?.querySelector('input[type=range]');
     if(slider)paintRange(slider);
+    const list=input instanceof HTMLSelectElement;
+    if(list)value=input.selectedIndex;
+    const min=list?0:Number(input.min),max=list?input.options.length-1:Number(input.max);
     for(const button of input.closest('.recipe-adjust').querySelectorAll('[data-base-step]'))
       button.disabled=input.disabled||!Number.isFinite(value)||
-        (button.dataset.baseStep==='1'?value>=Number(input.max):value<=Number(input.min));
+        (button.dataset.baseStep==='1'?value>=max:value<=min);
   }
   function bindBaseSteps(id,key,label,readValue,step){
     const input=$(id),value=input.closest('.recipe-value');
@@ -1552,15 +1556,21 @@ function startStudio() {
       button.setAttribute('aria-label',action+' '+label);button.textContent=text;
       if(direction<0)value.before(button);else value.after(button);
       button.addEventListener('click',()=>{
-        const current=readValue?readValue():input.valueAsNumber;
-        if(input.disabled||!Number.isFinite(current))return;
-        const stepped=step===undefined?stepFilterValue(key,current,direction):current+step*direction;
-        input.value=Math.max(Number(input.min),Math.min(Number(input.max),stepped));
+        if(input.disabled||button.disabled)return;
+        if(input instanceof HTMLSelectElement){
+          input.selectedIndex+=direction;
+        }else{
+          const current=readValue?readValue():input.valueAsNumber;
+          if(!Number.isFinite(current))return;
+          const stepped=step===undefined?stepFilterValue(key,current,direction):current+step*direction;
+          input.value=Math.max(Number(input.min),Math.min(Number(input.max),stepped));
+        }
         input.dispatchEvent(new Event('change',{bubbles:true}));
       });
     }
   }
   bindBaseSteps('output-peak-nits','anchorNits','output peak');
+  bindBaseSteps('sdr-output-gamma',null,t('SDR Output Gamma'));
   bindBaseSteps('expansion-start-nits','anchorNits','expansion start');
   const speedInput=$('adaptation-speed'),speedInfo=$('adaptation-speed-info'),
     speedHelp=$('adaptation-speed-help'),speedRange=$('adaptation-speed-help-range'),
@@ -2631,6 +2641,11 @@ function startStudio() {
     $('legend-dtm-base').hidden=!dynamicBase;
     $('legend-dtm-base').textContent=t('DTM only');
     $('graph-neutral').textContent=t(showBase&&!dynamicBase?'Base mapping':sourceAxis?'Neutral':'No adjustments');
+    if(points.length){
+      svg+='<defs><linearGradient id="curve-wash" x2="0" y2="1"><stop stop-opacity=".19"/>'+
+        '<stop offset="1" stop-opacity=".008"/></linearGradient></defs>'+
+        '<polygon fill="url(#curve-wash)" points="'+coordinates([[points[0][0],0],...points,[points[points.length-1][0],0]])+'"/>';
+    }
     if(dynamicBase&&points.length){
       svg+='<polygon class="dtm-filter-fill" points="'+coordinates([...points,...[...base].reverse()])+'"/>';
       svg+='<polyline class="dtm-base-line" points="'+coordinates(base)+'"/>';
@@ -4297,7 +4312,7 @@ function startStudio() {
     try{
       const previous=state,refs=page==='editor'&&draft?currentRef():null;
       state=snapshot??await readStudioState(()=>api('studioState'),waitForStudioOwner);
-      document.documentElement.dataset.palette = ['Vert', 'Frost', 'Altair'][state.palette] || 'Frost';
+      document.documentElement.dataset.palette = ['Vert', 'Ink', 'Altair'][state.palette] || 'Ink';
       ownerRecovering=false;status('connection','Connected',true);
       if(!equalId(previous.player?.serial,state.player?.serial)){circuitFeedback='';circuitReconciling=false;}
       if(live&&!equalId(live.serial,state.player?.serial)){

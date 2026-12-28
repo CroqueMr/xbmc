@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-kodi-language="en_gb" data-palette="Frost">
+<html lang="en" data-kodi-language="en_gb" data-palette="Ink">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -191,12 +191,18 @@
                   </div>
                 </div>
                 <button id="fold-base" type="button" aria-expanded="true" aria-labelledby="base-mapping-heading"
-                        aria-controls="compressor-controls dynamic-compression-controls dynamic-expansion-controls adaptation-speed-control sdr-output-gamma-control expansion-start-control"></button>
+                        aria-controls="compressor-controls dynamic-compression-controls dynamic-expansion-controls adaptation-speed-control expansion-start-control"></button>
                 <div class="recipe-fields" id="base-fields">
                   <div class="output-peak-fields">
-                    <label class="compact" for="output-peak-nits">Output peak</label>
-                    <div class="recipe-adjust"><span class="recipe-value"><input type="number" id="output-peak-nits" min="20" max="10000" step="any" aria-label="Output peak in nits" aria-describedby="output-peak-source output-peak-status"><span>nits</span></span></div>
-                    <span id="output-peak-source" class="muted"></span>
+                    <div>
+                      <label class="compact" for="output-peak-nits">Output peak</label>
+                      <div class="recipe-adjust"><span class="recipe-value"><input type="number" id="output-peak-nits" min="20" max="10000" step="any" aria-label="Output peak in nits" aria-describedby="output-peak-source output-peak-status"><span>nits</span></span></div>
+                      <span id="output-peak-source" class="muted"></span>
+                    </div>
+                    <div id="sdr-output-gamma-control" hidden>
+                      <label class="compact" for="sdr-output-gamma">SDR Output Gamma</label>
+                      <div class="recipe-adjust"><span class="recipe-value"><select id="sdr-output-gamma"></select></span></div>
+                    </div>
                   </div>
                   <div id="compressor-controls" class="compressor-fields" hidden></div>
                   <div id="dynamic-compression-controls" class="compressor-fields" hidden></div>
@@ -263,10 +269,6 @@
                         <p id="dtm-look-ahead-benefit" data-i18n="Look-ahead helps tone mapping react sooner to scene changes and apply flash correction to the frame where it belongs.">Look-ahead helps tone mapping react sooner to scene changes and apply flash correction to the frame where it belongs.</p>
                       </section>
                     </div>
-                  </div>
-                  <div class="expansion-start-fields" id="sdr-output-gamma-control" hidden>
-                    <label class="compact" for="sdr-output-gamma">SDR Output Gamma</label>
-                    <div class="recipe-adjust"><span class="recipe-value"><select id="sdr-output-gamma"></select></span></div>
                   </div>
                   <div class="expansion-start-fields" id="expansion-start-control" hidden>
                     <label class="compact" for="expansion-start-nits">Expansion start</label>

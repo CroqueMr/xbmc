@@ -795,7 +795,7 @@ async function poll() {
     if (!active) return;
     const old = player;
     state = data;
-    const palette = ['Vert', 'Frost', 'Altair'][data.palette] || 'Frost';
+    const palette = ['Vert', 'Ink', 'Altair'][data.palette] || 'Ink';
     if (document.documentElement.dataset.palette !== palette) {
       document.documentElement.dataset.palette = palette;
       $('meta[name="theme-color"]').content =

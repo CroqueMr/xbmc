@@ -279,7 +279,7 @@ test('LG discovery is optional and a manual LAN address survives failed pairing'
   await page.getByText(/Aucune TV trouvée/).waitFor();
   await page.hover('#pair button');
   assert.equal(await page.locator('#pair button').evaluate(el => getComputedStyle(el).backgroundColor),
-    'rgb(211, 230, 251)'); // Frost, the default palette
+    'rgb(211, 230, 251)'); // Ink, the default palette
   if (process.env.CB1_UI_SCREENSHOTS)
     await page.screenshot({path: path.join(process.env.CB1_UI_SCREENSHOTS, 'lg-pairing.png')});
   assert.equal(scans, 1);
@@ -561,4 +561,45 @@ test('Dynamic source graph, base picker and adjustment sliders remain available 
   await page.click('[data-add-filter="compressor"]');
   await page.waitForSelector('[data-range="3"] .fold-band[aria-expanded=true]');
   assert.equal(await page.isVisible('#add-tonal'),false);
+});
+
+test('SDR gamma shares the peak row and the curve wash follows the palette', async t => {
+  const {page, profile, player} = await fixture(t);
+  player.playing = false;
+  await page.addInitScript(id => localStorage.setItem('cb1-studio-last-profile',id), profile.id);
+  Object.assign(profile, {route: 2, targetNits: 100, gamma: 2.2});
+  Object.assign(profile.advanced, {baseCurve: 'hdr-to-sdr', conversionPreset: true, autoPeak: false});
+  await page.goto(studio);
+  const gamma = page.locator('#sdr-output-gamma');
+  await gamma.waitFor();
+  await page.waitForSelector('#curve-wash stop', {state:'attached'});
+  for (const width of [1440,390]) {
+    await page.setViewportSize({width,height:844});
+    const peak = await page.locator('#output-peak-nits').boundingBox();
+    const box = await gamma.boundingBox();
+    assert.ok(peak.x + peak.width <= box.x && Math.abs(peak.y - box.y) < 5);
+  }
+  const step = n => page.locator('[data-base-control="sdr-output-gamma"][data-base-step="'+n+'"]');
+  const accepted = value => page.waitForFunction(expected => {
+    const field = document.getElementById('sdr-output-gamma');
+    return !field.disabled && field.value === expected;
+  }, value);
+  await step(1).click();
+  await accepted('2.3');
+  await step(-1).click();
+  await accepted('2.2');
+  await gamma.selectOption('2.8');
+  await accepted('2.8');
+  assert.ok(await step(1).isDisabled());
+  await gamma.selectOption('0');
+  await accepted('0');
+  assert.ok(await step(-1).isDisabled());
+  const marks = await page.evaluate(() => ['Ink','Vert','Altair'].map(name => {
+    document.documentElement.dataset.palette = name;
+    const style = selector => getComputedStyle(document.querySelector(selector));
+    return [style('#curve-wash stop').stopColor,style('.curve-line').stroke,
+      getComputedStyle(document.querySelector('#output-controls'),'::before').borderLeftColor];
+  }));
+  for (const [wash,stroke] of marks) assert.equal(wash,stroke);
+  for (const i of [0,2]) assert.equal(new Set(marks.map(row => row[i])).size,3);
 });
