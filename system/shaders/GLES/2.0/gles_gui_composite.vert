@@ -6,11 +6,15 @@
  *  See LICENSES/README.md for more information.
  */
 
-#version 100
-
+#if __VERSION__ >= 300
+in vec2 a_pos;
+in vec2 a_tex;
+out highp vec2 v_tex;
+#else
 attribute vec2 a_pos;
 attribute vec2 a_tex;
 varying vec2 v_tex;
+#endif
 uniform mat4 u_proj;
 
 void main()

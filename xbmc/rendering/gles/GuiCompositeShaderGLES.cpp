@@ -8,6 +8,8 @@
 
 #include "GuiCompositeShaderGLES.h"
 
+#include "ServiceBroker.h"
+#include "rendering/RenderSystem.h"
 #include "utils/log.h"
 
 extern "C"
@@ -42,8 +44,12 @@ float SRGBToLinear(float v)
 
 CGuiCompositeShaderGLES::CGuiCompositeShaderGLES(const std::string& prefix)
 {
-  VertexShader()->LoadSource("gles_gui_composite.vert", prefix);
-  PixelShader()->LoadSource("gles_gui_composite.frag", prefix);
+  // ES 1.00 fixes gl_FragColor at mediump, even with highp intermediates.
+  unsigned int major = 0, minor = 0;
+  CServiceBroker::GetRenderSystem()->GetRenderVersion(major, minor);
+  const std::string sourcePrefix = (major >= 3 ? "#version 300 es\n" : "#version 100\n") + prefix;
+  VertexShader()->LoadSource("gles_gui_composite.vert", sourcePrefix);
+  PixelShader()->LoadSource("gles_gui_composite.frag", sourcePrefix);
 }
 
 CGuiCompositeShaderGLES::~CGuiCompositeShaderGLES()

@@ -100,6 +100,14 @@ public:
     return CWinSystemBase::UseGuiCoverageAlpha();
   }
 #ifdef HAVE_DVBRIDGE
+  bool UsesPremultipliedGui() const override
+  {
+    return CWinSystemBase::UsesPremultipliedGui() ||
+           (m_guiCompositing && !m_cb1RestoringPreferences && !m_dvOrdinaryFrame &&
+            ((m_dvState.Captured() && m_dvConfiguredOutput == DVBRIDGE_MODE_PLAYER_LED) ||
+             (m_hdrConversion && !m_dvSelection.curve &&
+              m_dvConfiguredOutput == DVBRIDGE_MODE_HDR10_EXPERT)));
+  }
   void InvalidateGuiComposite();
   static bool DVBridgeRequested(const VideoPicture* picture);
   bool CreateNewWindow(const std::string& name, bool fullScreen, RESOLUTION_INFO& res) override;

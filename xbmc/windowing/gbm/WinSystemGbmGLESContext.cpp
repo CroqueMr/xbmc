@@ -2802,6 +2802,8 @@ void CWinSystemGbmGLESContext::CompositeGui()
       const auto* output = m_dvBridge->HDR10Output();
       m_compositeShader->SetSDRBT2020(output && output->container.primaries == PL_COLOR_PRIM_BT_2020);
     }
+    else if (UsesPremultipliedGui())
+      m_compositeShader->SetSDRBT2020(false, true);
     if (playerLed)
     {
       const auto& tv = m_dvSelection.policy.tv;
@@ -2915,7 +2917,7 @@ void CWinSystemGbmGLESContext::CompositeGui()
   m_compositeShader->SetOutputRange(1.0f, 0.0f);
   m_compositeShader->SetPlayerLed();
 #ifdef HAVE_DVBRIDGE
-  if (m_sdrConversion)
+  if (dvComposite)
     m_compositeShader->SetSDRBT2020(false);
 #endif
 

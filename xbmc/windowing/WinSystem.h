@@ -295,6 +295,7 @@ public:
   virtual bool IsHdrComposite() const { return false; }
   // Native HDR keeps its perceived-translucency compensation by default.
   virtual bool UseGuiCoverageAlpha() const { return UsesNativeSDRBT2020() || !IsHdrComposite(); }
+  virtual bool UsesPremultipliedGui() const { return UsesNativeSDRBT2020(); }
 
   /*!
    * \brief Gets debug info from video renderer for use in "Debug Info OSD" (Alt + O)

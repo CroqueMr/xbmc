@@ -6,12 +6,18 @@
  *  See LICENSES/README.md for more information.
  */
 
-#version 100
-
 precision mediump float;
+#if __VERSION__ >= 300
+in highp vec2 v_tex;
+out highp vec4 fragColor;
+#define sampleGui texture
+#else
 varying vec2 v_tex;
-uniform sampler2D u_samp;       // GUI FBO texture (sRGB, rendered by GUI shaders)
-uniform sampler2D u_lutDegamma; // sRGB -> linear LUT (IEC 61966-2-1)
+#define fragColor gl_FragColor
+#define sampleGui texture2D
+#endif
+uniform highp sampler2D u_samp;       // GUI FBO texture (sRGB, rendered by GUI shaders)
+uniform highp sampler2D u_lutDegamma; // sRGB -> linear LUT (IEC 61966-2-1)
 uniform sampler2D u_lutTF;      // linear -> PQ LUT (256 entries, sdrPeak baked in)
 uniform highp float u_ootfGamma; // HLG OOTF or negative SDR target gamma
                                 // PQ: 0.0 (use LUT path instead)
@@ -23,7 +29,7 @@ uniform highp float u_playerLedScale;
 uniform highp mat3 u_playerLedGui, u_playerLedSubtitles;
 
 // BT.709 -> BT.2020 color space conversion matrix (applied in linear light)
-const mat3 bt709_to_bt2020 = mat3(
+const highp mat3 bt709_to_bt2020 = mat3(
   0.6274,  0.0691,  0.0164,
   0.3293,  0.9195,  0.0880,
   0.0433,  0.0114,  0.8956
@@ -37,7 +43,7 @@ highp vec3 LutCoord(highp vec3 value)
 
 void main()
 {
-  vec4 gui = texture2D(u_samp, v_tex);
+  highp vec4 gui = sampleGui(u_samp, v_tex);
 
   // Skip pixels the GUI never wrote to. Blend unit would still preserve video
   // bit-exactly via DST*(1-0)+garbage*0=DST, but discard makes it structural
@@ -52,11 +58,11 @@ void main()
       highp vec3 q = pow(clamp(gui.rgb / gui.a, 0.0, 1.0), vec3(32.0 / 2523.0));
       highp vec3 l = pow(max(q - 3424.0 / 4096.0, 0.0) /
                           (2413.0 / 128.0 - (2392.0 / 128.0) * q), vec3(16384.0 / 2610.0));
-      gl_FragColor = vec4(clamp(u_playerLedSubtitles * l * u_playerLedScale, 0.0, 1.0) * gui.a,
+      fragColor = vec4(clamp(u_playerLedSubtitles * l * u_playerLedScale, 0.0, 1.0) * gui.a,
                           gui.a);
       return;
     }
-    gl_FragColor = vec4(gui.rgb * u_outputRange.x + gui.a * u_outputRange.y, gui.a);
+    fragColor = vec4(gui.rgb * u_outputRange.x + gui.a * u_outputRange.y, gui.a);
     return;
   }
 
@@ -65,15 +71,15 @@ void main()
   // sRGB -> linear via LUT (IEC 61966-2-1 EOTF, replaces inline pow)
   highp vec3 degammaCoord = LutCoord(rgb);
   highp vec3 linear = vec3(
-    texture2D(u_lutDegamma, vec2(degammaCoord.r, 0.5)).r,
-    texture2D(u_lutDegamma, vec2(degammaCoord.g, 0.5)).r,
-    texture2D(u_lutDegamma, vec2(degammaCoord.b, 0.5)).r
+    sampleGui(u_lutDegamma, vec2(degammaCoord.r, 0.5)).r,
+    sampleGui(u_lutDegamma, vec2(degammaCoord.g, 0.5)).r,
+    sampleGui(u_lutDegamma, vec2(degammaCoord.b, 0.5)).r
   );
 
   if (u_playerLedScale > 0.0)
   {
-    gl_FragColor = vec4(clamp(u_playerLedGui * linear * (0.0203 * u_playerLedScale), 0.0, 1.0),
-                        gui.a);
+    fragColor = vec4(clamp(u_playerLedGui * linear * (0.0203 * u_playerLedScale), 0.0, 1.0),
+                     gui.a);
     return;
   }
 
@@ -85,14 +91,14 @@ void main()
 #if defined(KODI_LIMITED_RANGE)
     if (!u_unpremultiplyGui) result = result * ((235.0 - 16.0) / 255.0) + (16.0 / 255.0);
 #endif
-    gl_FragColor = vec4(result * u_outputRange.x + u_outputRange.y, gui.a);
+    fragColor = vec4(result * u_outputRange.x + u_outputRange.y, gui.a);
     return;
   }
 
   // BT.709 -> BT.2020 gamut mapping
   linear = bt709_to_bt2020 * linear;
 
-  vec3 result;
+  highp vec3 result;
 
   if (u_ootfGamma > 0.0)
   {
@@ -117,14 +123,22 @@ void main()
     vec3 hi = vec3(HLG_A) * log(max(scene - vec3(HLG_B), vec3(1e-6))) + vec3(HLG_C);
     result = mix(lo, hi, step(vec3(1.0), scene));
   }
+  else if (u_unpremultiplyGui)
+  {
+    // The first linear LUT interval spans almost 0.8 nit. Encode the
+    // player-led HDR10 overlay directly at the same 203-nit reference white.
+    highp vec3 p = pow(clamp(linear, 0.0, 1.0) * 0.0203, vec3(2610.0 / 16384.0));
+    result = pow((3424.0 / 4096.0 + (2413.0 / 128.0) * p) /
+                 (1.0 + (2392.0 / 128.0) * p), vec3(2523.0 / 32.0));
+  }
   else
   {
     // PQ path: LUT lookup (sdrPeak baked into LUT range)
     highp vec3 tfCoord = LutCoord(linear);
     result = vec3(
-      texture2D(u_lutTF, vec2(tfCoord.r, 0.5)).r,
-      texture2D(u_lutTF, vec2(tfCoord.g, 0.5)).r,
-      texture2D(u_lutTF, vec2(tfCoord.b, 0.5)).r
+      sampleGui(u_lutTF, vec2(tfCoord.r, 0.5)).r,
+      sampleGui(u_lutTF, vec2(tfCoord.g, 0.5)).r,
+      sampleGui(u_lutTF, vec2(tfCoord.b, 0.5)).r
     );
   }
 
@@ -135,5 +149,5 @@ void main()
   result = result * ((235.0 - 16.0) / 255.0) + (16.0 / 255.0);
 #endif
 
-  gl_FragColor = vec4(result * u_outputRange.x + u_outputRange.y, gui.a);
+  fragColor = vec4(result * u_outputRange.x + u_outputRange.y, gui.a);
 }

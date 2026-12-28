@@ -10,6 +10,56 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class NativeHDR10(unittest.TestCase):
+    def test_gui_composite_shader_pairs(self):
+        shaders = ROOT / "system/shaders"
+        with tempfile.TemporaryDirectory() as tmp:
+            for path, version in (("GL/1.5/gl", ""), ("GLES/2.0/gles", "100"),
+                                  ("GLES/2.0/gles", "300 es")):
+                for limited in (False, True):
+                    with self.subTest(path=path, version=version, limited=limited):
+                        pair = []
+                        for stage in ("vert", "frag"):
+                            code = (shaders / f"{path}_gui_composite.{stage}").read_text()
+                            if version:
+                                code = f"#version {version}\n" + code
+                            dst = Path(tmp) / f"gui.{stage}"
+                            dst.write_text(code)
+                            pair.append(dst)
+                        defines = ["-DKODI_LIMITED_RANGE=1"] if limited else []
+                        subprocess.run(["glslangValidator", "-l", *defines, *pair], check=True)
+
+    def test_native_overlay_premultiplication(self):
+        source = (ROOT / "xbmc/cores/VideoPlayer/VideoRenderers/DVBridgeGLES.cpp").read_text()
+        start = source.index("m_nativeOverlay.input_pq = inputPQ;")
+        flags = source[start:source.index("std::copy(", start)]
+        program = r'''
+#include <cassert>
+int main()
+{
+  struct {
+    bool input_pq, optimized;
+#if DVBRIDGE_NATIVE_OVERLAY_API >= 2
+    bool sdr_premultiplied;
+#endif
+  } m_nativeOverlay{};
+  for (int i = 0; i < 8; ++i) {
+    const bool m_playerLed = i & 1, inputPQ = i & 2, optimized = i & 4;
+    @FLAGS@
+    assert(m_nativeOverlay.input_pq == inputPQ);
+    assert(m_nativeOverlay.optimized == optimized);
+#if DVBRIDGE_NATIVE_OVERLAY_API >= 2
+    assert(m_nativeOverlay.sdr_premultiplied == ((i & 3) == 1));
+#endif
+  }
+}
+'''.replace("@FLAGS@", flags)
+        with tempfile.TemporaryDirectory() as tmp:
+            binary = Path(tmp) / "native-overlay"
+            for api in (1, 2):
+                subprocess.run(["g++", "-std=c++20", f"-DDVBRIDGE_NATIVE_OVERLAY_API={api}",
+                                "-x", "c++", "-", "-o", binary], input=program, text=True, check=True)
+                subprocess.run([binary], check=True)
+
     def test_player_led_output_grid_and_converted_fit(self):
         source = (ROOT / "xbmc/cores/VideoPlayer/VideoRenderers/DVBridgeGLES.cpp").read_text()
         start = source.index("policy.expert_output_bits=")
