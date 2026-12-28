@@ -854,10 +854,11 @@ function startStudio() {
       return saved&&ruleDraftChanged(edit,initialRuleDraft(saved));
     });
   }
+  const editScrollPane=()=>tab==='tone'?$('tone-controls'):$('tweak-panel');
   function rememberRemoteEdit(){
     const rules=pendingRules();
     if(!draft&&!rules.length)return;
-    const scroll=document.querySelector('.editor-work').scrollTop;
+    const scroll=editScrollPane().scrollTop;
     const edit=draft?{id:row.id,revision:row.revision,draft:dirty?draft:null,tab,scroll,y:editorScroll,image:$('editor').classList.contains('show-image'),
       nearBlack,graphView,graphToggles,inputPeakManual,manualInputPeak,fullFrame,refs:references.map(r=>r?.id)}:{};
     sessionStorage.setItem(remoteKey,JSON.stringify({...edit,rules}));
@@ -1077,7 +1078,7 @@ function startStudio() {
       for(const [index,ref] of resume.refs.entries())if(ref&&byId(ref))loadReference(index,ref);
       Object.assign(graphToggles,resume.graphToggles);
       renderGraph();
-      document.querySelector('.editor-work').scrollTop=resume.scroll;
+      editScrollPane().scrollTop=resume.scroll;
       window.scrollTo(0,resume.y);
     }
   }
@@ -1513,7 +1514,7 @@ function startStudio() {
     edit(candidate);
     if(JSON.stringify(candidate)===JSON.stringify(draft)){renderOutput();return;}
     toneFeedback='';toneBusy=true;
-    all('#quick-controls input, #quick-controls select, #quick-controls button').forEach(control=>{control.disabled=true;});
+    all('#tonal-filters input, #tonal-filters select, #tonal-filters button').forEach(control=>{control.disabled=true;});
     renderOutput();renderLive();
     try{
       const levels=currentRef(candidate);
@@ -2630,12 +2631,6 @@ function startStudio() {
     $('legend-dtm-base').hidden=!dynamicBase;
     $('legend-dtm-base').textContent=t('DTM only');
     $('graph-neutral').textContent=t(showBase&&!dynamicBase?'Base mapping':sourceAxis?'Neutral':'No adjustments');
-    if(points.length){
-      const wash=dynamic?'#a9d7f3':'#6ce797';
-      svg+='<defs><linearGradient id="curve-wash" x2="0" y2="1"><stop stop-color="'+wash+'" stop-opacity=".19"/>'+
-        '<stop offset="1" stop-color="'+wash+'" stop-opacity=".008"/></linearGradient></defs>'+
-        '<polygon fill="url(#curve-wash)" points="'+coordinates([[points[0][0],0],...points,[points[points.length-1][0],0]])+'"/>';
-    }
     if(dynamicBase&&points.length){
       svg+='<polygon class="dtm-filter-fill" points="'+coordinates([...points,...[...base].reverse()])+'"/>';
       svg+='<polyline class="dtm-base-line" points="'+coordinates(base)+'"/>';

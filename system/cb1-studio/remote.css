@@ -208,6 +208,7 @@ dialog:has(section[inert]) #heading{color:var(--muted)}
   .movie .transport{grid-area:5/2}
   main > .volume{grid-area:6/2}
   nav{grid-area:7/2;align-self:start}
+  main:has(.movie) > nav{margin-block-end:clamp(0px,calc(20dvh - 66px),9px)}
   dialog{margin:auto;border-radius:26px}
   .wheel button[data-do=ok]{inset:29%;width:42%;height:42%}
   dialog.spaces{margin-left:max(3vw,calc(50% - 520px));width:320px}

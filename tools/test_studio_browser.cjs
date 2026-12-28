@@ -279,7 +279,7 @@ test('LG discovery is optional and a manual LAN address survives failed pairing'
   await page.getByText(/Aucune TV trouvée/).waitFor();
   await page.hover('#pair button');
   assert.equal(await page.locator('#pair button').evaluate(el => getComputedStyle(el).backgroundColor),
-    'rgb(144, 239, 177)');
+    'rgb(211, 230, 251)'); // Frost, the default palette
   if (process.env.CB1_UI_SCREENSHOTS)
     await page.screenshot({path: path.join(process.env.CB1_UI_SCREENSHOTS, 'lg-pairing.png')});
   assert.equal(scans, 1);

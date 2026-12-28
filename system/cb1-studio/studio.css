@@ -613,18 +613,6 @@ button.graph-key[aria-pressed=false]::before { opacity:.35; }
 .recipe-fields > :not(#compressor-controls) { flex-shrink:0; }
 #compressor-controls { flex:1 0 310px; }
 #dynamic-expansion-controls input[type=checkbox] { justify-self:center; }
-#editor #base-fields:has(#dynamic-expansion-controls:not([hidden])) .output-peak-fields {
-  inline-size:calc(var(--base-control-width, 101px) + 24px);
-}
-#editor #base-fields:has(#dynamic-expansion-controls:not([hidden])) #output-peak-nits { min-inline-size:6ch; }
-@container (min-width:720px) and (max-width:810px) {
-  #editor #base-fields:has(#dynamic-expansion-controls:not([hidden])) .output-peak-fields .recipe-adjust {
-    grid-template-columns:14px minmax(0,1fr) 14px;
-  }
-  #editor #base-fields:has(#dynamic-expansion-controls:not([hidden])) .output-peak-fields .tonal-step {
-    inline-size:14px;
-  }
-}
 .compressor-fields:has(input[type=range]) { flex:1; }
 .compressor-field:has(input[type=range]) { flex:1 1 auto; }
 .recipe-fields label, .compressor-field label {
@@ -1305,50 +1293,7 @@ button.graph-key[aria-pressed=false]::before { opacity:.35; }
   }
   #editor #output-controls #base-mapping-heading { line-height:15px; }
   #output-controls #base-curve { min-height:23px;padding:0;line-height:17px; }
-  #editor #base-fields {
-    --base-control-width:108px;--base-step-width:16px;
-    align-items:start;gap:12px;
-  }
-  #base-fields :is(.output-peak-fields,.expansion-start-fields,.compressor-field:not(:has(input[type=range]))) {
-    grid-template-rows:15px 23px;row-gap:1px;
-  }
-  #base-fields :is(.output-peak-fields,#sdr-output-gamma-control,#adaptation-speed-control) {
-    grid-template-columns:1fr;justify-items:center;inline-size:var(--base-control-width);
-  }
-  #base-fields .speed-label { justify-content:center; }
-  #base-fields .recipe-adjust { align-self:center;justify-self:center;block-size:23px; }
-  #editor #base-fields .tonal-step { min-height:22px; }
-  #base-fields .recipe-value { min-height:22px;block-size:22px; }
-  #base-fields .recipe-value input { padding-block:0;line-height:20px; }
-  #base-fields :is(.output-peak-fields,#adaptation-speed-control) .recipe-adjust {
-    display:grid;inline-size:100%;gap:0;
-    grid-template-columns:var(--base-step-width) minmax(0,1fr) var(--base-step-width);
-  }
-  #editor #base-fields :is(.output-peak-fields,#adaptation-speed-control) .tonal-step {
-    inline-size:var(--base-step-width);
-  }
-  #base-fields :is(.output-peak-fields,#adaptation-speed-control) .recipe-value {
-    display:grid;grid-template-columns:minmax(0,1fr) 22px;
-    gap:2px;padding-inline:6px 3px;text-align:center;
-  }
-  #editor #base-fields :is(.output-peak-fields,#adaptation-speed-control) .recipe-value input { inline-size:100%; }
-  #editor #base-fields #sdr-output-gamma-control :is(.recipe-adjust,.recipe-value,#sdr-output-gamma) { inline-size:100%; }
-  #base-fields #sdr-output-gamma-control .recipe-adjust { padding-inline:var(--base-step-width); }
-  #editor #base-fields #sdr-output-gamma {
-    min-height:21px;min-width:0;padding:0 3px;line-height:21px;
-  }
 }
-
-@container (max-width:810px) {
-  #output-controls .recipe-line:has(#dynamic-expansion-controls:not([hidden])) { gap:8px; }
-  #output-controls .recipe-line:has(#dynamic-expansion-controls:not([hidden])) .base-mapping-group {
-    flex-basis:174px;
-  }
-  #editor #output-controls:has(#dynamic-expansion-controls:not([hidden])) #base-fields {
-    --base-control-width:90px; gap:8px;
-  }
-}
-
 
 #editor #onscreen .onscreen-comparison .control-label {
   font-size:.96rem;font-weight:650;
