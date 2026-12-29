@@ -117,3 +117,70 @@ with tempfile.TemporaryDirectory() as directory:
                     '-x', 'c++', '-', '-o', binary], input=test.replace('@BRANCH@', source[start:end]),
                    text=True, check=True)
     subprocess.run([binary], check=True)
+
+# Exercise AV1 fallback and the FEL tag consumed by both GBM renderers.
+start = source.index('static bool UseAV1HDR10Base')
+helper = source[start:source.index('\n}', start) + 2]
+start = source.index('        if (hdr->el_spatial_resampling_filter_flag')
+tag = source[start:source.index('\n#ifdef', start)]
+test = r"""
+#include <cassert>
+#include <string>
+enum { AV_CODEC_ID_AV1, AV_CODEC_ID_HEVC, AVCOL_PRI_BT2020, AVCOL_TRC_SMPTE2084,
+       AVCOL_SPC_BT2020_NCL, AVCOL_RANGE_MPEG, AV_FRAME_DATA_DOVI_METADATA };
+enum AVPixelFormat { AV_PIX_FMT_NONE, P010, YUV420P };
+struct CDVDStreamInfo {
+  int codec = AV_CODEC_ID_AV1;
+  struct { int dv_profile=10, el_present_flag=0, bl_present_flag=1, rpu_present_flag=1,
+               dv_bl_signal_compatibility_id=6; } dovi;
+};
+struct AVDOVIMetadata { bool disable_residual_flag=false, el_spatial_resampling_filter_flag=true, mel=false; };
+struct AVFrame {
+  int color_primaries=AVCOL_PRI_BT2020, color_trc=AVCOL_TRC_SMPTE2084,
+      colorspace=AVCOL_SPC_BT2020_NCL, color_range=AVCOL_RANGE_MPEG, format=P010;
+  AVDOVIMetadata metadata;
+};
+struct { const void* data; unsigned size; } side;
+const auto* av_frame_get_side_data(const AVFrame* f,int) { side={&f->metadata,1}; return &side; }
+bool dvbridge_metadata_bounds(const void*, unsigned size) { return size; }
+auto av_dovi_get_header(const AVDOVIMetadata* m) { return m; }
+bool dvbridge_dv_is_mel(const AVDOVIMetadata* m) { return m->mel; }
+struct { struct { int depth; } comp[1]; } desc;
+auto av_pix_fmt_desc_get(AVPixelFormat format) { desc.comp[0].depth=format==P010 ? 10 : 8; return &desc; }
+
+@HELPER@
+
+int main()
+{
+  CDVDStreamInfo m_hints;
+  auto& config = m_hints.dovi;
+  AVFrame frame;
+  auto* dovi = &frame.metadata;
+  auto* hdr = av_dovi_get_header(dovi);
+  struct { std::string strDVELType; } picture;
+  auto* pVideoPicture = &picture;
+  const auto tag = [&] {
+    picture.strDVELType.clear();
+@TAG@
+    return picture.strDVELType;
+  };
+  const auto base = [&] { return UseAV1HDR10Base(m_hints, &frame, AV_PIX_FMT_NONE); };
+  assert(base() && tag().empty());
+  assert(!UseAV1HDR10Base(m_hints, &frame, YUV420P));
+  dovi->disable_residual_flag=true; assert(!base() && tag().empty());
+  dovi->disable_residual_flag=false; dovi->mel=true; assert(!base());
+  dovi->mel=false; frame.color_trc=0; assert(!base() && tag().empty());
+  frame.color_trc=AVCOL_TRC_SMPTE2084;
+  config.dv_bl_signal_compatibility_id=0; assert(!base());
+  config.dv_bl_signal_compatibility_id=1; assert(base());
+  config.el_present_flag=1; assert(!base());
+  m_hints.codec=AV_CODEC_ID_HEVC; config.dv_profile=7; config.dv_bl_signal_compatibility_id=6;
+  assert(!base() && tag()=="FEL");
+  dovi->mel=true; assert(tag()=="MEL");
+}
+"""
+with tempfile.TemporaryDirectory() as directory:
+    binary = Path(directory) / 'av1-base'
+    subprocess.run(['c++', '-std=c++20', '-x', 'c++', '-', '-o', binary],
+                   input=test.replace('@HELPER@', helper).replace('@TAG@', tag), text=True, check=True)
+    subprocess.run([binary], check=True)
