@@ -30,6 +30,7 @@
 #ifdef HAVE_DVBRIDGE
 #include "DVDVideoCodecFFmpeg.h"
 #include "utils/DVBridgeDiagnosticLog.h"
+#include "windowing/gbm/TVLedEdidRecovery.h"
 #endif
 #ifdef CB1_HAS_HDR10_AI
 #include "HDR10AIBuffers.h"
@@ -1161,8 +1162,22 @@ CDVDVideoCodec::VCReturn CDecoder::Decode(AVCodecContext* avctx, AVFrame* pFrame
       }
     }
 
-    if (!m_inMsgEvent.Wait(2000ms))
-      break;
+#ifdef HAVE_DVBRIDGE
+    using Recovery = KODI::WINDOWING::GBM::CTVLedEdidRecovery;
+    const auto waits = Recovery::CommittedWaits();
+#endif
+    if (m_inMsgEvent.Wait(2000ms))
+      continue;
+
+#ifdef HAVE_DVBRIDGE
+    // Reopening here would replace the stream which owns the EDID wait.
+    if (Recovery::CommittedWaits() != waits)
+    {
+      CLog::Log(LOGINFO, "CB1 VAAPI: output held for TV-led EDID recovery");
+      continue;
+    }
+#endif
+    break;
   }
 
   CLog::Log(LOGERROR,

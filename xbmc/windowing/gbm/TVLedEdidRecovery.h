@@ -7,6 +7,7 @@
 #pragma once
 
 #include <algorithm>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <vector>
@@ -232,12 +233,30 @@ public:
     if (cause == Cause::Committed)
       m_handoffUntil = 0;
     m_sawAbsence = cause == Cause::Committed;
-    m_deadline = now + WINDOW_MS;
+    // The film is on the screen already. A DP to HDMI converter can take over two
+    // seconds to bring the EDID back, and giving up stops playback.
+    m_deadline = now + (cause == Cause::Committed ? WAKE_MS : WINDOW_MS);
+    m_probeAt = now + PROBE_MS;
+    return true;
+  }
+
+  // The interrupt for the returning link can get lost, and then only a new probe
+  // of the connector brings its EDID back. Ask for one a second at most.
+  bool TakeProbe(uint64_t now)
+  {
+    if (!Active(Cause::Committed) || now >= m_deadline || now < m_probeAt)
+      return false;
+    m_probeAt = now + PROBE_MS;
     return true;
   }
 
   bool Active(Cause cause) const { return m_deadline && m_cause == cause; }
   bool Polling(uint64_t now) const { return now < m_deadline; }
+
+  // VAAPI can run out of output surfaces whilst the renderer holds the picture.
+  // Count only polls which actually defer it, so a stalled renderer cannot
+  // keep the decoder waiting indefinitely.
+  static uint64_t CommittedWaits() { return m_committedWaits.load(std::memory_order_relaxed); }
 
   Result Inspect(uint32_t connector, uint64_t blob, const std::vector<uint8_t>& edid,
                  bool supportsTVLed, uint64_t now)
@@ -251,6 +270,8 @@ public:
       if (blob && !(PauseRecovery() && blob == UINT64_MAX))
         return Result::Failed;
       m_sawAbsence = true;
+      if (Active(Cause::Committed))
+        m_committedWaits.fetch_add(1, std::memory_order_relaxed);
       return Result::Waiting;
     }
 
@@ -265,9 +286,12 @@ private:
   // The KMS connector can be unavailable for roughly one second after a modeset.
   static constexpr uint64_t WINDOW_MS = 1800;
   static constexpr uint64_t WAKE_MS = 5000;
+  static constexpr uint64_t PROBE_MS = 1000;
+  inline static std::atomic<uint64_t> m_committedWaits{};
   Owner m_owner;
   uint64_t m_recentUntil{};
   uint64_t m_deadline{};
+  uint64_t m_probeAt{};
   uint64_t m_committedUntil{};
   uint64_t m_handoffUntil{};
   uint64_t m_stopCheckAt{};

@@ -246,7 +246,7 @@ bool CDRMConnector::ReprobeIfDisconnected() const
 
   current.reset(drmModeGetConnector(m_fd, GetId()));
   const bool connected = current && current->connection == DRM_MODE_CONNECTED;
-  CLog::Log(LOGINFO, "CB1 TV-led recovery: post-stop probe connector={} connected={}",
+  CLog::Log(LOGINFO, "CB1 TV-led recovery: probe connector={} connected={}",
             GetId(), connected);
   return connected;
 }
