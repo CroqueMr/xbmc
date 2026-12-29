@@ -594,20 +594,324 @@ void Panel::Gamut(int x, int y, int size, const AnalyzerScope& scope, bool mini)
 #ifdef CB1_HAS_OMNIPHONY
 // Keep the room in the renderer's ADM coordinates. The projection is fixed
 // so moving objects cannot change the viewing angle or scale.
+using KODI::AUDIO::OMNIPHONY::Position;
+
+Colour Mix(Colour a, Colour b, float fraction)
+{
+  const auto t = static_cast<unsigned>(std::clamp(fraction, 0.f, 1.f) * 256);
+  const auto blend = [=](Colour mask)
+  {
+    return (((a & mask) * (256 - t) + (b & mask) * t) >> 8) & mask;
+  };
+  return 0xff000000 | blend(0xff00ff) | blend(0xff00);
+}
+
+struct Room
+{
+  Panel& panel;
+  const bool big;
+  const int shift;
+  const Colour accent;
+
+  Position Project(float x, float y, float z) const
+  {
+    constexpr float yaw = -22.f * std::numbers::pi_v<float> / 180.f;
+    constexpr float pitch = 24.f * std::numbers::pi_v<float> / 180.f;
+    const float u = std::cos(yaw) * x + std::sin(yaw) * y;
+    const float v = std::cos(yaw) * y - std::sin(yaw) * x;
+    z -= 1.475f;
+    const float depth = std::cos(pitch) * v - std::sin(pitch) * z;
+    const float scale = (big ? 69.12f : 32.25f) / (1 + depth / 18);
+    return {(big ? 372.f - shift : 188.f) + scale * u,
+            (big ? 345.f : 143.f) - scale * (std::sin(pitch) * v + std::cos(pitch) * z), depth};
+  }
+
+  Position Object(Position p, bool floor = false) const
+  {
+    // ADM zero elevation is ear height, with floor and ceiling at -1 and +1.
+    const float z = std::clamp(p.z, -1.f, 1.f);
+    return Project(2.9f * std::clamp(p.x, -1.f, 1.f), 3.3f * std::clamp(p.y, -1.f, 1.f),
+                   floor ? 0.f : 1.12f + z * (z > 0 ? 1.83f : 1.12f));
+  }
+
+  void Paint(int x, int y, Colour c, float opacity) const
+  {
+    if (static_cast<unsigned>(x) >= width || static_cast<unsigned>(y) >= unsigned(panel.rows))
+      return;
+    auto& pixel = panel.pixels[y * width + x];
+    const unsigned alpha = std::clamp(int(255 * opacity), 0, 255);
+    if (!alpha)
+      return;
+    const unsigned coverage = alpha + (pixel >> 24) * (255 - alpha) / 255;
+    pixel = (coverage << 24) | (Mix(pixel, c, float(alpha) / coverage) & 0x00ffffff);
+  }
+
+  void Stroke(Position a, Position b, Colour c, float opacity, int dash = 0) const
+  {
+    const float dx = b.x - a.x, dy = b.y - a.y;
+    const int steps = std::max(1, int(std::round(std::max(std::abs(dx), std::abs(dy)))));
+    for (int i = 0; i <= steps; ++i)
+    {
+      if (dash && i % (2 * dash + 1) >= dash)
+        continue;
+      const float t = float(i) / steps;
+      const float x = a.x + dx * t, y = a.y + dy * t;
+      if (std::abs(dx) > std::abs(dy))
+      {
+        Paint(int(x + .5f), int(y), c, opacity * (1 - (y - int(y))));
+        Paint(int(x + .5f), int(y) + 1, c, opacity * (y - int(y)));
+      }
+      else
+      {
+        Paint(int(x), int(y + .5f), c, opacity * (1 - (x - int(x))));
+        Paint(int(x) + 1, int(y + .5f), c, opacity * (x - int(x)));
+      }
+    }
+  }
+
+  template<size_t N = 4>
+  void Face(const std::array<Position, N>& corners, Colour fill, Colour edge, float opacity,
+            Colour fade = 0) const
+  {
+    float topY = corners[0].y, bottomY = topY;
+    for (const auto& p : corners)
+    {
+      topY = std::min(topY, p.y);
+      bottomY = std::max(bottomY, p.y);
+    }
+    for (int y = int(std::ceil(topY)); y < bottomY; ++y)
+    {
+      float leftX = width, rightX = 0;
+      auto a = corners.back();
+      for (auto b : corners)
+      {
+        if ((a.y > y) != (b.y > y))
+        {
+          const float x = a.x + (b.x - a.x) * (y - a.y) / (b.y - a.y);
+          leftX = std::min(leftX, x);
+          rightX = std::max(rightX, x);
+        }
+        a = b;
+      }
+      for (int x = int(std::ceil(leftX)); x <= rightX; ++x)
+      {
+        if (fade)
+          Paint(x, y, Mix(fill, fade, (x - leftX) / std::max(1.f, rightX - leftX)), opacity);
+        else
+          panel.Pixel(x, y, (fill & 0xffffff) | (unsigned(opacity * 255) << 24));
+      }
+    }
+    if (edge)
+      for (size_t i = 0; i < N; ++i)
+        Stroke(corners[i], corners[(i + 1) % N], edge, opacity < 1.f ? .54f : .85f);
+  }
+
+  void Dot(Position p, float radius, Colour c, float opacity = 1.f, bool glow = false) const
+  {
+    const int first = std::max(glow ? (big ? 162 : 56) : 0, int(p.y - radius));
+    for (int y = first; y <= p.y + radius + .5f; ++y)
+      for (int x = int(p.x - radius); x <= p.x + radius + .5f; ++x)
+      {
+        const float dx = x - p.x, dy = y - p.y;
+        const float distance = std::sqrt(dx * dx + dy * dy);
+        const float coverage =
+            glow ? 1 - distance / radius : std::min(1.f, radius + .5f - distance);
+        if (coverage > 0)
+          Paint(x, y, c, opacity * coverage);
+      }
+  }
+
+  void Ball(Position p, float radius, Colour c) const
+  {
+    Dot(p, radius * 3.7f, c, .32f, true);
+    Dot(p, radius + .38f, c);
+    Dot(p, radius - .54f, Mix(c, 0xff091425, .38f));
+    Dot(p, radius - .54f, c, 1.f, true);
+    Dot({p.x - radius * .35f, p.y - radius * .34f, p.z}, radius * .55f, white, 1.f, true);
+  }
+
+  void DrawRoom() const
+  {
+    const auto corners = [&](float z)
+    {
+      return std::array{Project(-2.9f, 3.3f, z), Project(2.9f, 3.3f, z),
+                        Project(2.9f, -3.3f, z), Project(-2.9f, -3.3f, z)};
+    };
+    const auto floor = corners(0), ceiling = corners(2.95f);
+    for (int i = 0; i < 2; ++i)
+      Face({floor[i], floor[i + 1], ceiling[i + 1], ceiling[i]}, 0x528ab0, 0x7caccc, .1f);
+    Face(floor, 0x47799c, 0x7db8d4, .19f);
+    for (int i = 1; i < 12; ++i)
+    {
+      const float x = 2.9f * (i / 6.f - 1), y = 3.3f * (i / 6.f - 1);
+      const float opacity = i == 6 ? .36f : .14f;
+      Stroke(Project(x, -3.3f, 0), Project(x, 3.3f, 0), 0x98c2e3, opacity);
+      Stroke(Project(-2.9f, y, 0), Project(2.9f, y, 0), 0x98c2e3, opacity);
+    }
+    for (float r : {.42f, 1.f, 2.f})
+    {
+      auto a = Project(r, 0, 0);
+      for (int i = 1; i <= 96; ++i)
+      {
+        const float angle = i * std::numbers::pi_v<float> / 48;
+        auto b = Project(r * std::cos(angle), r * std::sin(angle), 0);
+        if (r < 1 || i % 2)
+          Stroke(a, b, r < 1 ? accent : 0xb3d5fc, r < 1 ? .51f : .36f);
+        a = b;
+      }
+    }
+    for (int i = 0; i < 4; ++i)
+    {
+      Stroke(ceiling[i], ceiling[(i + 1) % 4], 0x94cbe5, .47f);
+      Stroke(floor[i], ceiling[i], 0x94cbe5, .28f);
+    }
+    Face({Project(-1.65f, 3.275f, .95f), Project(1.65f, 3.275f, .95f),
+          Project(1.65f, 3.275f, 2.43f), Project(-1.65f, 3.275f, 2.43f)},
+         0xb9def9, 0xabd5f3, .32f, 0x305477);
+  }
+
+  void Listener(Position head, bool headphones) const
+  {
+    const float r = big ? 8.f : 5.4f;
+    const auto point = [=](float x, float y)
+    {
+      return Position{head.x + r * (-.7f * x + .714f * y),
+                      head.y + r * (-.714f * x - .7f * y), head.z};
+    };
+    Stroke(Project(0, 0, 0), head, accent, .48f, 2);
+    Face({point(.5f, .5f), point(2.9f, .94f), point(2.9f, -.94f), point(.5f, -.5f)},
+         accent, 0, .105f);
+    Stroke(head, point(2.35f, 0), accent, .65f);
+    Dot(point(-.28f, 0), r * 1.36f, accent, .63f);
+    Dot(point(-.28f, 0), r * 1.2f, 0x192e43);
+    Dot(head, r * .78f, 0x89a8c3);
+    Dot(point(-.22f, -.27f), r, 0xf1f8ff, 1, true);
+    for (int side : {-1, 1})
+      Stroke(point(-.4f, side * .82f), point(.5f, side * .82f), headphones ? accent : 0x91b1cf, 1);
+  }
+
+  void Cabinet(Position speaker, bool sub) const
+  {
+    const float s = sub ? .175f : .124f, h = sub ? .235f : .20f;
+    const float length = std::hypot(speaker.x, speaker.y);
+    const float sn = -speaker.x / length, cs = -speaker.y / length;
+    const auto vertex = [&](float a, float b, float z)
+    {
+      return Project(speaker.x + a * cs + b * sn, speaker.y - a * sn + b * cs, speaker.z + z);
+    };
+    const auto center = vertex(0, 0, 0);
+    Stroke(Project(speaker.x, speaker.y, 0), center, 0x8bbde9, .3f, 2);
+    constexpr Colour edge = 0x93bedb;
+    Dot(center, (big ? 20.f : 12.f) * (sub ? 1.25f : 1.f), edge, .14f, true);
+    const std::array v{vertex(-s, -s, -h), vertex(-s, s, -h), vertex(s, s, -h),
+                       vertex(s, -s, -h), vertex(-s, -s, h), vertex(-s, s, h),
+                       vertex(s, s, h), vertex(s, -s, h)};
+    constexpr std::array<Colour, 4> walls{0x2a4a60, 0x365977, 0x35536a, 0x294359};
+    for (int i = 0; i < 4; ++i)
+    {
+      const int j = (i + 1) % 4;
+      if ((v[j].x - v[i].x) * (v[i + 4].y - v[i].y) <= (v[j].y - v[i].y) * (v[i + 4].x - v[i].x))
+        continue;
+      Face({v[i], v[j], v[j + 4], v[i + 4]}, walls[i], edge, 1);
+      if (i != 1)
+        continue;
+      for (int k = 0; k < (sub ? 1 : 2); ++k)
+      {
+        const float r = s * (k ? .24f : .63f);
+        const float z = sub ? 0.f : k ? .10f : -.05f;
+        std::array<Position, 16> cone;
+        for (size_t n = 0; n < cone.size(); ++n)
+        {
+          const float angle = n * std::numbers::pi_v<float> / 8;
+          cone[n] = vertex(r * std::cos(angle), s, z + r * std::sin(angle));
+        }
+        Face(cone, 0x0a1a2c, edge, 1);
+      }
+    }
+    Face({v[4], v[5], v[6], v[7]}, edge, edge, 1);
+  }
+
+  void Draw(const KODI::AUDIO::OMNIPHONY::Snapshot& scene,
+            const KODI::AUDIO::OMNIPHONY::History& history) const
+  {
+    using namespace KODI::AUDIO::OMNIPHONY;
+    DrawRoom();
+
+    // Cabinet anchors for each labelled bus, including the non-spatial LFE.
+    constexpr std::array<Position, 8> cabinets{{
+        {-1.99f, 2.95f, 1.08f}, {0, 3.04f, .93f}, {1.99f, 2.95f, 1.08f},
+        {2.52f, 2.77f, .27f},   {-2.67f, -.62f, 1.15f}, {2.67f, -.62f, 1.15f},
+        {-1.93f, -2.97f, 1.12f}, {1.93f, -2.97f, 1.12f}}};
+    struct Actor
+    {
+      Position point;
+      enum { HEAD, SPEAKER, OBJECT } kind;
+      size_t index;
+    };
+    std::array<Actor, 1 + cabinets.size() + std::tuple_size_v<decltype(scene.objects)>> actors;
+    auto last = actors.begin();
+    *last++ = {Project(0, 0, 1.12f), Actor::HEAD, 0};
+    // The binaural renderer uses the 7.1 layout before the stereo output stage.
+    const size_t speakers = scene.active == BINAURAL ? cabinets.size() : scene.channels;
+    for (size_t i = 0; i < speakers; ++i)
+    {
+      const auto& p = cabinets[i];
+      *last++ = {Project(p.x, p.y, p.z), Actor::SPEAKER, i};
+    }
+    for (size_t i = 0; i < scene.count; ++i)
+    {
+      const auto& o = scene.objects[i];
+      if (!Audible(o))
+        continue;
+      const auto pos = Coordinates(o);
+      const auto point = Object(pos), foot = Object(pos, true);
+      const Colour c = colours[o.id % colours.size()];
+      Stroke(foot, point, c, .5f, 3);
+      Dot(foot, 1.5f, c, .7f);
+      const auto& trail = history.trails[i];
+      for (size_t j = 0; j < trail.size; ++j)
+      {
+        const auto a = Object(trail.path[j]);
+        const auto b = j + 1 == trail.size ? point : Object(trail.path[j + 1]);
+        Stroke(a, b, c, .63f * (j + 1) / trail.path.size());
+      }
+      *last++ = {point, Actor::OBJECT, i};
+    }
+    std::sort(actors.begin(), last,
+              [](const Actor& a, const Actor& b) { return a.point.z > b.point.z; });
+    for (auto it = actors.begin(); it != last; ++it)
+    {
+      if (it->kind == Actor::HEAD)
+        Listener(it->point, scene.active == BINAURAL);
+      else if (it->kind == Actor::SPEAKER)
+        Cabinet(cabinets[it->index], it->index == 3);
+      else
+      {
+        const auto& o = scene.objects[it->index];
+        const float radius = big ? std::max(3.7f, 9.26f + .14f * Level(o.peak))
+                                 : std::max(2.35f, 4.41f + Level(o.peak) / 24);
+        Ball(it->point, radius, colours[o.id % colours.size()]);
+      }
+    }
+  }
+};
+
 void Panel::Audio(const KODI::AUDIO::OMNIPHONY::Snapshot& scene,
                   const KODI::AUDIO::OMNIPHONY::History& history,
                   const KODI::AUDIO::OMNIPHONY::Signal& signal)
 {
   using namespace KODI::AUDIO::OMNIPHONY;
   const bool big = rows != height;
+  const bool headphones = scene.active == BINAURAL;
   const Colour accent = CServiceBroker::GetGUI()->GetColorManager().GetColor("CB1Accent");
   std::fill(pixels.begin(), pixels.end(), 0);
   labels.clear();
   if (big)
   {
-    heading.Update("Omniphony");
-    const int x = 56;
-    for (auto off : {-1, 0})
+    heading.Update("");
+    LabelAt(91, 46, "Omniphony", white, 0, "CB1.InfoHero");
+    const int x = 58;
+    for (int off : {-1, 0})
     {
       Line(x-15, 38+off, x, 30+off, accent);
       Line(x, 30+off, x+15, 38+off, accent);
@@ -618,8 +922,11 @@ void Panel::Audio(const KODI::AUDIO::OMNIPHONY::Snapshot& scene,
       for (int dx : {-15, 0, 15})
         Line(x+dx+off, dx ? 38 : 46, x+dx+off, dx ? 54 : 62, accent);
     }
-    Line(20, 91, width-20, 91, grid);
-    Title(312, 46, Text(44802 + scene.active), muted);
+    for (int n = -2; n <= 2; ++n)
+      Line(x - (std::abs(n) == 2 ? 1 : 2), 38 + n, x + (std::abs(n) == 2 ? 1 : 2), 38 + n, accent);
+    Line(40, 91, width - 40, 91, grid);
+    Line(298, 30, 298, 60, grid);
+    Title(325, 46, Text(!scene.active ? 44802 : headphones ? 44821 : 44813), muted);
     Title(width-40, 46, signal.output, accent, XBFONT_RIGHT);
     Title(width-66-TextWidth(signal.output, "CB1.InfoLead"), 46,
           signal.input.empty() ? "" : signal.input + "    ›", muted, XBFONT_RIGHT);
@@ -627,7 +934,13 @@ void Panel::Audio(const KODI::AUDIO::OMNIPHONY::Snapshot& scene,
   else
   {
     Header(Objects);
-    Title(width-36, 27, Text(44816) + "   OK", white, XBFONT_RIGHT);
+    Title(width - 95, 27, Text(44816), white, XBFONT_RIGHT);
+    for (int dy = -15; dy <= 15; ++dy)
+    {
+      const int radius = int(std::sqrt(225 - dy * dy));
+      Line(width - 69 - radius, 28 + dy, width - 49 + radius, 28 + dy, 0xff344b60);
+    }
+    LabelAt(width - 59, 28, "OK", white, XBFONT_CENTER_X, "CB1.InfoCaption");
   }
   if (!scene.active)
   {
@@ -635,171 +948,181 @@ void Panel::Audio(const KODI::AUDIO::OMNIPHONY::Snapshot& scene,
     LabelAt(width/2, rows/2 + 58, Text(44818), muted, XBFONT_CENTER_X);
     return;
   }
-  const int head = big ? 135 : 79;
-  const int base = big ? 352 : 241;
-  const int objX = big ? 831 : 573;
-  const int speakerX = big ? 1299 : 1005;
-  const int bottom = big ? 601 : 266;
+  const int count = static_cast<int>(scene.audible);
+  const int columns = std::max(1, (count + 9) / 10);
+  const bool dense = columns > 1;
+  const int head = big ? 135 : 78;
+  const int base = big ? 350 : 242;
+  const int objX = big ? (dense ? 767 : 832) : 574;
+  const int speakerX = big ? (dense ? 1335 : 1310) : 1006;
+  const int objRight = speakerX - (big ? 67 : 53);
+  const int bottom = big ? 604 : 266;
   const int upper = big ? 177 : 105;
-  Line(objX-26, head-22, objX-26, bottom, grid);
-  Line(speakerX-26, head-22, speakerX-26, big ? 376 : bottom, grid);
-  Title(big ? 40 : 392, head, Text(44810));
-  const auto objectsLabel = Text(scene.audible == 1 ? 44834 : 44811);
+  const auto section = [&](int x, int y, const std::string& title)
+  {
+    LabelAt(x, y, title, white, 0, big ? "CB1.AnalyzerTitle" : "CB1.AnalyzerTab");
+  };
+  const int margin = big ? 35 : 27;
+  Line(objX - margin, head - 22, objX - margin, bottom, grid);
+  Line(speakerX - margin, head - 22, speakerX - margin, big ? 380 : bottom, grid);
+  section(big ? 40 : 393, head, Text(big && headphones ? 44835 : 44810));
+  const auto& objectsLabel = Text(count == 1 ? 44834 : 44811);
   if (big)
-    Title(objX-60, head, std::to_string(scene.audible) + " " + objectsLabel, accent, XBFONT_RIGHT);
+    LabelAt(objX - 69, head, std::to_string(count) + " " + objectsLabel, accent, XBFONT_RIGHT,
+            "CB1.AnalyzerTab");
   else
   {
-    LabelAt(392, 152, std::to_string(scene.audible), accent, 0, "CB1.AnalyzerTitle");
-    LabelAt(392, 186, objectsLabel);
+    LabelAt(393, 155, std::to_string(count), accent, 0, "CB1.ObjectCount");
+    LabelAt(393, 195, objectsLabel);
   }
-  auto project = [=](float x,float y,float z) {
-    const float u = .5f + .335f*x - .151f*y;
-    const float v = .50f - .074f*x - .208f*y - .214f*z;
-    return std::pair{int((big ? 66 : 42) + u*(big ? 660 : 308)),
-                     int((big ? 164 : 58) + v*(big ? 438 : 207))};
-  };
-  auto segment = [&](Position a, Position b, Colour value, int dash = 0) {
-    auto [x,y] = project(a.x,a.y,a.z);
-    auto [u,v] = project(b.x,b.y,b.z);
-    Line(x,y,u,v,value,dash);
-  };
-  auto dot = [&](int x, int y, int r, Colour value) {
-    for (int i = -r; i <= r; ++i)
-      for (int j = -r; j <= r; ++j)
-        if (i*i+j*j <= r*r)
-          Pixel(x+i,y+j,value);
-  };
-  for (int i = 0; i <= 12; ++i)
+  const Room room{*this, big, dense ? 33 : 0, accent};
+  room.Draw(scene, history);
+
+  const auto value = [](float v)
   {
-    const float a = i / 6.f - 1.f;
-    segment({a,-1,-1},{a,1,-1},0xff304453);
-    segment({-1,a,-1},{1,a,-1},0xff304453);
-  }
-  for (float a : {-1.f,1.f})
-    for (float b : {-1.f,1.f})
+    return v > 0 ? StringUtils::FormatNumber(20.f * std::log10(v)) : std::string{"−∞"};
+  };
+  const auto bar = [](float v) { return (60.f + Level(v)) / 60.f; };
+  const auto gradient = [](float t, bool horizontal)
+  {
+    if (horizontal)
     {
-      segment({a,b,-1},{a,b,1},0xff608297);
-      segment({a,-1,b},{a,1,b},0xff608297);
-      segment({-1,a,b},{1,a,b},0xff608297);
+      if (t < .49f)
+        return Mix(0x60b6f1, 0x5ee7be, t / .49f);
+      if (t < .74f)
+        return Mix(0x5ee7be, 0xb4e885, (t - .49f) / .25f);
+      if (t < .89f)
+        return Mix(0xb4e885, 0xf2bf57, (t - .74f) / .15f);
+      return Mix(0xf2bf57, 0xff7374, (t - .89f) / .11f);
     }
-  for (int n=0; n<=90; ++n)
-  {
-    const float z = .08f + n*.008f;
-    segment({-.68f,1,z},{.68f,1,z}, n == 0 || n == 90 ? 0xff81a1ba : 0xff344d61);
-  }
-  for (int i=0; i< (scene.channels==6 ? 5 : 7); ++i)
-  {
-    const Position pos = std::array<Position,7>{{{-1,1,0},{1,1,0},{0,1,0},
-        {-1,0,0},{1,0,0},{-1,-1,0},{1,-1,0}}}[i];
-    auto [x,y] = project(pos.x,pos.y,pos.z);
-    const int r = big ? 9 : 4;
-    for (int n=-r;n<=r;n++)
-      Line(x+n,y-r,x+n,y+r,n == -r || n == r ? 0xffaacde2 : 0xff43647e);
-    Line(x-r,y-r,x+r,y-r,0xffa4cadc);
-    dot(x,y+1,r/2,0xff182c39);
-  }
-  auto [hx,hy] = project(0,0,0);
-  dot(hx,hy,big?10:5,accent);
-  dot(hx,hy,big?8:4,white);
-  std::vector<const OrenderObject*> objects;
-  for (size_t i=0;i<scene.count;++i)
+    if (t < .46f)
+      return Mix(0x468ec3, 0x55d8bf, t / .46f);
+    if (t < .73f)
+      return Mix(0x55d8bf, 0x96ed85, (t - .46f) / .27f);
+    if (t < .92f)
+      return Mix(0x96ed85, 0xffb649, (t - .73f) / .19f);
+    return Mix(0xffb649, 0xed6e59, (t - .92f) / .08f);
+  };
+  section(objX, head, Text(44812));
+  LabelAt(objRight, head, Text(44815) + " · dBFS", muted, XBFONT_RIGHT);
+  const int gap = dense ? (columns > 3 ? 5 : 14) : 0;
+  const int colWidth = (objRight - objX + gap) / columns;
+  const int lines = std::max(8, (count + columns - 1) / columns);
+  const int first = big ? (dense ? 173 : 177) : (dense ? 101 : 104);
+  const int last = big ? (dense ? 369 : 365) : (dense ? 258 : 254);
+  if (!count)
+    LabelAt(objX, (base + upper) / 2, Text(scene.count ? 44819 : 44820));
+  int slot = 0;
+  for (size_t i = 0; i < scene.count; ++i)
   {
     const auto& o = scene.objects[i];
     if (!Audible(o))
       continue;
-    objects.push_back(&o);
-    auto pos = Coordinates(o);
-    for (float* f : {&pos.x,&pos.y,&pos.z})
-      *f = std::clamp(*f,-1.f,1.f);
-    auto [x,y] = project(pos.x,pos.y,pos.z);
-    const auto c = colours[o.id % colours.size()];
-    segment(pos,{pos.x,pos.y,-1},(c&0xffffff)|0x77000000,3);
-    const int r = big ? (scene.audible>25?5:7) : (scene.audible>25?3:4);
-    dot(x,y,r+3,(c&0xffffff)|0x44000000);
-    dot(x,y,r,c);
-    dot(x-1,y-1,big ? 2 : 1,white);
+    const int x = objX + (slot / lines) * colWidth;
+    const int y = first + (slot % lines) * (last - first) / (lines - 1);
+    ++slot;
+    const int right = x + colWidth - gap;
+    const int start = x + (dense ? (columns > 6 ? 8 : 11) : 26);
+    const int end = right - (dense ? (columns > 3 ? 0 : 49) : 67);
+    const int half = dense ? 2 : big ? 4 : 3;
+    room.Dot({float(x + (dense ? 3 : 6)), float(y), 0}, dense ? 3 : big ? 5 : 4,
+             colours[o.id % colours.size()]);
+    const float mark = bar(history.trails[i].peak.value);
+    const int pos = start + int((end - start) * bar(o.peak));
+    const int tick = std::min(end - 2, start + int((end - start) * mark));
+    for (int dx = start; dx < end; ++dx)
+    {
+      const float t = float(dx - start) / (end - start);
+      const Colour track = t < .76f ? Mix(0x203646, 0x333d36, (t - .65f) / .11f)
+                                     : Mix(0x333d36, 0x443236, (t - .76f) / .24f);
+      const bool peak = mark > 0 && (dx == tick || dx == tick + 1);
+      const auto c = peak ? white : dx < pos ? gradient(t, true) : track;
+      const int corner = std::max(0, half - std::min(dx - start, end - 1 - dx));
+      const int r = int(std::sqrt((half + .5f) * (half + .5f) - corner * corner));
+      Line(dx, y - r, dx, y + r, c);
+    }
+    if (columns <= 3)
+      LabelAt(right, y, value(o.peak), white, XBFONT_RIGHT,
+              dense ? "CB1.InfoBodyCompact" : "CB1.InfoLeadCompact");
   }
-  Title(objX,head,Text(44812));
-  LabelAt(speakerX-46,head,"dBFS",muted,XBFONT_RIGHT);
-  const auto value = [](float v){return v > .001f ? StringUtils::Format("{:.1f}",20.f*std::log10(v)) : std::string{"−∞"};};
-  const auto bar = [](float v){return (60.f+Level(v))/60.f;};
-  auto blend = [](float t) {
-    if (t >= .995f)
-      return 0xffff716cu;
-    if (t >= .90f)
-      return 0xffffc262u;
-    const auto p = std::clamp(t,0.f,1.f);
-    return 0xff000000u | (uint32_t(78+42*p) << 16) | (uint32_t(157+82*p) << 8) | uint32_t(230-65*p);
-  };
-  const int count = static_cast<int>(objects.size());
-  const int columns = std::max(1,(count+9)/10);
-  const int colWidth = (speakerX-46-objX)/columns;
-  const int lines = std::max(8,(count+columns-1)/columns);
-  if (!count)
-    LabelAt(objX,(base+upper)/2,Text(scene.count ? 44819 : 44820));
-  for (int i=0;i<count;i++)
+  const int right = big ? width - 40 : 1380;
+  const std::string layout = scene.channels == 8 ? " 7.1" : scene.channels == 6 ? " 5.1" : "";
+  section(speakerX, head,
+          headphones ? Text(big ? 44836 : 44821) : Text(44813) + (big ? layout : ""));
+  LabelAt(right, head, "dBFS", muted, XBFONT_RIGHT);
+  const Box meters{speakerX + (big ? 35 : 32), upper, right - 12, base};
+  for (int db : {0, -20, -40, -60})
+    Grid(meters, meters.Y(1.f + db / 60.f), std::to_string(db));
+  constexpr std::array<uint8_t, 8> order{0, 2, 1, 3, 4, 5, 14, 15};
+  int channel = 0;
+  for (const auto label : order)
   {
-    const auto& o = *objects[i];
-    const int x = objX + (i/lines)*colWidth;
-    const int y = upper + (i%lines)*(base+11-upper)/(lines-1);
-    const int length = colWidth - (columns == 1 ? 94 : columns>6 ? 12 : 28);
-    const int start = x+(columns>6?8:20);
-    const int end = start+std::max(3,length);
-    dot(x+4,y,columns>6?2:4,colours[o.id%colours.size()]);
-    const int pos = start+int((end-start)*bar(o.peak));
-    for (int dy=-(big?4:3);dy<=(big?4:3);++dy)
-      for(int dx=start;dx<end;dx++)
-        Pixel(dx,y+dy,dx<pos?blend(float(dx-start)/(end-start)):0xff293a45);
-    if (columns == 1)
-      LabelAt(speakerX-46,y,value(o.peak),white,XBFONT_RIGHT);
-  }
-  Title(speakerX,head,Text(scene.active == BINAURAL ? 44821 : 44813));
-  const int right = big ? width-40 : 1369;
-  LabelAt(right,head,"dBFS",muted,XBFONT_RIGHT);
-  const Box meters{speakerX+40,upper,right-8,base};
-  for (int db : {0,-20,-40,-60})
-    Grid(meters,meters.Y(1.f+db/60.f),std::to_string(db));
-  for (unsigned i=0;i<scene.channels;++i)
-  {
-    const int x = meters.X((i+.5f)/scene.channels);
-    const int radius = std::min(big?20:12,(meters.r-meters.l)/int(scene.channels)/3);
+    const auto end = scene.labels.begin() + scene.channels;
+    const auto found = std::find(scene.labels.begin(), end, label);
+    if (found == end)
+      continue;
+    const size_t i = found - scene.labels.begin();
+    const int x = meters.X((channel++ + .5f) / scene.channels);
+    const int radius = std::min(big ? 14 : 12, (meters.r - meters.l) / int(scene.channels) / 4);
     const int at = meters.Y(bar(scene.levels[i]));
-    for (int y=upper+1;y<base;++y)
-      Line(x-radius,y,x+radius,y,y>=at?blend(float(base-y)/(base-upper)):0x662e4556);
-    if (at < base)
-      Line(x-radius,at,x+radius,at,white);
-    LabelAt(x,base+16,channels.at(scene.labels[i]),muted,XBFONT_CENTER_X);
+    for (int y = upper; y < base; ++y)
+      if (y >= at)
+        Line(x - radius, y, x + radius, y, gradient(float(base - y) / (base - upper), false));
+      else
+        for (int dx = x - radius; dx <= x + radius; ++dx)
+          room.Paint(dx, y, 0x99c4e0, .12f);
+    const int peak = meters.Y(bar(history.peaks[i].value));
+    if (peak < base)
+      for (int offset : {-1, 0})
+        Line(x - radius, peak + offset, x + radius, peak + offset, white);
+    LabelAt(x, base + 14, headphones ? Text(44837 + label) : channels[label], muted,
+            XBFONT_CENTER_X, "CB1.InfoCaption");
   }
   if (big)
-    Line(objX,395,width-40,395,grid);
+    Line(objX, 395, width - 40, 395, grid);
   else
-    Line(1397,57,1397,bottom,grid);
-  const int chartX = big ? objX : 1425;
-  const int labelY = big ? 427 : head;
-  const Box chart{chartX+43,big ? 463 : upper,width-40,big ? 576 : 219};
-  Title(chartX,labelY,Text(44814));
-  for (int db : {0,-20,-40,-60})
-    Grid(chart,chart.Y(1.f+db/60.f),std::to_string(db));
+    Line(1405, 57, 1405, bottom, grid);
+  const int chartX = big ? objX : 1432;
+  const int labelY = big ? 428 : head;
+  const Box chart{chartX + (big ? 35 : 32), big ? 463 : upper,
+                  big ? width - 54 : width - 33, big ? 576 : 217};
+  section(chartX, labelY, Text(44814));
+  if (!big)
+    LabelAt(width - 21, head, "dBFS", muted, XBFONT_RIGHT);
+  for (int db : {0, -20, -40, -60})
+    Grid(chart, chart.Y(1.f + db / 60.f), std::to_string(db));
   if (history.points.empty())
     return;
   const auto& latest = history.points.back();
   const int y = big ? labelY : 254;
-  LabelAt(big?width-210:chartX,y,Text(44815)+" "+value(latest.peak)+" dBFS",accent,
-          big ? XBFONT_RIGHT : 0);
-  LabelAt(width-40,y,"RMS "+value(latest.rms)+" dBFS",input,XBFONT_RIGHT);
-  for (int i=0;i<=5;++i)
-    LabelAt(chart.X(i*.2f),chart.b+14,i==5?"0":std::to_string(i-5)+" s",muted,XBFONT_CENTER_X);
+  const char* units = big ? " dBFS" : "";
+  constexpr Colour rms = 0xffa7dafa;
+  LabelAt(big ? width - 210 : chartX, y, Text(44815) + " " + value(latest.peak) + units,
+          accent, big ? XBFONT_RIGHT : 0);
+  LabelAt(width - (big ? 40 : 21), y, "RMS " + value(latest.rms) + units, rms, XBFONT_RIGHT);
+  for (int i = 0; i <= 5; ++i)
+    LabelAt(chart.X(i * .2f), chart.b + 14, i == 5 ? "0" : std::to_string(i - 5) + " s", muted,
+            !i ? 0 : i == 5 ? XBFONT_RIGHT : XBFONT_CENTER_X, "CB1.InfoBodyCompact");
+
+  const auto xAt = [&](unsigned t) { return chart.X(1.f - float(latest.time - t) / 5000.f); };
   auto prev = history.points.front();
-  auto xAt = [&](unsigned t){return chart.X(1.f-float(latest.time-t)/5000.f);};
   for (const auto& p : history.points)
   {
-    if (p.time-prev.time < 300)
+    if (p.time - prev.time < 300)
     {
-      Line(xAt(prev.time),chart.Y(bar(prev.peak)),xAt(p.time),chart.Y(bar(p.peak)),accent);
-      Line(xAt(prev.time),chart.Y(bar(prev.rms)),xAt(p.time),chart.Y(bar(p.rms)),input);
+      const int a = xAt(prev.time), b = xAt(p.time);
+      const int from = chart.Y(bar(prev.rms)), to = chart.Y(bar(p.rms));
+      for (int x = a; x < b; ++x)
+        for (int row = from + (to - from) * (x - a) / (b - a); row < chart.b; ++row)
+          room.Paint(x, row, rms, .02f + .24f * (chart.b - row) / (chart.b - chart.t));
+      room.Stroke({float(a), float(from), 0}, {float(b), float(to), 0}, rms, 1);
+      room.Stroke({float(a), float(chart.Y(bar(prev.peak))), 0},
+                  {float(b), float(chart.Y(bar(p.peak))), 0}, accent, 1);
     }
     prev = p;
   }
+  room.Dot({float(chart.r), float(chart.Y(bar(latest.rms))), 0}, 3, rms);
+  room.Dot({float(chart.r), float(chart.Y(bar(latest.peak))), 0}, 3, accent);
 }
 #endif
 

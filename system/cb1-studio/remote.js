@@ -33,9 +33,12 @@ const paths = {
   fwd10: 'M21.4 3.2v5h-5M21.1 8A9.85 9.85 0 1 0 20.9 16.8',
   power: 'M12 2v9M6 5a9 9 0 1 0 12 0',
   search: 'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15.2 15.2L21 21',
+  info: 'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M12 11v5m0-9v.5',
+  swap: 'M3 7h18l-5-5M21 17H3l5 5',
   infoTV: 'M4 3h16q2 0 2 2v11q0 2-2 2H4q-2 0-2-2V5q0-2 2-2M9 21h6M12 10v4M12 7h.01',
   dialogue: 'M5 3.5h14A2.5 2.5 0 0 1 21.5 6v9a2.5 2.5 0 0 1-2.5 2.5h-8L6 21v-3.5H5A2.5 2.5 0 0 1 2.5 15V6A2.5 2.5 0 0 1 5 3.5ZM7 8.5h10M7 12.5h6',
   library: 'M7 2.5h10M4.5 5.5h15M4.5 8.5h15A2.5 2.5 0 0 1 22 11v7.5a2.5 2.5 0 0 1-2.5 2.5h-15A2.5 2.5 0 0 1 2 18.5V11a2.5 2.5 0 0 1 2.5-2.5ZM10 12.25v5l4.5-2.5Z',
+  save: 'M5 3h11l5 5v13H3V3Zm2 0v6h9V3M7 21v-8h10v8',
   omniphony: 'M12 2 3 7v10l9 5 9-5V7L12 2Zm-9 5 9 5 9-5m-9 5v10',
   quick: 'M3 8h13l-3.5-3.5M21 16H8l3.5 3.5M3 16h.1M21 8h.1'
 };
@@ -57,7 +60,7 @@ function icon(key) {
 }
 function button(action, key, label, caption = false, extra = '') {
   return `<button type="button" data-do="${action}" title="${safe(label)}" aria-label="${safe(label)}" ${extra}>${
-    key ? icon(key) : ''}${caption || !key ? '<span>'+safe(label)+'</span>' : ''}</button>`;
+    key ? icon(key) : ''}${caption || !key ? '<span>'+safe(typeof caption === 'string' ? caption : label)+'</span>' : ''}</button>`;
 }
 const fmt = seconds => {
   const s = Math.max(0, Math.floor(seconds || 0));
@@ -85,6 +88,8 @@ const errors = {
   'mac-required': t('Enter the TV MAC address to wake it','Ajoutez l’adresse MAC de la TV pour la réveiller'),
   'tv-offline': t('TV unavailable','TV indisponible'),
   'analyzer-unavailable': t('Analyzer unavailable','Analyseur indisponible'),
+  'stale-settings':t('The default has changed. Check it and try again.','Le choix par défaut a changé. Vérifiez-le avant de réessayer.'),
+  'settings-error':t('Could not save the default.','Impossible d’enregistrer le choix par défaut.'),
   'invalid-request': t('Check the value','Vérifiez la valeur'),
   'service-unavailable': t('Check the CB1 Remote service in Kodi','Vérifiez le service CB1 Remote dans Kodi')
 };
@@ -149,6 +154,18 @@ async function post(payload) {
   if (!response.ok || !data.ok) throw Error(data.reason || 'disconnected');
   return data;
 }
+// Rendering uses the signed-in Studio session only on its own endpoint.
+async function studioAudio(payload) {
+  const response = await fetch('/cb1/api', {
+    method:'POST', credentials:'same-origin', cache:'no-store',
+    headers:{'Content-Type':'application/json',Authorization:''},
+    body:JSON.stringify(payload), signal:AbortSignal.timeout(6000)
+  });
+  if ([401,403].includes(response.status)) throw Error('login-required');
+  const data = await response.json();
+  if (!response.ok || !data.ok) throw Error(data.reason || 'disconnected');
+  return data;
+}
 // Kodi accepts one GUI request at a time, including the periodic player read.
 let ownerTail = Promise.resolve();
 function api(op, args = {}) {
@@ -157,6 +174,7 @@ function api(op, args = {}) {
   const next = ownerTail.then(() => {
     if (op === 'remoteState' && document.hidden) return;
     if (!active || (main.inert && op !== 'remoteState')) throw Error('disconnected');
+    if (op === 'omniStatus' || op === 'omniSet') return studioAudio(request);
     return post(request);
   });
   ownerTail = next.catch(() => {});
@@ -172,17 +190,20 @@ const labels = {
   library:t('Kodi library','Bibliothèque Kodi'), chapters:t('Chapters','Chapitres'),
   settings:t('Settings','Réglages'), tv:t('LG TV','TV LG'), fine:t('Fine adjustments','Réglages fins'),
   spaces:'CB1 Remote', audio:'Audio', subs:t('Subtitles','Sous-titres'), info:'Player Info',
+  render:t('Rendering','Rendu'), movieAudio:t('Rendering for this movie','Rendu pour ce film'),
   quick:'Quick Switch', analyzer:t('Signal Analyzer','Analyseur de signal'), omniphony:'Omniphony', close:t('Close','Fermer')
 };
-const tools = () => `<div class="tools">${button('info','infoTV',labels.info)}${
-  button('quick','quick',labels.quick)}${button('analyzer','analyzer',labels.analyzer)}${button('omniphony','omniphony',labels.omniphony)}</div>`;
+const hasRenderer = () => state.omniphony && !!player.audio?.length;
+const tools = () => `<div class="tools">${button('info',hasRenderer() ? 'info' : 'infoTV',labels.info,true)}${
+  button('quick',hasRenderer() ? 'swap' : 'quick',labels.quick,true)}${button('analyzer','analyzer',labels.analyzer,t('Analyzer','Analyseur'))}${
+  button('omniphony','omniphony',labels.omniphony,true)}</div>`;
 const wheel = () => `<div class="wheel" role="group" aria-label="Kodi">
   ${['up','right','down','left'].map((key,i) => button(key,key,t(
     ['Up','Right','Down','Left'][i],['Haut','Droite','Bas','Gauche'][i]))).join('')}
   ${button('ok','','OK')}</div>`;
 const transport = () => `<div class="transport">
-  ${button('minus10','back10','−10 s')}${button('stop','stop',t('Stop','Arrêter'))}
-  ${button('toggle','pause','Pause')}${button('plus10','fwd10','+10 s')}</div>`;
+  ${button('minus10','back10','−10 s',true)}${button('stop','stop',t('Stop','Arrêter'))}
+  ${button('toggle','pause','Pause')}${button('plus10','fwd10','+10 s',true)}</div>`;
 const navigation = (context = true) => button('back','back',labels.back,true)+
   button('home','home',labels.home,true)+(context ? button('context','more',t('Menu','Menu'),true) : '');
 const volumeBar = () => `<div class="volume">
@@ -196,7 +217,7 @@ function render() {
     <button class="brand" data-do="spaces"><span>CB1</span> Remote ${icon('chev')}</button>
     ${button('keyboard','kbd',labels.keyboard)}${button('settings','settings',labels.settings)}
     ${button('power','power',labels.tv,false,'hidden')}</header>
-    <article class="${player.playing ? 'movie' : 'idle'}">
+    <article class="${player.playing ? 'movie' : 'idle'}${hasRenderer() ? ' with-audio' : ''}">
     ${player.playing ? `<div class="art"><div>${icon('film')}</div></div>
       <div class="title"><h1></h1>${tools()}</div>
       <div class="timeline"><div class="line"><input type="range" min="0" step="1" aria-label="${t('Seek','Position')}"><div></div></div>
@@ -206,7 +227,8 @@ function render() {
     </article>
     ${volumeBar()}
     <nav>${libraryKey()}${player.playing ? button('pad','remote',labels.pad,true)+
-      button('tracks','dialogue',labels.tracks,true) : navigation(false)}
+      (hasRenderer() ? button('tracks','adjust',t('Tracks and audio rendering','Pistes et rendu audio'),true) :
+        button('tracks','dialogue',labels.tracks,true)) : navigation(false)}
     ${button('tv','screen',labels.tv,true,'hidden')}</nav>`;
   if (player.playing) {
     $('.title h1').textContent = player.title || 'Kodi';
@@ -334,11 +356,16 @@ function openSheet(name, push = true) {
 let trackTab = 'audio';
 function tracks() {
   const keys = ['audio','subs'];
+  if (hasRenderer()) keys.push('render');
+  else if (trackTab === 'render') trackTab = player.audio.length ? 'audio' : 'subs';
   const tabs = keys.map(key => button('tracksTab-'+key,'',labels[key],false,
     'aria-pressed="'+(trackTab === key)+'"')).join('');
   return '<div class="segments">'+tabs+'</div>'+keys.map(key => {
+    const hidden = key === trackTab ? '' : 'hidden';
+    if (key === 'render') return `<div data-track="render" ${hidden}>…</div>`;
     const audio = key === 'audio', items = audio ? player.audio : player.subtitles;
-    return `<div data-track="${key}" ${key === trackTab ? '' : 'hidden'}>${audio ? '' : row('subOff',t('Off','Désactivés'))}
+    return `<div data-track="${key}" ${hidden}>${
+      audio ? (hasRenderer() ? button('movieAudio','adjust',labels.movieAudio,true) : '') : row('subOff',t('Off','Désactivés'))}
       ${items.map(item => row(key+'-'+item.index,item.name,[item.language,item.codec,
         item.channels && item.channels+' ch',item.forced && t('Forced','Forcés'),item.sdh && 'SDH'].filter(Boolean).join(' · '))).join('')}
       ${items.length ? `<div class="row">${t('Delay','Décalage')}${button(key+'Earlier','less','−')}
@@ -360,6 +387,73 @@ function syncTracks() {
     const text = Math.round(delay*1000)+' ms';
     if (output.textContent !== text) output.textContent = text;
   });
+}
+const renderers = ['Kodi',t('Omniphony · Speakers','Omniphony · Enceintes'),t('Omniphony · Headphones','Omniphony · Casque')];
+function rendererControls(info) {
+  const {active,requested,busy,switchable,output} = info;
+  const waiting = t('Waiting for audio','En attente du signal audio');
+  if (info.serial !== player.serial || !info.input) return '<p>'+waiting+'</p>';
+  const locked = busy || !switchable;
+  const formats = [active === 0 && state.passthrough ? 'Passthrough' : 'PCM / Passthrough',
+    ({6:'PCM 5.1',8:'PCM 7.1'})[info.roomChannels] || 'PCM', 'PCM 2.0'];
+  const choices = [0,2,1].map(mode => `<button data-do="renderer-${mode}" aria-pressed="${active === mode}"
+    ${locked ? 'disabled' : ''}><span>${renderers[mode]}</span><small>${
+      safe(mode === active && output && !state.passthrough ? output : formats[mode])}</small></button>`).join('');
+  const note = busy ? waiting : info.reason ? t('Omniphony unavailable · Kodi is handling audio','Omniphony indisponible · Kodi assure le rendu audio') :
+    !switchable ? t('This playback cannot switch audio renderer.','Impossible de changer le rendu audio pendant cette lecture.') : '';
+  const row = (label,value) => `<div class="render-line"><span>${label}</span><b>${safe(value)}</b></div>`;
+  const correction = active === 1 ? row(t('Room correction','Correction de pièce'),
+    info.room ? t('Active','Active') : t('Inactive','Inactive')) : '';
+  const actions = active === info.default || busy || active !== requested ?
+    row(t('Default choice','Choix par défaut'),renderers[info.default]) :
+    button('renderer-save','save',t('Use as default','Utiliser par défaut'),true)+
+    (switchable ? button('renderer-reset','',t('Return to ','Revenir à ')+renderers[info.default]) : '');
+  const device = active === 1 && info.roomDevice;
+  const signal = [device,active === 0 && state.passthrough && 'Passthrough',output].filter(Boolean).join(' · ');
+  return row(t('Only for this movie','Ce film uniquement'),info.input)+choices+
+    (note ? '<p role="status">'+note+'</p>' : '')+correction+
+    row(t('Output','Sortie'),signal || '—')+'<div class="render-actions">'+actions+'</div>';
+}
+
+async function syncRenderer(action) {
+  const panel = $('[data-track=render]');
+  if (!panel || panel.hidden || panel.inert || document.hidden) return;
+  if (!action && panel.denied) return;
+  const write = action && action !== 'retry';
+  if (!write && panel.reading) return;
+  let args;
+  if (write) {
+    const info = panel.info;
+    if (!info || info.serial !== player.serial) return;
+    args = action === 'save' ? {scope:'default',expected:info.default,mode:info.active} :
+      {scope:'movie',serial:info.serial,mode:action === 'reset' ? info.default : +action};
+    panel.inert = true;
+  } else panel.reading = true;
+  try {
+    const info = await api(write ? 'omniSet' : 'omniStatus',args);
+    if (!panel.isConnected || panel.hidden || (!write && panel.inert)) return;
+    panel.info = info;
+    panel.denied = false;
+    const html = rendererControls(info);
+    if (html !== panel.markup) {
+      panel.innerHTML = html;
+      panel.markup = html;
+    }
+  } catch (error) {
+    if (!panel.isConnected || panel.hidden || (!write && panel.inert)) return;
+    panel.info = panel.markup = null;
+    panel.denied = error.message === 'login-required';
+    panel.innerHTML = (panel.denied ?
+      `<a href="/cb1/">${t('Sign in to CB1 Studio','Se connecter à CB1 Studio')}${icon('right')}</a>` :
+      '<p>'+t('Audio rendering unavailable','Rendu audio indisponible')+'</p>')+
+      button('renderer-retry','refresh',t('Refresh','Actualiser'),true);
+    if (write && !panel.denied) report(error);
+  } finally {
+    if (write) {
+      panel.inert = false;
+      schedule(120);
+    } else panel.reading = false;
+  }
 }
 function libraryCover(src) {
   const valid = typeof src === 'string' && /^data:image\/jpeg;base64,[a-zA-Z0-9+/]+=*$/.test(src);
@@ -688,12 +782,23 @@ async function action(key) {
   if (key === 'mute') return volume('mute',!vol.muted);
   if (key === 'upVol' || key === 'downVol')
     return volume('volume',Math.max(0,Math.min(100,Math.round(vol.volume)+(key === 'upVol' ? 1 : -1))));
+  if (key === 'movieAudio') return action('tracksTab-render');
   if (type === 'tracksTab') {
     trackTab = index;
-    each('[data-track]',panel => panel.hidden = panel.dataset.track !== index);
+    each('[data-track]',panel => {
+      panel.hidden = panel.dataset.track !== index;
+      if (panel.hidden && panel.dataset.track === 'render') {
+        panel.info = panel.markup = null;
+        panel.denied = false;
+        panel.textContent = '…';
+      }
+    });
     each('.tracks .segments button',b => b.setAttribute('aria-pressed',String(b.dataset.do === key)));
+    body.scrollTop = 0;
+    if (index === 'render') return syncRenderer();
     return;
   }
+  if (type === 'renderer') return syncRenderer(index);
   if (type === 'pictureStep') {
     const input = $(`input[data-control="${index}"]`);
     if (!input || input.disabled) return;
@@ -825,7 +930,7 @@ async function poll() {
     const data = await api('remoteState');
     if (!active || document.hidden || !data) return;
     sampledAt = performance.now();
-    const old = player;
+    const old = player, hadRenderer = hasRenderer();
     state = data;
     const palette = ['Vert', 'Ink', 'Altair', 'Frost', 'Boreal'][data.palette] || 'Ink';
     if (document.documentElement.dataset.palette !== palette) {
@@ -834,7 +939,7 @@ async function poll() {
         getComputedStyle(document.documentElement).getPropertyValue('--bar').trim() || '#14171c';
     }
     player = state.player;
-    const key = JSON.stringify([player.playing,player.serial,player.title,player.chapters?.length]);
+    const key = JSON.stringify([player.playing,player.serial,player.title,player.chapters?.length,hasRenderer()]);
     if (key !== titleKey) {
       if (['pad','chapters','item'].some(page => screen === page || trail.includes(page)) ||
           (screen === 'tracks' && (!player.playing || player.serial !== old.serial))) closeSheet();
@@ -853,9 +958,10 @@ async function poll() {
     }
     if (screen === 'tracks') {
       // Preserve the pressed button and scroll position across playback updates.
-      if (JSON.stringify(old.audio) !== JSON.stringify(player.audio) ||
+      if (hadRenderer !== hasRenderer() || JSON.stringify(old.audio) !== JSON.stringify(player.audio) ||
           JSON.stringify(old.subtitles) !== JSON.stringify(player.subtitles)) rerender();
       else syncTracks();
+      if (trackTab === 'render') syncRenderer();
     }
     if (Date.now() >= nextTV) {
       nextTV = Date.now()+(tv.pending ? 900 : paired() ? 5000 : 30000);

@@ -915,7 +915,15 @@ function startStudio() {
     }
     showPage(to);
   }
-  const audioPage=window.CB1Audio?.($('omniphony'),api,t,notice);
+  const audioPage=window.CB1Audio?.($('omniphony'),api,t,notice,{
+    localise:item=>localizedSetting(item),label:playbackSettingLabel,control,parse:playbackSettingValue,
+    output:a=>{
+      const sink=state.audioOutput;
+      if(!a.output||String(state.player?.serial)!==String(a.serial)||!sink||a.output!==sink.codec)
+        return a.output;
+      return studioOutputSummary(state,t,languageTag).audio||a.output;
+    }
+  });
   function showPage(to){
     if(page==='editor'&&to!=='editor'){
       guardEditorTransition();if(live)throw Error('Restore Live Edit before leaving the profile.');

@@ -29714,3 +29714,19 @@ msgstr ""
 msgctxt "#44834"
 msgid "active object"
 msgstr ""
+
+msgctxt "#44835"
+msgid "Virtual scene"
+msgstr ""
+
+msgctxt "#44836"
+msgid "Headphone output"
+msgstr ""
+
+msgctxt "#44837"
+msgid "L"
+msgstr ""
+
+msgctxt "#44838"
+msgid "R"
+msgstr ""

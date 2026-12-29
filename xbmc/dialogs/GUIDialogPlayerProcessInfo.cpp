@@ -167,6 +167,10 @@ void CGUIDialogPlayerProcessInfo::AllocResources(bool forceLoad)
     CB1::LoadTabFont("CB1.AnalyzerTab", 21, face, resolution);
     g_fontManager.LoadTTF("CB1.AnalyzerTitle", face, 0xfff4f6f6, 0, 24, FONT_STYLE_BOLD, false,
                           1.0f, 1.0f, &resolution);
+#ifdef CB1_HAS_OMNIPHONY
+    g_fontManager.LoadTTF("CB1.ObjectCount", face, 0xfff4f6f6, 0, 44, FONT_STYLE_BOLD, false,
+                          1.0f, 1.0f, &resolution);
+#endif
     g_fontManager.LoadTTF("CB1.InfoMetric", face, 0xfff4f6f6, 0, 26, FONT_STYLE_BOLD, false,
                           1.0f, 1.0f, &resolution);
     g_fontManager.LoadTTF("CB1.InfoHero", face, 0xfff4f6f6, 0, 32, FONT_STYLE_BOLD, false,
