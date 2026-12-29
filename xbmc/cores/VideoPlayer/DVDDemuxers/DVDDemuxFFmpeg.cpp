@@ -2186,6 +2186,15 @@ CDemuxStream* CDVDDemuxFFmpeg::AddStream(int streamIdx)
 #endif
   if (pStream && pStream->discard != AVDISCARD_ALL)
   {
+#ifdef HAVE_LIBBLURAY
+    // libbluray draws menu graphics. Probing their PES as audio can stall menu startup.
+    if (m_pInput->IsStreamType(DVDSTREAM_TYPE_BLURAY) &&
+        HDMV_PID_IG_FIRST <= pStream->id && pStream->id <= HDMV_PID_IG_LAST)
+    {
+      pStream->discard = AVDISCARD_ALL;
+      return nullptr;
+    }
+#endif
     // Video (mp4) from GoPro cameras can have a 'meta' track used for a file repair containing
     // 'fdsc' data, this is also called the SOS track.
     if (pStream->codecpar->codec_tag == MKTAG('f','d','s','c'))

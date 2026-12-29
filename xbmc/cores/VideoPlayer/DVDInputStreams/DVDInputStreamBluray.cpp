@@ -2168,7 +2168,12 @@ bool CDVDInputStreamBluray::OnMenu()
 
 bool CDVDInputStreamBluray::OnTopMenu()
 {
-  return m_bd && m_navmode && bd_menu_call(m_bd, -1) > 0;
+  if (!m_bd || !m_navmode)
+    return false;
+
+  // Calling a non-existent top menu can terminate first-play playback.
+  const BLURAY_DISC_INFO* info = bd_get_disc_info(m_bd);
+  return (!info || info->num_titles != 0) && bd_menu_call(m_bd, -1) > 0;
 }
 
 bool CDVDInputStreamBluray::OnPopupMenu()
