@@ -123,9 +123,23 @@ start = source.index('static bool UseAV1HDR10Base')
 helper = source[start:source.index('\n}', start) + 2]
 start = source.index('        if (hdr->el_spatial_resampling_filter_flag')
 tag = source[start:source.index('\n#ifdef', start)]
+xbmc = Path(__file__).resolve().parents[1] / 'xbmc'
+log = (xbmc / 'utils/DVBridgeDiagnosticLog.h').read_text()
+start = log.index('inline void DiagnosticStartup(')
+startup = log[start:log.index('\n}', start) + 2]
 test = r"""
+#include "utils/DVBridgeDiagnosticState.h"
 #include <cassert>
+#include <mutex>
 #include <string>
+namespace DVBRIDGE {
+std::mutex diagnosticMutex;
+DiagnosticSession diagnosticSession;
+uint64_t diagnosticGeneration = 2;
+constexpr int LOGINFO = 1;
+void WriteDiagnosticLocked(auto...) {}
+@STARTUP@
+}
 enum { AV_CODEC_ID_AV1, AV_CODEC_ID_HEVC, AVCOL_PRI_BT2020, AVCOL_TRC_SMPTE2084,
        AVCOL_SPC_BT2020_NCL, AVCOL_RANGE_MPEG, AV_FRAME_DATA_DOVI_METADATA };
 enum AVPixelFormat { AV_PIX_FMT_NONE, P010, YUV420P };
@@ -166,6 +180,21 @@ int main()
   };
   const auto base = [&] { return UseAV1HDR10Base(m_hints, &frame, AV_PIX_FMT_NONE); };
   assert(base() && tag().empty());
+  using namespace DVBRIDGE;
+  auto& session = diagnosticSession;
+  session.Candidate(0);
+  DiagnosticStartup(2, 8, "av1-hdr10-base", false, 0);
+  assert(!session.WaitDue(5000) && !session.Admit(6000, DiagnosticEvent::Final));
+  assert(!session.FirstPresented() && std::string(session.Stage()) == "av1-hdr10-base");
+  session.Observe(7000, 8, 1, 8, 9, "gpu-pending", true, false);
+  DiagnosticStartup(2, 9, "av1-hdr10-base", false, 0);
+  assert(session.WaitDue(12000) && session.Presented(8));
+  assert(session.FirstPresented() && session.Admit(13000, DiagnosticEvent::Final));
+  session.Open();
+  session.Candidate(0);
+  DiagnosticStartup(1, 7, "av1-hdr10-base", false, 0);
+  DiagnosticStartup(2, 9, "base-decoded", true, 0);
+  assert(session.WaitDue(5000));
   assert(!UseAV1HDR10Base(m_hints, &frame, YUV420P));
   dovi->disable_residual_flag=true; assert(!base() && tag().empty());
   dovi->disable_residual_flag=false; dovi->mel=true; assert(!base());
@@ -181,6 +210,7 @@ int main()
 """
 with tempfile.TemporaryDirectory() as directory:
     binary = Path(directory) / 'av1-base'
-    subprocess.run(['c++', '-std=c++20', '-x', 'c++', '-', '-o', binary],
-                   input=test.replace('@HELPER@', helper).replace('@TAG@', tag), text=True, check=True)
+    test = test.replace('@HELPER@', helper).replace('@TAG@', tag).replace('@STARTUP@', startup)
+    subprocess.run(['c++', '-std=c++20', '-I', str(xbmc), '-x', 'c++', '-', '-o', binary],
+                   input=test, text=True, check=True)
     subprocess.run([binary], check=True)

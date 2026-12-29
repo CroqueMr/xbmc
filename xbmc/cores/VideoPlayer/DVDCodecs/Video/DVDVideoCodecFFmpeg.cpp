@@ -1975,6 +1975,10 @@ bool CDVDVideoCodecFFmpeg::GetPictureCommon(VideoPicture* pVideoPicture)
   pVideoPicture->hdrType = m_hints.hdrType;
   if (m_av1HDR10Base)
   {
+#ifdef HAVE_DVBRIDGE
+    if (m_dvNativeOutput)
+      ReportDVStartup(1, "av1-hdr10-base");
+#endif
     pVideoPicture->hdrType = StreamHdrType::HDR_TYPE_HDR10;
     pVideoPicture->color_primaries = m_pFrame->color_primaries;
     pVideoPicture->m_originalColorPrimaries = m_pFrame->color_primaries;
