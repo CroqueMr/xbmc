@@ -306,6 +306,21 @@ void CVideoPlayerAudio::Process()
       timeout = pendingSink ? 10ms : 0ms;
     }
 
+#ifdef CB1_HAS_OMNIPHONY
+    // At EOF there are no new submissions to clock the last buffered
+    // meters. Keep watching the sink while the rest of the film drains.
+    if (!m_paused && m_speed == DVD_PLAYSPEED_NORMAL &&
+        m_syncState == IDVDStreamPlayer::SYNC_INSYNC && m_pAudioCodec &&
+        m_pAudioCodec->IsOmniphony())
+    {
+      auto* omni = dynamic_cast<CDVDAudioCodecOmniphony*>(m_pAudioCodec.get());
+      if (omni && omni->HasMeterTail())
+      {
+        omni->PresentMeters(m_audioSink.GetDelay() / DVD_TIME_BASE);
+        timeout = std::min(timeout, 10ms);
+      }
+    }
+#endif
     MsgQueueReturnCode ret = m_messageQueue.Get(pMsg, timeout, priority);
 
     onlyPrioMsgs = false;
@@ -364,6 +379,10 @@ void CVideoPlayerAudio::Process()
       if (pts > m_audioClock - delay + 0.5 * DVD_TIME_BASE)
       {
         m_audioSink.Flush();
+#ifdef CB1_HAS_OMNIPHONY
+        if (auto* omni = dynamic_cast<CDVDAudioCodecOmniphony*>(m_pAudioCodec.get()))
+          omni->ResetMeters();
+#endif
       }
       m_audioClock = pts + delay;
       if (m_speed != DVD_PLAYSPEED_PAUSE)
@@ -660,6 +679,10 @@ bool CVideoPlayerAudio::ProcessDecoderOutput(DVDAudioFrame &audioframe)
       m_audioSink.Drain();
 
     m_audioSink.Destroy(false);
+#ifdef CB1_HAS_OMNIPHONY
+    if (auto* omni = dynamic_cast<CDVDAudioCodecOmniphony*>(m_pAudioCodec.get()))
+      omni->ResetMeters();
+#endif
 
     if (!m_audioSink.Create(audioframe, m_streaminfo.codec, m_synctype == SYNC_RESAMPLE))
     {

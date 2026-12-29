@@ -9,6 +9,33 @@
 
 namespace KODI::AUDIO::OMNIPHONY
 {
+// Combine PCM energy over all samples and preserve even a very short
+// peak. Never associate one object's peak with another object or pose.
+template<class Frame>
+void MergePeaks(Frame& kept, const Frame& next, uint64_t previous, uint32_t samples)
+{
+  const double energy = double(kept.rms) * kept.rms * previous +
+                        double(next.rms) * next.rms * samples;
+  kept.rms = static_cast<float>(std::sqrt(energy / (previous + samples)));
+  for (size_t i = 0; i < kept.levels.size(); ++i)
+    kept.levels[i] = std::max(kept.levels[i], next.levels[i]);
+  kept.audible = 0;
+  for (uint32_t i = 0; i < std::min(kept.count, next.count); ++i)
+  {
+    auto& object = kept.objects[i];
+    const auto& candidate = next.objects[i];
+    if (object.id == candidate.id &&
+        (candidate.peak > object.peak || (object.muted && !candidate.muted)))
+      object = candidate;
+  }
+  for (uint32_t i = 0; i < kept.count; ++i)
+  {
+    const auto& object = kept.objects[i];
+    if (!object.muted && object.peak > .00001f && object.gain_db > -128.f)
+      ++kept.audible;
+  }
+}
+
 // The sink already knows how much PCM is still queued. Advance only on
 // accepted frames so pause, buffering and playback speed need no wall clock.
 template<class Frame>
@@ -22,7 +49,11 @@ public:
     m_received = 0;
   }
 
-  const Frame* Submit(const Frame& frame, uint32_t samples, uint32_t rate, double delay)
+  bool Empty() const { return m_count == 0; }
+
+  using Accumulate = void (*)(Frame&, const Frame&, uint64_t, uint32_t);
+  const Frame* Submit(const Frame& frame, uint32_t samples, uint32_t rate, double delay,
+                      Accumulate accumulate = nullptr)
   {
     if (!rate || !samples || !std::isfinite(delay) || delay < 0 || delay > 1)
     {
@@ -39,7 +70,22 @@ public:
         Pop();
       At(m_count++) = {bucket, m_received, frame};
     }
+    else if (accumulate)
+    {
+      Block& existing = At(m_count - 1);
+      accumulate(existing.frame, frame, m_received - existing.sample, samples);
+    }
     m_received += samples;
+    return Advance(rate, delay);
+  }
+
+  const Frame* Advance(uint32_t rate, double delay)
+  {
+    if (!rate || !std::isfinite(delay) || delay < 0 || delay > 1)
+    {
+      Clear();
+      return nullptr;
+    }
     const auto queued = static_cast<uint64_t>(std::llround(delay * rate));
     if (queued > m_received)
       return nullptr;

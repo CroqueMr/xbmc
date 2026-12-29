@@ -461,11 +461,33 @@ void CDVDAudioCodecOmniphony::Monitor(size_t offset, size_t frames)
     Publish(m_track, m_live);
 }
 
+void CDVDAudioCodecOmniphony::ResetMeters()
+{
+  if (!m_meters.Empty())
+  {
+    m_meters.Clear();
+    ++m_live.generation;
+    m_live.sequence = 0;
+    Snapshot blank = m_live;
+    blank.rms = 0;
+    blank.count = blank.audible = 0;
+    blank.levels.fill(0);
+    Publish(m_track, blank);
+  }
+}
+
+void CDVDAudioCodecOmniphony::PresentMeters(double queuedSeconds)
+{
+  if (const auto* due = m_meters.Advance(m_live.rate, queuedSeconds))
+    Publish(m_track, *due);
+}
+
 void CDVDAudioCodecOmniphony::Submitted(uint32_t samples, double queuedSeconds)
 {
   if (m_listening && !m_bypass)
   {
-    if (const auto* due = m_meters.Submit(m_live, samples, m_live.rate, queuedSeconds))
+    if (const auto* due = m_meters.Submit(m_live, samples, m_live.rate, queuedSeconds,
+                                           MergePeaks<Snapshot>))
       Publish(m_track, *due);
   }
 }
