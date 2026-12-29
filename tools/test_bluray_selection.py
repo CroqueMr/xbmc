@@ -4,6 +4,39 @@ from test_bluray_menu import PLAYER, run_cpp
 
 
 class BluraySelection(unittest.TestCase):
+    def test_switch_from_sidecar_during_hold(self):
+        player = (PLAYER / "VideoPlayer.cpp").read_text()
+        start = player.index("if (stream && bluray.DeferStreamSelection(false,")
+        end = player.index("if (stream && bluray.SetActiveSubtitleStream(", start)
+        run_cpp(r"""
+#include <cassert>
+#include <initializer_list>
+struct Track {int source=0, dvdNavId=0x1200;} m_CurrentSubtitle;
+bool IsExternalSubtitleSource(int source){return source==1;}
+bool shown;
+void CloseStream(Track& track, bool drain){assert(!drain); track.source=-1;}
+void SetSubtitleVisibleInternal(bool value){shown=value;}
+struct Disc {bool hold; bool DeferStreamSelection(bool,int,bool){return hold;}};
+bool dispatch(Disc bluray, Track* stream, bool visible){
+  do {
+""" + player[start:end] + r"""
+    return false;
+  } while(false);
+  return true;
+}
+int main(){
+  Track track;
+  for(bool visible:{false,true}){
+    shown=!visible; m_CurrentSubtitle.source=1;
+    assert(!dispatch({false},&track,visible) && m_CurrentSubtitle.source==1);
+    assert(!dispatch({true},nullptr,visible) && m_CurrentSubtitle.source==1);
+    assert(dispatch({true},&track,visible) && m_CurrentSubtitle.source==-1 && shown==visible);
+    m_CurrentSubtitle.source=0;
+    assert(dispatch({true},&track,visible) && m_CurrentSubtitle.source==0);
+  }
+}
+""")
+
     def test_request_survives_only_its_handover(self):
         path = PLAYER / "DVDInputStreams/DVDInputStreamBluray"
         cpp = path.with_suffix(".cpp").read_text()

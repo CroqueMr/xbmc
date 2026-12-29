@@ -4309,7 +4309,15 @@ void CVideoPlayer::HandleMessages()
             CDemuxStream* stream = m_pDemuxer->GetStream(st.demuxerId, st.id);
             const bool visible = restoreVisibility.value_or(m_VideoPlayerVideo->IsSubtitleEnabled());
             if (stream && bluray.DeferStreamSelection(false, stream->dvdNavId, visible))
+            {
+              // Otherwise the sidecar survives the demux reopen and masks the chosen disc track.
+              if (IsExternalSubtitleSource(m_CurrentSubtitle.source))
+              {
+                CloseStream(m_CurrentSubtitle, false);
+                SetSubtitleVisibleInternal(visible);
+              }
               continue;
+            }
             if (stream && bluray.SetActiveSubtitleStream(stream->dvdNavId, visible))
               m_dvd.iSelectedSPUStream = stream->dvdNavId;
           }
