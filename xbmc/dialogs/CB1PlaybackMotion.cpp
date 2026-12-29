@@ -108,6 +108,8 @@ void CB1::PanelMotion::Process(CGUIWindow& window, unsigned int now)
     skin.border = CRect(30, 30, 30, 30);
     m_surface.reset(CGUITexture::CreateTexture(m_origin.x1, m_origin.y1, m_origin.Width(),
                                                m_origin.Height(), skin));
+    if (m_surface)
+      m_surface->SetDiffuseColor(0xffcccccc);
     m_start = now;
   }
 

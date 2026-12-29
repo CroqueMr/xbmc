@@ -194,6 +194,13 @@ void CGUIDialogPlayerProcessInfo::AllocResources(bool forceLoad)
 bool CGUIDialogPlayerProcessInfo::OnMessage(CGUIMessage& message)
 {
 #ifdef HAVE_DVBRIDGE
+  if (message.GetMessage() == GUI_MSG_WINDOW_INIT && message.GetStringParam() == "omniphony")
+  {
+    const bool initialized = CGUIDialog::OnMessage(message);
+    if (initialized)
+      ShowScope(true, true, true);
+    return initialized;
+  }
   if (message.GetMessage() == GUI_MSG_WINDOW_INIT && DVBRIDGE::OverlayDebugEnabled())
   {
     const auto begin = DVBRIDGE::OverlayClock::now();

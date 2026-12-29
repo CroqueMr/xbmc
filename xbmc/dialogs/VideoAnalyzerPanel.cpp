@@ -1032,13 +1032,15 @@ void Panel::Audio(const KODI::AUDIO::OMNIPHONY::Snapshot& scene,
     return;
   }
   const int count = static_cast<int>(scene.audible);
-  const int slots = static_cast<int>(history.objectSlots);
-  const int columns = std::max(1, (slots + 9) / 10);
+  // Reserve the room once per stream, but only divide the meter area
+  // when the audible objects actually need another column.
+  const bool wide = history.objectSlots > 10;
+  const int columns = std::max(1, (count + 9) / 10);
   const bool dense = columns > 1;
   const int head = big ? 135 : 78;
   const int base = big ? 350 : 242;
-  const int objX = big ? (dense ? 767 : 832) : 574;
-  const int speakerX = big ? (dense ? 1335 : 1310) : 1006;
+  const int objX = big ? (wide ? 767 : 832) : 574;
+  const int speakerX = big ? (wide ? 1335 : 1310) : 1006;
   const int objRight = speakerX - (big ? 67 : 53);
   const int bottom = big ? 604 : 266;
   const int upper = big ? 177 : 105;
@@ -1063,7 +1065,7 @@ void Panel::Audio(const KODI::AUDIO::OMNIPHONY::Snapshot& scene,
     LabelAt(393, 155, std::to_string(count), accent, 0, "CB1.ObjectCount");
     LabelAt(393, 195, objectsLabel);
   }
-  const Room room{*this, big, dense ? 33 : 0, accent};
+  const Room room{*this, big, wide ? 33 : 0, accent};
   if (big && layoutView)
     room.Layout(scene, (40 + objX - 70) / 2);
   else
@@ -1098,7 +1100,7 @@ void Panel::Audio(const KODI::AUDIO::OMNIPHONY::Snapshot& scene,
   LabelAt(objRight, head, Text(44815) + " · dBFS", muted, XBFONT_RIGHT);
   const int gap = dense ? (columns > 3 ? 5 : 14) : 0;
   const int colWidth = (objRight - objX + gap) / columns;
-  const int lines = std::max(8, (slots + columns - 1) / columns);
+  const int lines = dense ? 10 : std::clamp(count, 8, 10);
   const int first = big ? (dense ? 173 : 177) : (dense ? 101 : 104);
   const int last = big ? (dense ? 369 : 365) : (dense ? 258 : 254);
   if (!count)
