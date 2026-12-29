@@ -2,6 +2,7 @@
 #include "VideoAnalyzerPanel.h"
 #include "OmniphonyScope.h"
 
+#include "LangInfo.h"
 #include "ServiceBroker.h"
 #include "cores/DataCacheCore.h"
 #include "cores/VideoPlayer/DVDCodecs/Video/DVPlaybackInfo.h"
@@ -52,6 +53,17 @@ int TabCount()
 const std::string& Text(unsigned id)
 {
   return CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(id);
+}
+
+const std::string& ActiveObjects(int count)
+{
+  const auto language = g_langInfo.GetLocale().GetLanguageCode();
+  if (count == 1 || (language == "ru" && count % 10 == 1 && count % 100 != 11))
+    return Text(44834);
+  if ((language == "pl" || language == "ru") && count % 10 >= 2 && count % 10 <= 4 &&
+      (count % 100 < 12 || count % 100 > 14))
+    return Text(44843);
+  return Text(44811);
 }
 
 std::string Number(float n)
@@ -1056,7 +1068,7 @@ void Panel::Audio(const KODI::AUDIO::OMNIPHONY::Snapshot& scene,
         Text(44813) + (scene.channels == 8 ? " 7.1" : " 5.1"));
   else
     section(big ? 40 : 393, head, Text(big && headphones ? 44835 : 44810));
-  const auto& objectsLabel = Text(count == 1 ? 44834 : 44811);
+  const auto& objectsLabel = ActiveObjects(count);
   if (big)
     LabelAt(objX - 69, head, std::to_string(count) + " " + objectsLabel, accent, XBFONT_RIGHT,
             "CB1.AnalyzerTab");

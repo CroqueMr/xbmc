@@ -205,7 +205,8 @@ test('Remote browses seasons and resumes an episode from the mixed shelf', async
   await page.locator('#results').getByText('Pilot').click();
   await page.locator('.synopsis').getByText('A compact synopsis').waitFor();
   for (let i=0; i<3; ++i) await page.click('dialog [data-do=return]');
-  await page.getByText('Continue watching').waitFor();
+  assert.equal(await page.getAttribute('html', 'lang'), 'fr');
+  await page.getByText('Reprendre la lecture').waitFor();
   await page.click('[data-do=recent-0]');
   const request = page.waitForRequest(r => r.method()==='POST' && r.postDataJSON().command==='open');
   await page.click('[data-do=resume]');

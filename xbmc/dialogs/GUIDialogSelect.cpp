@@ -739,7 +739,7 @@ void CGUIDialogSelect::RefreshPlaybackAudio()
       item->SetProperty("CB1.SwitchStatus", row == 3 ? strings.Get(preferred == 0 ? 44802 : preferred == 1 ? 44813 : 44821) :
           disabled ? strings.Get(40851) : active ? strings.Get(40878) : std::string{});
       item->SetLabel2(strings.Get(!signal.switchable ? 44808 : !scene.reason.empty() ? 44809 :
-                                  row == 3 ? 44801 : 44807));
+                                  row == 3 ? 44840 : 44807));
     }
   }
 #endif

@@ -662,7 +662,7 @@ void CGUIDialogPlayerProcessInfo::RefreshInfo()
                                              PQNits(l1[1]), PQNits(l1[2]))
                        : "");
     if (data.output.authoredLegacy && data.output.toneCurveRevision)
-      SetProperty("DV.Reconstruction", data.output.ignoreL5 ? "Reanalysed L1" : "Reanalysed L1 / L5");
+      SetProperty("DV.Reconstruction", Text(data.output.ignoreL5 ? 44841 : 44842));
     SetProperty("DV.PartialBlocks", hdr10 && data.output.effective==3 && metadata ?
         std::string(data.blocks[1] ? "L1 max/avg" : "")+
         (data.blocks[3] ? (data.blocks[1] ? "; L3 max/avg" : "L3 max/avg") : "") : "");

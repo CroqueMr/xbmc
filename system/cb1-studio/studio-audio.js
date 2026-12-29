@@ -44,7 +44,7 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
   function build(){
     const facts=(fields)=>fields.map(([id,label])=>stat(id,label)).join('');
     root.innerHTML=`
-      <header class="om-title"><h1><svg aria-hidden="true" viewBox="0 0 48 48"><use href="#omni-symbol"/></svg>Audio : Omniphony</h1>
+      <header class="om-title"><h1><svg aria-hidden="true" viewBox="0 0 48 48"><use href="#omni-symbol"/></svg>${tr('Audio : Omniphony')}</h1>
         <button id="audio-save" class="om-main" hidden>${tr('Set as default')}</button>
         <div id="audio-route" hidden></div></header>
       <div class="om-tabs">${tabs.map((name,i)=>`<button data-otab="${i}" aria-label="${tr(name)}"><span>${tr(name)}</span><span class="om-short">${tr(['Rendering','3D scene','Room','Status'][i])}</span></button>`).join('')}</div>

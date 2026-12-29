@@ -485,3 +485,14 @@ input[type=range]::-moz-range-track{height:6px;border-radius:4px;background:line
   .feature .library-cover{width:76px}
   .feature{margin-bottom:10px}
 }
+
+:root:not(:lang(en)) .recent-strip strong{
+  white-space:normal;overflow-wrap:anywhere;line-height:1.2;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2
+}
+:root:not(:lang(en)) [data-track=render] button[aria-pressed] small{flex-shrink:0;max-width:45%;overflow-wrap:anywhere}
+:root:not(:lang(en)) [data-track=render] button[aria-pressed] span{min-width:0;overflow-wrap:anywhere}
+@media (max-width:420px){
+  :root:not(:lang(en)) :is(.library,.tracks) .segments{gap:clamp(8px,3vw,13px)}
+  :root:not(:lang(en)) :is(.library,.tracks) .segments button{flex:0 1 auto;min-width:0;white-space:normal;overflow-wrap:anywhere}
+  :root:not(:lang(en)) .render-actions button{overflow-wrap:anywhere}
+}

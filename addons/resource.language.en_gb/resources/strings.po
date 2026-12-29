@@ -29734,3 +29734,21 @@ msgstr ""
 msgctxt "#44839"
 msgid "Speaker layout"
 msgstr ""
+
+#. One-line Quick Switch hint, also shown in full in Settings (44801).
+msgctxt "#44840"
+msgid "Choose the audio renderer for new movies. Kodi retains your decoding and passthrough settings."
+msgstr ""
+
+msgctxt "#44841"
+msgid "Reanalysed L1"
+msgstr ""
+
+msgctxt "#44842"
+msgid "Reanalysed L1 / L5"
+msgstr ""
+
+#. Few form of 44811 in Polish and Russian.
+msgctxt "#44843"
+msgid "active objects"
+msgstr ""
