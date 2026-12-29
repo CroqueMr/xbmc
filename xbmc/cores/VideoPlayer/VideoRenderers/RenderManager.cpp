@@ -37,6 +37,7 @@
 #include "windowing/GraphicContext.h"
 #include "windowing/WinSystem.h"
 
+#include <algorithm>
 #include <cmath>
 #include <memory>
 #include <mutex>
@@ -2107,6 +2108,8 @@ void CRenderManager::PrepareNextRender()
   }
   // At matched rates the generated page queue gives the current depth.
   // Mixing one- and two-refresh delays from different queues misses a flip.
+  const bool leavingNative = m_clockSync.m_cb1Phase && m_clockSync.m_cb1LatencyActive &&
+                             !cb1Async && !generatedClock;
   const bool wasGenerated = m_clockSync.m_cb1Phase && !m_clockSync.m_cb1LatencyActive;
   resetPhase = m_clockSync.m_cb1Phase && wasGenerated != generatedClock;
   if (generatedClock && !wasGenerated)
@@ -2264,7 +2267,23 @@ void CRenderManager::PrepareNextRender()
     int idx = *iter;
     ++iter;
     // Catch up against the same deadline used to admit this presentation.
-    const double latePts = renderPts;
+    double drainedLead = 0.0;
+#ifdef HAVE_DVBRIDGE
+    // A synchronous page drains the one-ahead queue. Keep the preparation deadline,
+    // but do not charge a newly empty slot to lateness or the reported playing PTS.
+    if (leavingNative && window && m_clockSync.m_enabled && !clockPaused && !m_forceNext &&
+        !generatedFirst && m_dvdClock.GetClockSpeed() == 1.0 && iter != m_queued.end() &&
+        std::abs(m_fps * frametime - DVD_TIME_BASE) < 0.002 * DVD_TIME_BASE &&
+        std::abs(m_displayLatency - 2.0 * frametime) < 0.1 * frametime &&
+        std::abs(nextFramePts - m_Queue[m_presentsource].pts - frametime) < ptsRounding &&
+        std::abs(m_Queue[*iter].pts - nextFramePts - frametime) < ptsRounding &&
+        !window->HasPendingCB1VideoPresentation())
+    {
+      if (const auto measured = m_clockSync.m_cb1Latency.EstimateUs())
+        drainedLead = std::clamp(2.0 * frametime - *measured, 0.0, frametime);
+    }
+#endif
+    const double latePts = renderPts - drainedLead;
     // A Kodi render tick can run partway through the current scanout.
     const double scanoutPts = frameOnScreen - std::max(0.0, completionAge.value_or(0.0));
     // The first generated draw must consume the head whose analysis was started.
@@ -2335,7 +2354,7 @@ void CRenderManager::PrepareNextRender()
     if (m_clockSync.m_cb1LatencyActive)
       m_clockSync.m_cb1Latency.Selected(m_Queue[idx].pts, DVBRIDGE::MonotonicNowNs());
 #endif
-    m_presentpts = m_Queue[idx].pts - m_displayLatency;
+    m_presentpts = m_Queue[idx].pts - (m_displayLatency - drainedLead);
     m_presentevent.notifyAll();
 
     m_playerPort->UpdateRenderBuffers(m_queued.size(), m_discard.size(), m_free.size());
