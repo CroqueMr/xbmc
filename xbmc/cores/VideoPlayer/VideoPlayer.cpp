@@ -3882,6 +3882,12 @@ void CVideoPlayer::HandleMessages()
   int audioMode = -1;
   const uint64_t audioOwner = m_dvPlaybackOpen;
   auto canSwitchAudio = [this, audioOwner]() {
+#if defined(HAVE_LIBBLURAY)
+    // An internal seek would discard the user's track choice before BD-J resumes.
+    if (IsBlurayInput() &&
+        static_cast<const CDVDInputStreamBluray&>(*m_pInputStream).HasDeferredStreamSelection())
+      return false;
+#endif
     const auto player = CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
     return !m_bStop && !m_bAbortRequest && m_activeOpen == m_requestedOpen.load() &&
            player && audioOwner == m_dvPlaybackOpen && player->PlaybackOpenSerial() == audioOwner &&

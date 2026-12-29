@@ -272,6 +272,7 @@ public:
   void SetSubtitleVisible(bool visible);
   bool DeferStreamSelection(bool audio, int pid, bool visible);
   void CancelStreamSelection(bool audio);
+  bool HasDeferredStreamSelection() const { return m_pendingAudio.number || m_pendingPg.number; }
 
   void ProcessEvent();
   bool CanContinuePlayItem(uint32_t next) const;

@@ -41,6 +41,8 @@ int main(){
         path = PLAYER / "DVDInputStreams/DVDInputStreamBluray"
         cpp = path.with_suffix(".cpp").read_text()
         header = path.with_suffix(".h").read_text()
+        pending = header[header.index("  bool HasDeferredStreamSelection()"):
+                         header.index("  void ProcessEvent();")]
         members = header[header.index("  struct PendingSelection"):
                          header.index("  bool FollowsDiscStream(")]
         selection = cpp[cpp.index("static unsigned int StreamNumber("):
@@ -50,6 +52,10 @@ int main(){
         next_stream = cpp[cpp.index("CDVDInputStream::ENextStream CDVDInputStreamBluray::NextStream()"):
                           cpp.index("void CDVDInputStreamBluray::UserInput(")]
         player = (PLAYER / "VideoPlayer.cpp").read_text()
+        switch = player[player.index("  auto canSwitchAudio = "):
+                        player.index("  if (KODI::AUDIO::OMNIPHONY::HasChange()")]
+        self.assertIn(".HasDeferredStreamSelection()", switch)
+        self.assertIn("pMsg == audioSeek && !canSwitchAudio()", player)
         for audio, setter, change in (("true", "SetActiveAudioStream", "CloseStream(m_CurrentAudio"),
                                       ("false", "SetActiveSubtitleStream", "ReopenSubtitleStream(st)")):
             begin = player.index(f"bluray.DeferStreamSelection({audio},")
@@ -100,17 +106,20 @@ struct CDVDInputStreamBluray : CDVDInputStream {
   void SetSubtitleVisible(bool);
   bool DeferStreamSelection(bool,int,bool);
   void CancelStreamSelection(bool);
-""" + members + "};\n" + selection + visibility + next_stream + r"""
+""" + pending + members + "};\n" + selection + visibility + next_stream + r"""
 int main(){
   CDVDInputStreamBluray d;
+  assert(!d.HasDeferredStreamSelection());
   assert(!d.DeferStreamSelection(true,0x1fff,true));
   assert(!d.DeferStreamSelection(false,0x12ff,true));
   assert(d.DeferStreamSelection(true,0x1101,true));
+  assert(d.HasDeferredStreamSelection());
   assert(d.DeferStreamSelection(true,0x1102,true));
   assert(d.DeferStreamSelection(false,0x1201,false));
   d.SetSubtitleVisible(true);
   assert(!d.disc.attempts && d.disc.audio==1 && d.disc.pg==1);
   assert(d.NextStream()==CDVDInputStream::NEXTSTREAM_OPEN);
+  assert(!d.HasDeferredStreamSelection());
   assert(d.disc.attempts==2 && d.disc.audio==3 && d.disc.pg==2 && d.disc.visible);
   d.NextStream(); assert(d.disc.attempts==2);
   assert(!d.DeferStreamSelection(true,0x1100,true));
@@ -131,8 +140,15 @@ int main(){
   assert(pair.DeferStreamSelection(true,0x1101,true));
   assert(pair.DeferStreamSelection(false,0x1201,false));
   pair.CancelStreamSelection(false);
+  assert(pair.HasDeferredStreamSelection());
   pair.NextStream();
   assert(pair.disc.attempts==1 && pair.disc.audio==2 && pair.disc.pg==1);
+  assert(!pair.HasDeferredStreamSelection());
+  CDVDInputStreamBluray subs;
+  assert(subs.DeferStreamSelection(false,0x1201,true));
+  assert(subs.HasDeferredStreamSelection());
+  subs.CancelStreamSelection(false);
+  assert(!subs.HasDeferredStreamSelection());
   CDVDInputStreamBluray normal;
   normal.disc.bdj=false; assert(!normal.DeferStreamSelection(true,0x1101,true));
   normal.disc.bdj=true; normal.m_navmode=false;
