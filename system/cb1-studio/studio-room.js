@@ -148,7 +148,7 @@ window.CB1Correction=(()=>{
       clearTimeout(clock);
       if(job&&!(keepUndo&&screen==='saved'))api('omniMeasure',{action:done?'done':'cancel',job}).catch(()=>{});
       if(screen==='review'&&previousCurves){companion=previousCurves;chart=previousChart;previousCurves=null;}
-      job='';waiting=false;active=false;screen='';
+      job='';waiting=false;active=false;screen='';stop.disabled=false;
       session.replaceChildren();
       if(reason)session.append(node('p',t(reason)));
       if(live)refresh();
@@ -169,6 +169,7 @@ window.CB1Correction=(()=>{
       if(!activePage()||busy||dirty||waiting)return;
       if(action==='scan'&&active)return;
       waiting=true;
+      stop.disabled=action==='apply'||action==='restore';
       const key=++sequence;
       clearTimeout(clock);
       if(action==='scan'){
@@ -201,7 +202,7 @@ window.CB1Correction=(()=>{
           session.querySelector('.om-undo-error')?.remove();
           session.append(node('p',t(fail[e.message]||'Cannot restore the previous correction.'),'om-undo-error'));
         }else endSession(fail[e.message]||'Measurement unavailable. Check Kodi and the audio output.');
-      }finally{if(key===sequence)waiting=false;}
+      }finally{if(key===sequence){waiting=false;stop.disabled=false;}}
     }
     function showStep(data){
       const phase=data.phase;

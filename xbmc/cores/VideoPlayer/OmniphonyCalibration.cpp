@@ -411,7 +411,7 @@ bool Run(const Plan& plan,Json& state,Json& bank)
   Json proposal;
   const auto start=Clock::now();
   auto due=start;
-  auto lastWrite=start;
+  auto acceptedUntil=start;
   auto check=start;
   auto hold=start;
   unsigned pending=0;
@@ -431,9 +431,10 @@ bool Run(const Plan& plan,Json& state,Json& bank)
     // retain unsent samples when a buffer accepts a partial write.
     if (now>=due)
     {
-      // Waiting for the queue to drain also moves due. A stalled output
-      // must time out even if it reports a plausible but frozen delay.
-      if (now-due>100ms || now-lastWrite>250ms)
+      // The estimated sink delay decays even if the device clock stalls.
+      // Compare elapsed time with complete 10 ms blocks actually accepted,
+      // allowing one queue of jitter and bounding any early write credit.
+      if (now-due>100ms || now-acceptedUntil>250ms)
       {
         state={{"phase","refused"},{"reason","timing"}};
         return false;
@@ -460,11 +461,12 @@ bool Run(const Plan& plan,Json& state,Json& bank)
         const auto written=sink.stream->AddData(&data,FRAMES-pending,pending,nullptr);
         if (written>pending)
           return false;
-        if (written)
-          lastWrite=now;
         pending-=written;
         if (!pending)
+        {
+          acceptedUntil=std::min(now+200ms,acceptedUntil+10ms);
           due=std::max(now-20ms,due)+((delay<0.08 && now-start<2s) ? 5ms : 10ms);
+        }
       }
     }
     if (hold>now)
@@ -607,9 +609,7 @@ void Start(bool scan)
     task.info={{"phase","failed"}};
   }
 }
-} // namespace
-
-bool Cancel()
+bool CancelActive()
 {
   if (!task.busy)
     return false;
@@ -617,6 +617,19 @@ bool Cancel()
   if (AE::Measurement::reserved)
     AE::Measurement::Invalidate();
   return true;
+}
+} // namespace
+
+bool Cancel()
+{
+  std::lock_guard guard(g_lock);
+  if (task.info.is_object() && task.info.value("phase","")=="armed")
+  {
+    task.info={{"phase","cancelled"}};
+    task.previous={};
+    return true;
+  }
+  return CancelActive();
 }
 
 void Shutdown()
@@ -672,7 +685,7 @@ Json Request(const Json& request, const std::string& owner)
   {
     if (task.info.value("phase","")=="saved" && action!="done")
       return Snapshot();
-    Cancel();
+    CancelActive();
     task.bank={};
     task.owner.clear();
     task.previous={};
@@ -684,13 +697,13 @@ Json Request(const Json& request, const std::string& owner)
     if (!task.plan.base.empty() &&
         task.plan.base!=CSpecialProtocol::TranslatePath("special://profile/"))
     {
-      Cancel();
+      CancelActive();
       return Failure("stale");
     }
     const auto now=Now();
     if (now-task.heartbeat>=2500)
     {
-      Cancel();
+      CancelActive();
       return Failure("expired");
     }
     task.heartbeat=now;

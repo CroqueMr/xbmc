@@ -15,6 +15,7 @@
 #include "cores/AudioEngine/Sinks/alsa/ALSAHControlMonitor.h"
 #endif
 #include "cores/AudioEngine/Utils/AEELDParser.h"
+#include "cores/AudioEngine/Utils/AEMeasurement.h"
 #include "cores/AudioEngine/Utils/AEUtil.h"
 #include "platform/Platform.h"
 #ifdef HAVE_DVBRIDGE
@@ -911,7 +912,8 @@ void CAESinkALSA::GetDelay(AEDelayStatus& status)
     return;
   }
   snd_pcm_sframes_t frames = 0;
-  snd_pcm_delay(m_pcm, &frames);
+  if (snd_pcm_delay(m_pcm, &frames) < 0 && AE::Measurement::running)
+    AE::Measurement::Invalidate();
 
   if (frames < 0)
   {
@@ -952,6 +954,13 @@ unsigned int CAESinkALSA::AddPackets(uint8_t **data, unsigned int frames, unsign
     {
       CLog::Log(LOGERROR, "CAESinkALSA - snd_pcm_writei({}) {} - trying to recover", ret,
                 snd_strerror(ret));
+      // Recovery keeps a movie playing, but loses the timing relationship
+      // between the sweep and its recorded impulse response.
+      if (AE::Measurement::running)
+      {
+        AE::Measurement::Invalidate();
+        return frames_written;
+      }
       ret = snd_pcm_recover(m_pcm, ret, 1);
       if(ret < 0)
       {
