@@ -2623,14 +2623,12 @@ void CVideoPlayer::ProcessVideoData(CDemuxStream* pStream, DemuxPacket* pPacket)
   if (checkcont && (m_CurrentVideo.avsync == CCurrentStream::AV_SYNC_CHECK))
     m_CurrentVideo.avsync = CCurrentStream::AV_SYNC_NONE;
 
-  bool drop = false;
-  if (CheckPlayerInit(m_CurrentVideo))
-    drop = true;
-
-  if (CheckSceneSkip(m_CurrentVideo))
-    drop = true;
-
-  m_VideoPlayerVideo->SendMessage(std::make_shared<CDVDMsgDemuxerPacket>(pPacket, drop));
+  const bool preroll = CheckPlayerInit(m_CurrentVideo);
+  const bool drop = CheckSceneSkip(m_CurrentVideo) || preroll;
+  auto message = std::make_shared<CDVDMsgDemuxerPacket>(pPacket, drop);
+  if (preroll)
+    message->m_seekTarget = m_CurrentVideo.startpts;
+  m_VideoPlayerVideo->SendMessage(message);
 
   if (!drop)
     m_CurrentVideo.packets++;
