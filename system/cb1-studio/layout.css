@@ -1085,7 +1085,8 @@ body.editing #studio-shell #main{height:100%}
 #omniphony .om-title{min-height:40px}
 #omniphony header.om-title{margin:0 0 5px}
 #omniphony h1,#omniphony h2{color:var(--text);margin:0;line-height:1.24;letter-spacing:-.025em}
-#omniphony h1{font-size:clamp(26px,2.4vw,39px);font-weight:740}
+#omniphony h1{display:flex;align-items:center;gap:.32em;font-size:clamp(26px,2.4vw,39px);font-weight:740}
+#omniphony h1 svg{width:1.12em;height:1.12em;flex:none;fill:none;stroke:var(--hi);stroke-linecap:round;stroke-linejoin:round}
 #omniphony h2{font-size:clamp(18px,1.3vw,22px);font-weight:670}
 #omniphony :is(small,.om-note,#audio-route){font-size:14px;line-height:1.4;color:var(--muted);font-weight:450}
 #omniphony .om-note{margin-top:16px;max-width:62ch}

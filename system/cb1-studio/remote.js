@@ -39,7 +39,6 @@ const paths = {
   dialogue: 'M5 3.5h14A2.5 2.5 0 0 1 21.5 6v9a2.5 2.5 0 0 1-2.5 2.5h-8L6 21v-3.5H5A2.5 2.5 0 0 1 2.5 15V6A2.5 2.5 0 0 1 5 3.5ZM7 8.5h10M7 12.5h6',
   library: 'M7 2.5h10M4.5 5.5h15M4.5 8.5h15A2.5 2.5 0 0 1 22 11v7.5a2.5 2.5 0 0 1-2.5 2.5h-15A2.5 2.5 0 0 1 2 18.5V11a2.5 2.5 0 0 1 2.5-2.5ZM10 12.25v5l4.5-2.5Z',
   save: 'M5 3h11l5 5v13H3V3Zm2 0v6h9V3M7 21v-8h10v8',
-  omniphony: 'M12 2 3 7v10l9 5 9-5V7L12 2Zm-9 5 9 5 9-5m-9 5v10',
   quick: 'M3 8h13l-3.5-3.5M21 16H8l3.5 3.5M3 16h.1M21 8h.1'
 };
 const $ = selector => document.querySelector(selector);
@@ -53,6 +52,8 @@ const t = (en, fr) => french ? fr : en;
 document.documentElement.lang = t('en','fr');
 
 function icon(key) {
+  if (key === 'omniphony')
+    return '<svg data-icon="omniphony" aria-hidden="true" viewBox="0 0 48 48"><path d="M5 17V13L24 3 43 13V17M5 31V35L24 45 43 35V31M5 13 12 16.57M43 13 36 16.57M24 45V35" stroke-width="2.7"/><path d="M3 24H8C14 24 14 29.7 18.5 29.7C23 29.7 25 18.3 29.5 18.3C34 18.3 34 24 40 24H45" stroke-width="3"/></svg>';
   if (key === 'analyzer')
     return '<svg aria-hidden="true" viewBox="0 0 30 24"><path d="M3 9v6 M9 5v14 M15 2v20 M21 5v14 M27 9v6"/></svg>';
   return `<svg aria-hidden="true" data-icon="${key}" viewBox="0 0 24 24"><path d="${paths[key]}"/>${

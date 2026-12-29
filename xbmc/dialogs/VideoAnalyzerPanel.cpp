@@ -910,20 +910,6 @@ void Panel::Audio(const KODI::AUDIO::OMNIPHONY::Snapshot& scene,
   {
     heading.Update("");
     LabelAt(91, 46, "Omniphony", white, 0, "CB1.InfoHero");
-    const int x = 58;
-    for (int off : {-1, 0})
-    {
-      Line(x-15, 38+off, x, 30+off, accent);
-      Line(x, 30+off, x+15, 38+off, accent);
-      Line(x-15, 38+off, x, 46+off, accent);
-      Line(x, 46+off, x+15, 38+off, accent);
-      Line(x-15, 54+off, x, 62+off, accent);
-      Line(x, 62+off, x+15, 54+off, accent);
-      for (int dx : {-15, 0, 15})
-        Line(x+dx+off, dx ? 38 : 46, x+dx+off, dx ? 54 : 62, accent);
-    }
-    for (int n = -2; n <= 2; ++n)
-      Line(x - (std::abs(n) == 2 ? 1 : 2), 38 + n, x + (std::abs(n) == 2 ? 1 : 2), 38 + n, accent);
     Line(40, 91, width - 40, 91, grid);
     Line(298, 30, 298, 60, grid);
     Title(325, 46, Text(!scene.active ? 44802 : headphones ? 44821 : 44813), muted);
