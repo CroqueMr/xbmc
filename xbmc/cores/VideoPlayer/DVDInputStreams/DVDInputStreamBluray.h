@@ -270,6 +270,8 @@ public:
   bool SetActiveAudioStream(int pid, bool automatic = false);
   bool SetActiveSubtitleStream(int pid, bool visible, bool automatic = false);
   void SetSubtitleVisible(bool visible);
+  bool DeferStreamSelection(bool audio, int pid, bool visible);
+  void CancelStreamSelection(bool audio);
 
   void ProcessEvent();
   bool CanContinuePlayItem(uint32_t next) const;
@@ -284,6 +286,16 @@ public:
 protected:
   struct SPlane;
 
+  struct PendingSelection
+  {
+    unsigned int number{};
+    int pid{-1};
+    bool visible{};
+  };
+  PendingSelection m_pendingAudio;
+  PendingSelection m_pendingPg;
+  void ApplyPendingSelections();
+  void ClearPendingSelections();
   bool CanSelectStream() const;
   bool FollowsDiscStream(bool audio) const;
   void UpdateSelectedStream(bool audio);

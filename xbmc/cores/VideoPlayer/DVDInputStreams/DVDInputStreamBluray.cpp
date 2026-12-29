@@ -509,6 +509,7 @@ void CDVDInputStreamBluray::Close()
   m_pgStreamNumber = 0;
   m_preferredAudio = 0;
   m_preferredPg = 0;
+  ClearPendingSelections();
   m_pstream.reset();
   m_rootPath.clear();
 
@@ -645,6 +646,7 @@ void CDVDInputStreamBluray::ProcessEvent() {
 
   case BD_EVENT_ANGLE:
     CLog::Log(LOGDEBUG, "CDVDInputStreamBluray - BD_EVENT_ANGLE {}", m_event.param);
+    ClearPendingSelections();
     m_angle = m_event.param;
 
     if (m_playlist <= MAX_PLAYLIST_ID)
@@ -655,6 +657,7 @@ void CDVDInputStreamBluray::ProcessEvent() {
     break;
 
   case BD_EVENT_END_OF_TITLE:
+    ClearPendingSelections();
     CLog::Log(LOGDEBUG, "CDVDInputStreamBluray - BD_EVENT_END_OF_TITLE {}", m_event.param);
 #if defined(BD_BDJ_PRESENTATION_TIMING)
     m_bdjWaitingForPlaylist = IsBdjTitle();
@@ -681,6 +684,7 @@ void CDVDInputStreamBluray::ProcessEvent() {
   case BD_EVENT_TITLE:
   {
     ++m_playlistGeneration;
+    ClearPendingSelections();
     m_hdmvPresentedTime = UINT64_MAX;
     m_hdmvProgramEnded = false;
     m_hdmvEndPending = false;
@@ -708,6 +712,7 @@ void CDVDInputStreamBluray::ProcessEvent() {
   }
   case BD_EVENT_PLAYLIST:
     ++m_playlistGeneration;
+    ClearPendingSelections();
     m_hdmvPresentedTime = UINT64_MAX;
     m_hdmvProgramEnded = false;
     m_hdmvEndPending = false;
@@ -828,6 +833,7 @@ void CDVDInputStreamBluray::ProcessEvent() {
     break;
 
   case BD_EVENT_PLAYLIST_STOP:
+    ClearPendingSelections();
 #if defined(BD_BDJ_PRESENTATION_TIMING)
     if (IsBdjTitle())
     {
@@ -1568,6 +1574,7 @@ bool CDVDInputStreamBluray::PosTime(int ms)
 
   if(bd_seek_time(m_bd, ms * 90) < 0)
     return false;
+  ClearPendingSelections();
 
   if (m_navmode)
     m_hold = HOLD_HELD;
@@ -1616,6 +1623,7 @@ bool CDVDInputStreamBluray::SeekChapter(int ch)
 
   if(m_titleInfo && bd_seek_chapter(m_bd, ch-1) < 0)
     return false;
+  ClearPendingSelections();
 
   if (m_navmode)
     m_hold = HOLD_HELD;
@@ -1960,6 +1968,50 @@ bool CDVDInputStreamBluray::CanSelectStream() const
   return m_bd && m_titleInfo && m_clip && m_hold != HOLD_HELD && m_event.event == BD_EVENT_NONE;
 }
 
+void CDVDInputStreamBluray::CancelStreamSelection(bool audio)
+{
+  (audio ? m_pendingAudio : m_pendingPg) = {};
+}
+
+void CDVDInputStreamBluray::ClearPendingSelections()
+{
+  m_pendingAudio = {};
+  m_pendingPg = {};
+}
+
+bool CDVDInputStreamBluray::DeferStreamSelection(bool audio, int pid, bool visible)
+{
+  if (!m_navmode || !m_title || !m_title->bdj || m_hold != HOLD_HELD ||
+      !m_clip || !m_titleInfo || !m_bd || m_aborted || pid <= 0 || pid >= 0x1fff)
+    return false;
+
+  const auto number = audio ? StreamNumber(pid, m_clip->audio_streams, m_clip->audio_stream_count)
+                            : StreamNumber(pid, m_clip->pg_streams, m_clip->pg_stream_count);
+  if (!number)
+    return false;
+
+  (audio ? m_pendingAudio : m_pendingPg) = {number, pid, visible};
+  return true;
+}
+
+void CDVDInputStreamBluray::ApplyPendingSelections()
+{
+  const auto audio = m_pendingAudio;
+  const auto pg = m_pendingPg;
+  ClearPendingSelections();
+  if ((!audio.number && !pg.number) || !CanSelectStream() || m_aborted ||
+      !m_navmode || !m_title || !m_title->bdj)
+    return;
+
+  // A play item can reuse a PID for a different track. Only the resulting
+  // navigation events may publish the disc's actual selection to VideoPlayer.
+  if (audio.number && audio.number == StreamNumber(audio.pid, m_clip->audio_streams,
+                                                  m_clip->audio_stream_count))
+    bd_select_stream(m_bd, BLURAY_AUDIO_STREAM, audio.number, 1);
+  if (pg.number && pg.number == StreamNumber(pg.pid, m_clip->pg_streams, m_clip->pg_stream_count))
+    bd_select_stream(m_bd, BLURAY_PG_TEXTST_STREAM, pg.number, pg.visible);
+}
+
 bool CDVDInputStreamBluray::SetActiveAudioStream(int pid, bool automatic)
 {
   if (!CanSelectStream() || (automatic && m_preferredAudio))
@@ -1990,6 +2042,8 @@ bool CDVDInputStreamBluray::SetActiveSubtitleStream(int pid, bool visible, bool 
 
 void CDVDInputStreamBluray::SetSubtitleVisible(bool visible)
 {
+  if (m_pendingPg.number)
+    m_pendingPg.visible = visible;
   if (m_navmode && CanSelectStream() && m_pgStreamNumber &&
       m_pgStreamNumber <= m_clip->pg_stream_count)
     bd_select_stream(m_bd, BLURAY_PG_TEXTST_STREAM, m_pgStreamNumber, visible);
@@ -2067,6 +2121,7 @@ CDVDInputStream::ENextStream CDVDInputStreamBluray::NextStream()
     return NEXTSTREAM_RETRY;
 
   m_hold = HOLD_DATA;
+  ApplyPendingSelections();
   return NEXTSTREAM_OPEN;
 }
 
@@ -2075,6 +2130,7 @@ void CDVDInputStreamBluray::UserInput(bd_vk_key_e vk)
   if (m_bd == nullptr || !m_navmode || m_aborted || m_hold == HOLD_ERROR)
     return;
 
+  ClearPendingSelections();
   int ret = bd_user_input(m_bd, -1, vk);
   if (ret < 0)
   {
@@ -2171,6 +2227,7 @@ bool CDVDInputStreamBluray::OnTopMenu()
   if (!m_bd || !m_navmode)
     return false;
 
+  ClearPendingSelections();
   // Calling a non-existent top menu can terminate first-play playback.
   const BLURAY_DISC_INFO* info = bd_get_disc_info(m_bd);
   return (!info || info->num_titles != 0) && bd_menu_call(m_bd, -1) > 0;
@@ -2178,6 +2235,7 @@ bool CDVDInputStreamBluray::OnTopMenu()
 
 bool CDVDInputStreamBluray::OnPopupMenu()
 {
+  ClearPendingSelections();
   return m_bd && m_navmode && bd_user_input(m_bd, -1, BD_VK_POPUP) >= 0;
 }
 

@@ -46,6 +46,7 @@ int bd_user_input(void*,int,int){return popup;}
 struct CDVDInputStreamBluray {
   BLURAY_DISC_INFO* m_bd;
   bool m_navmode=true;
+  void ClearPendingSelections() {}
   bool OnMenu(); bool OnTopMenu(); bool OnPopupMenu();
 };
 """ + menu + """
