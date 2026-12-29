@@ -110,7 +110,7 @@ bool NativeToneCurve::Prepare(Shaders::GLES::NativeCurveDomain domain,
         for (unsigned i=0;i<PL_CB1_LUT_MAX;i++) {
             const float u=static_cast<float>(i)/(PL_CB1_LUT_MAX-1);
             const float x = u*u*u*u;
-            scalar[i]=CB1::ToneCurves::SampleNativeBaseLuma(base, p, x, peak);
+            scalar[i]=CB1::ToneCurves::SampleNativeBaseLuma(base, p, x, peak, profile.adaptive);
         }
         if (!Upload(next.m_textures[1],LUT_UNIT+1,GL_R32F,GL_RED,PL_CB1_LUT_MAX,scalar.data()))
             return false;

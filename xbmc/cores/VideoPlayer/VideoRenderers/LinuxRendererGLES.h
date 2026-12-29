@@ -339,7 +339,7 @@ protected:
   std::unique_ptr<Shaders::GLES::BaseYUV2RGBGLSLShader> m_nativeCurveShader;
   int m_nativeCurveDomain{}, m_nativeCurveCompiledDomain{};
   ESCALINGMETHOD m_nativeCurveCompiledFilter{VS_SCALINGMETHOD_MAX};
-  using NativeCurveKey = std::tuple<CB1::ToneCurves::CurveCircuit,uint64_t,uint64_t,uint64_t,uint64_t>;
+  using NativeCurveKey = std::tuple<CB1::ToneCurves::CurveCircuit,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t>;
   NativeCurveKey m_nativeCurveKey{}, m_acceptedNativeCurveKey{}, m_linkedNativeCurveKey{};
   NativeCurveKey m_scaledCurveKey{};
   uint64_t m_scaledCurveRevision{}, m_scaledRedrawRevision{};
