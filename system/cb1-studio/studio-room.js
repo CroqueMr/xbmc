@@ -177,9 +177,22 @@ window.CB1Correction=(()=>{
         session.replaceChildren(node('p',t('Looking for microphones…')),stop);
       }
       try{
-        const data=await api('omniMeasure',{action,...job?{job}:{},...args});
+        // Retry only a read of this job. Never replay a sweep or a bank change.
+        const request={action,...job?{job}:{},...args};
+        let data;
+        for(let attempt=0; ;++attempt){
+          try{data=await api('omniMeasure',request);break;}
+          catch(e){
+            if(action!=='poll'||attempt>=2||!['owner-busy','owner-timeout'].includes(e.message))
+              throw e;
+            await new Promise(resolve=>setTimeout(resolve,100));
+            if(key!==sequence||!activePage())return;
+          }
+        }
         if(key!==sequence||(!activePage()&&!['saved','restored'].includes(data.phase))){
-          if(data.job&&!job&&data.phase!=='saved')api('omniMeasure',{action:'cancel',job:data.job}).catch(()=>{});
+          // endSession already cancelled any job known when this request started.
+          if(data.job&&!request.job&&data.phase!=='saved')
+            api('omniMeasure',{action:'cancel',job:data.job}).catch(()=>{});
           return;
         }
         job=data.job;waiting=false;

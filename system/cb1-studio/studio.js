@@ -544,10 +544,13 @@ function startStudio() {
   function api(op,args={}){
     if(!ownerOps.has(op))return call(op,args);
     const next=ownerTail.then(async()=>{
-      if(ownerRecovering&&op!=='studioState')throw Error('owner-busy');
+      // A concurrent status timeout must not strand an active sweep or block Stop.
+      const measurementLease=op==='omniMeasure'&&args.job&&['poll','cancel'].includes(args.action);
+      if(ownerRecovering&&op!=='studioState'&&!measurementLease)throw Error('owner-busy');
       try{return await call(op,args);}
       catch(e){
-        if(ownerBusy(e))waitForStudioOwner();
+        // A live room measurement has a short, cancellable retry of its own.
+        if(ownerBusy(e)&&!(op==='omniMeasure'&&args.action==='poll'))waitForStudioOwner();
         throw e;
       }
     });
