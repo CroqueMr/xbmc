@@ -63,6 +63,9 @@ private:
   AEAudioFormat m_initFormat;
   AEAudioFormat m_format;
   unsigned int m_bufferSize = 0;
+  unsigned int m_unchangedMeasurementFrames{};
+  snd_pcm_sframes_t m_measurementDelay{};
+  uint64_t m_measurementEpoch{};
   double m_formatSampleRateMul = 0.0;
   bool m_passthrough = false;
   std::string m_device;
