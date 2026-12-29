@@ -1142,3 +1142,21 @@ body.editing #studio-shell #main{height:100%}
 
 #log-omni { flex:0 0 auto; padding-inline:1.15em; }
 #log-omni[aria-pressed=true] { color:var(--green); background:var(--active); }
+#studio-shell #omniphony .om-advanced {padding: 20px 0; border-top: 1px solid var(--line); margin-block: 18px}
+#studio-shell #omniphony .om-advanced button {min-height:44px;padding-inline:16px}
+#studio-shell #omniphony .om-devices {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px 24px;margin-top:18px}
+#studio-shell #omniphony .om-devices p {grid-column:1/-1;overflow-wrap:anywhere}
+#studio-shell #audio-tuning label {display:flex;align-items:center;gap:8px;min-width:0}
+#studio-shell #audio-tuning label span {margin-right:auto}
+#studio-shell #audio-tuning select {min-width:96px;padding-inline:12px 30px}
+#studio-shell #audio-tuning input[type=number] {height:42px;width:86px;padding-inline:8px;min-width:0}
+#studio-shell #audio-tuning input[type=checkbox] {width:23px;height:23px;accent-color:var(--green)}
+#studio-shell #omniphony .om-speaker-layout {grid-template-columns:auto repeat(3,minmax(0,1fr));align-items:center;max-width:925px}
+#studio-shell #omniphony .om-speaker-layout label span {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+#studio-shell #omniphony .om-speaker-layout strong {font-size:0.91em;overflow-wrap:anywhere;color:var(--muted)}
+@media(max-width:680px){
+  #studio-shell #omniphony .om-speaker-layout {grid-template-columns:36px repeat(3,minmax(0,1fr));gap:10px 6px}
+  #studio-shell #omniphony .om-speaker-layout label {display:grid;gap:2px;text-align:center}
+  #studio-shell #omniphony .om-speaker-layout strong:first-child {font-size:0}
+  #studio-shell #audio-tuning .om-speaker-layout input[type=number]{width:100%;padding-inline:3px;text-align:center}
+}

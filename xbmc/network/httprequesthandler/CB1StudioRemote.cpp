@@ -227,7 +227,7 @@ Json RemoteAction(const Json& request)
     const bool analyzer = action == "analyzer" || audio;
     const bool same = panel->GetProperty("DV.Analyzer").asBoolean() == analyzer &&
                       panel->AudioScope() == audio && panel->ExpandedScope() == expanded;
-    if (direct && same && panel->IsActive())
+    if (direct && action != "quick" && same && panel->IsActive())
       return accepted;
     if (panel->IsActive() &&
         (action == "quick" || same))

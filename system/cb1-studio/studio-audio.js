@@ -29,7 +29,9 @@ window.CB1Audio = function mountAudio(root, api, t, notice) {
        '<section class="panel"><h2>'+tr('Default audio renderer')+'</h2>'+
         '<div class="om-options">'+buttons('odefault',modes)+'</div>'+
         '<p>'+tr('Choose the audio renderer for new movies. Kodi retains your decoding and passthrough settings.')+'</p>'+
-        '<button id="audio-save" class="om-action">'+tr('Use this audio renderer by default')+'</button></section></div></div>'+
+        '<button id="audio-save" class="om-action">'+tr('Use this audio renderer by default')+'</button></section></div>'+
+       '<div class="om-advanced"><button id="audio-advanced" aria-expanded="false">'+tr('Advanced settings')+'</button>'+
+       '<section id="audio-tuning" class="panel" hidden></section></div></div>'+
       '<div id="audio-scene" class="om-grid"><section class="panel om-stage"><div class="om-head"><h2>'+tr('3D scene')+'</h2><strong id="audio-count"></strong></div>'+
         '<div class="om-tabs">'+buttons('oview',['Perspective','Top view','Front view','Energy map'])+'</div>'+
         '<canvas id="audio-room" aria-label="'+tr('3D scene')+'"></canvas>'+
@@ -43,6 +45,7 @@ window.CB1Audio = function mountAudio(root, api, t, notice) {
         [['version','Omniphony'],['wanted','Requested'],['actual','Renderer'],['codec','Input'],['stream','Output'],['sample','Sample rate'],['delay','Latency'],['declared','Declared objects'],['audible','Active objects'],['reason','Status']].map(([key,l])=>stat(key,l)).join('')+
         '</dl><button id="audio-report" class="om-action">'+tr('Export JSON')+'</button></section>'+
       '<p id="audio-error" role="status" hidden></p>';
+    setupTuning();
     bindRoom();
     window.CB1Correction?.mount(find('correction'),{api,t,notice});
     setPage(page);
@@ -65,7 +68,7 @@ window.CB1Audio = function mountAudio(root, api, t, notice) {
     if(info.reason)return t('Omniphony unavailable · Kodi is handling audio');
     if(!info.input)return t('Nothing playing');
     if(!info.switchable)return t('This playback cannot switch audio renderer.');
-    return info.active?t('Only for this movie'):t('Kodi is handling audio');
+    return info.active?t(info.active===info.default?'Default audio renderer':'Only for this movie'):t('Kodi is handling audio');
   }
   function refreshLabels(){
     const a=info;
@@ -235,6 +238,150 @@ window.CB1Audio = function mountAudio(root, api, t, notice) {
       }
       ctx.stroke();
     }
+  }
+  // Only expose controls implemented by the renderer. The file paths for
+  // personal SOFA measurements are resolved in Kodi's current profile.
+  function setupTuning(){
+    const area=find('tuning');
+    const toggle=find('advanced');
+    let busy=false, data=null, count=0, changed=false;
+    const field=(tag,label,attrs={})=>{
+      const wrap=document.createElement('label');
+      const el=document.createElement(tag);
+      const span=document.createElement('span');span.textContent=t(label);
+      Object.assign(el,attrs);wrap.append(span,el);area.append(wrap);return el;
+    };
+    const btn=(label,click)=>{
+      const el=document.createElement('button');el.type='button';el.textContent=t(label);
+      el.onclick=click;area.append(el);return el;
+    };
+    const types=field('select','Render layout');
+    for(const [key,name] of [[6,'5.1'],[8,'7.1'],[2,'Headphones']])
+      types.add(new Option(t(name),String(key)));
+    const main=document.createElement('div'),result=document.createElement('p');
+    main.className='om-devices';result.setAttribute('role','status');
+    area.append(main,result);
+    const controls=document.createElement('div');controls.className='om-tools';
+    const apply=btn('Apply to next playback',()=>exchange(count,true));
+    const reset=btn('Restore defaults',()=>edit(structuredClone(data.defaults.controls)));
+    const discard=btn('Discard changes',()=>exchange(count));
+    const download=btn('Export JSON',()=>{
+      const a=document.createElement('a');a.download='Omniphony-'+count+'ch.json';
+      a.href=URL.createObjectURL(new Blob([JSON.stringify({format:'Omniphony tuning',channels:count,
+        controls:data.tuning.controls},null,2)],{type:'application/json'}));
+      a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1500);
+    });
+    const picker=document.createElement('input');
+    picker.type='file';picker.accept='.json';picker.hidden=true;
+    picker.onchange=async()=>{
+      const file=picker.files[0];picker.value='';if(!file)return;
+      try{
+        if(file.size>32768)throw Error();
+        const raw=JSON.parse(await file.text());
+        if(raw.format!=='Omniphony tuning'||raw.channels!==count)throw Error();
+        const verify=(model,v)=>{
+          if(typeof v!==typeof model||v===null)throw Error();
+          if(typeof v==='object'){
+            if(Object.keys(model).length!==Object.keys(v).length)throw Error();
+            for(const k in model)verify(model[k],v[k]);
+          }
+        };
+        verify(data.defaults.controls,raw.controls);
+        edit(raw.controls);
+      }catch{result.textContent=t('Check the file and speaker layout.');}
+    };
+    const upload=btn('Import JSON',()=>picker.click());
+    controls.append(apply,reset,discard,upload,download,picker);area.append(controls);
+    function lock(){
+      types.disabled=busy||changed;toggle.disabled=busy;
+      apply.disabled=busy||!data||!changed;discard.disabled=busy||!changed;
+      for(const b of [reset,download,upload])b.disabled=busy||!data;
+      main.inert=busy;
+    }
+    const touch=()=>{changed=true;result.textContent='';lock();};
+    function edit(value){
+      data.tuning.controls=value;touch();render();
+    }
+    function render(){
+      main.replaceChildren();
+      const c=data.tuning.controls;
+      function row(owner,key,title,options,unit=''){
+        const [min,max,step]=options;
+        const combo=Array.isArray(min);
+        const el=field(combo?'select':'input',title);
+        main.append(el.parentNode);
+        if(combo){
+          for(const [value,name,disabled] of options){
+            const o=new Option(t(name),value);
+            o.disabled=!!disabled;el.add(o);
+          }
+          el.value=owner[key];
+        }else if(min===undefined){
+          el.type='checkbox';el.checked=owner[key];
+        }else{
+          Object.assign(el,{type:'number',min,max,step,value:owner[key]});
+          const u=document.createElement('small');u.textContent=unit;el.after(u);
+        }
+        el.oninput=()=>{
+          owner[key]=combo?el.value:min===undefined?el.checked:el.valueAsNumber;
+          if(key==='source'&&el.value==='brir'){c.reverb=false;c.reflections=false;}
+          touch();
+          if(key==='source'||key==='reverb')render();
+        };
+      }
+      if(count===2){
+        row(c,'mode','Binaural',[['direct','Direct'],['cascaded','Virtual speakers']]);
+        row(c,'source','HRTF',[['saf','KEMAR'],['synthetic','Synthetic'],['sofa','SOFA',!data.sofa],['brir','BRIR',!data.brir]]);
+        if(c.source!=='brir'){
+          if(c.source!=='sofa')row(c,'radius','Head radius',[60,120,.5],'mm');
+          row(c,'reflections','Early reflections',[]);
+          row(c,'reverb','Reverb',[]);
+          if(c.reverb)row(c,'decay','Decay',[.1,3,.1],'s');
+        }
+        row(c,'left','Left',[-24,0,.1],'dB');row(c,'right','Right',[-24,0,.1],'dB');
+        const note=document.createElement('p');note.textContent=t('Local files')+' · special://profile/omniphony/ · headphones.sofa · room.sofa';
+        main.append(note);
+      }else{
+        const labels=['Channel','Gain','Delay','Crossover'];
+        for(const label of labels){const h=document.createElement('strong');h.textContent=t(label);main.append(h);}
+        for(const ch of data.channels){
+          const h=document.createElement('b');h.textContent=ch;main.append(h);
+          row(c[ch],'gain',ch+' · '+t('Gain'),[-24,0,.1],'dB');
+          row(c[ch],'delay',ch+' · '+t('Delay'),[0,50,.1],'ms');
+          row(c[ch],'cutoff',ch+' · '+t('Crossover'),[0,200,1],'Hz');
+        }
+        const note=document.createElement('p');
+        note.textContent=t('Crossover off at 0 Hz. Range 30–200 Hz. The LFE setting is an upper limit.');
+        main.append(note);
+      }
+      main.classList.toggle('om-speaker-layout',count!==2);
+      lock();
+    }
+    async function exchange(n,save=false){
+      if(busy)return;
+      if(save){
+        for(const el of main.querySelectorAll('input,select')){
+          if(!el.reportValidity())return;
+        }
+        if(n!==2&&Object.values(data.tuning.controls).some(v=>v.cutoff>0&&v.cutoff<30)){
+          result.textContent=t('Crossover off at 0 Hz. Range 30–200 Hz. The LFE setting is an upper limit.');return;
+        }
+      }
+      busy=true;lock();
+      try{
+        const response=await api(save?'omniSaveTuning':'omniTuning',save?{channels:n,tuning:data.tuning}:{channels:n});
+        if(!area.isConnected)return;
+        data=response;changed=false;count=n;types.value=String(n);
+        render();
+        result.textContent=t('Settings apply when the next audio stream opens.');
+      }catch{types.value=String(count);result.textContent=t('Check the settings and reload the current configuration.');}
+      finally{busy=false;lock();}
+    }
+    types.onchange=()=>exchange(Number(types.value));
+    toggle.onclick=()=>{
+      area.hidden=!area.hidden;toggle.setAttribute('aria-expanded',!area.hidden);
+      if(!area.hidden&&!data)exchange(info?.active===2?2:info?.roomChannels||6);
+    };
   }
   function bindRoom(){
     const canvas=find('room');

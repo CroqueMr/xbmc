@@ -40,7 +40,7 @@
 #include "cores/VideoPlayer/CB1ToneCurveRuntime.h"
 #include "cores/VideoPlayer/VideoRenderers/ExternalUpscaler.h"
 #include "dialogs/OmniphonyScope.h"
-#include "cores/VideoPlayer/OmniphonyRoom.h"
+#include "cores/VideoPlayer/OmniphonyTuning.h"
 #include "filesystem/SpecialProtocol.h"
 #include "cb1_circuit.h"
 #include "messaging/ApplicationMessenger.h"
@@ -774,6 +774,22 @@ Json Dispatch(const Json& request)
     return OnNativeOwner([request]{return CDVPlaybackModes::StudioCircuitRequest(request);});
   if(op=="buildInfo")return OnNativeOwner([]{return BuildInfo();});
 #ifdef CB1_HAS_OMNIPHONY
+  if (op == "omniTuning" || op == "omniSaveTuning")
+  {
+    namespace tune = KODI::AUDIO::OMNIPHONY::TUNING;
+    const int n = request.at("channels").get<int>();
+    const auto base = CSpecialProtocol::TranslatePath("special://profile/");
+    if (!KODI::AUDIO::OMNIPHONY::Library().Compatible())
+      return Error("audio-unavailable");
+    if (op == "omniSaveTuning" && !tune::Store(base,n,request.at("tuning")))
+      return Error("invalid-or-stale-tuning");
+    const auto current = tune::Load(base,n);
+    if (!current.is_object())
+      return Error("invalid-or-stale-tuning");
+    return {{"ok",true},{"version",1},{"tuning",current},{"defaults",tune::Default(n)},
+            {"sofa",tune::HasFile(base,false)},{"brir",tune::HasFile(base,true)},
+            {"channels",KODI::AUDIO::OMNIPHONY::ROOM::Names(n)}};
+  }
   if (op == "omniRoom" || op == "omniSaveRoom")
   {
     namespace room = KODI::AUDIO::OMNIPHONY::ROOM;

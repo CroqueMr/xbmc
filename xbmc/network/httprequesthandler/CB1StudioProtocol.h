@@ -22,8 +22,8 @@ inline constexpr std::array<std::string_view,26> SERVICE_OPERATIONS{
   "list","profile","advancedPreset","importSettings","previewQuick","importClf","exportClf",
   "create","update","duplicate","delete","capabilities","assign","saveProfileRules","resolve","validate","state","apply","receipt","cancel",
   "liveStart","liveUpdate","liveCompare","liveRestore","liveReceipt","liveSave"};
-inline constexpr std::array<std::string_view,23> STUDIO_OPERATIONS{
-  "remoteState","remoteAction","remoteService","studioState","catalogue","capture","videoAnalyzer","playback","bypass","logRead","logDownload","sharePrepare","shareCreate","settingsRead","settingsApply","buildInfo","omniStatus","omniLevels","omniSet","omniRoom","omniSaveRoom","circuitChoices","circuitSwitch"};
+inline constexpr std::array<std::string_view,25> STUDIO_OPERATIONS{
+  "remoteState","remoteAction","remoteService","studioState","catalogue","capture","videoAnalyzer","playback","bypass","logRead","logDownload","sharePrepare","shareCreate","settingsRead","settingsApply","buildInfo","omniStatus","omniLevels","omniSet","omniRoom","omniSaveRoom","omniTuning","omniSaveTuning","circuitChoices","circuitSwitch"};
 inline bool RemoteOperation(std::string_view op)
 {
   return op == "remoteState" || op == "remoteAction" || op == "remoteService" || op == "playback";
@@ -94,6 +94,13 @@ inline bool DecodeRequestIdentifiers(Json& request)
   if (op=="settingsRead" || op=="buildInfo") return request.size()==2;
   if (op=="omniStatus" || op=="omniLevels")
     return request.size() == 2;
+  if (op=="omniTuning" || op=="omniSaveTuning")
+    return request.contains("channels") && request.at("channels").is_number_integer() &&
+           (request.at("channels")==2 || request.at("channels")==6 || request.at("channels")==8) &&
+           (op=="omniTuning" ? request.size()==3 : request.size()==4 &&
+            request.contains("tuning") && request.at("tuning").is_object() &&
+            request.at("tuning").contains("revision") &&
+            DecodeIdentifier(request.at("tuning").at("revision")));
   if (op=="omniRoom" || op=="omniSaveRoom")
     return request.contains("channels") && request.at("channels").is_number_integer() &&
            (request.at("channels")==6 || request.at("channels")==8) &&

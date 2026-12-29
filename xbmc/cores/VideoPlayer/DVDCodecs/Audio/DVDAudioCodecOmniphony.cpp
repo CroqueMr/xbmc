@@ -2,7 +2,7 @@
 #include "DVDAudioCodecOmniphony.h"
 #ifdef CB1_HAS_OMNIPHONY
 #include "ServiceBroker.h"
-#include "cores/VideoPlayer/OmniphonyRoom.h"
+#include "cores/VideoPlayer/OmniphonyTuning.h"
 #include "filesystem/SpecialProtocol.h"
 #include "cores/AudioEngine/Utils/AEUtil.h"
 #include "cores/VideoPlayer/DVDCodecs/DVDCodecs.h"
@@ -68,8 +68,25 @@ bool CDVDAudioCodecOmniphony::Open(CDVDStreamInfo& hints, CDVDCodecOptions&)
       CSettings::SETTING_AUDIOOUTPUT_CHANNELS);
   const bool headphones = m_live.active == BINAURAL;
   const std::string directory{"/usr/share/omniphony/config/"};
-  const std::string config = directory + (headphones ? "headphones.yaml" : "speakers.yaml");
-  const std::string speakers = directory + (headphones || layout >= AE_CH_LAYOUT_7_0 ? "7.1.yaml" : "5.1.yaml");
+  std::string config = directory + (headphones ? "headphones.yaml" : "speakers.yaml");
+  std::string speakers = directory + (headphones || layout >= AE_CH_LAYOUT_7_0 ? "7.1.yaml" : "5.1.yaml");
+  const auto profile = CSpecialProtocol::TranslatePath("special://profile/");
+  const int routes = headphones ? 2 : layout >= AE_CH_LAYOUT_7_0 ? 8 : 6;
+  if (headphones || layout == AE_CH_LAYOUT_5_1 || layout == AE_CH_LAYOUT_7_1)
+  {
+    const auto values = TUNING::Load(profile, routes);
+    if (TUNING::Ready(profile, routes, values))
+    {
+      if (values.at("revision")!=0)
+      {
+        (headphones ? config : speakers) = TUNING::Path(profile,routes).string();
+        CLog::Log(LOGINFO, "CB1 Omniphony: configuration revision={} channels={}",
+                  values.at("revision").get<uint64_t>(),routes);
+      }
+    }
+    else
+      CLog::Log(LOGWARNING, "CB1 Omniphony: missing or invalid tuning, using built-in configuration");
+  }
   const std::string bridge = std::string("/usr/lib/omniphony/") +
       (hints.codec == AV_CODEC_ID_DTS ? "libharletty_dts_bridge.so" :
        m_raw ? "libharletty_dolby_bridge.so" : "libreference_bridge.so");
@@ -83,7 +100,6 @@ bool CDVDAudioCodecOmniphony::Open(CDVDStreamInfo& hints, CDVDCodecOptions&)
   if (!headphones && (layout == AE_CH_LAYOUT_5_1 || layout == AE_CH_LAYOUT_7_1))
   {
     ROOM::Bank bank;
-    const auto profile = CSpecialProtocol::TranslatePath("special://profile/");
     if (!ROOM::Decode(ROOM::Load(profile,m_renderer.Channels()), m_renderer.Channels(),bank))
       CLog::Log(LOGWARNING, "CB1 Omniphony: invalid room correction, playing uncorrected");
     else if (!bank.fir.empty() && !bank.device.empty())
