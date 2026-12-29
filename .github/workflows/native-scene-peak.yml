@@ -1,0 +1,37 @@
+name: Native scene peak
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/native-scene-peak.yml'
+      - 'xbmc/cores/VideoPlayer/VideoRenderers/NativeStudioPeak.*'
+      - 'xbmc/cores/VideoPlayer/VideoRenderers/NativePeakLookahead.h'
+      - 'xbmc/cores/VideoPlayer/test/TestNativeStudioPeak.cpp'
+
+permissions:
+  contents: read
+
+jobs:
+  measurements:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: CroqueMr/libplacebo
+          ref: 720907397655558eb414a03d8d5f2ea887fc38b8
+          path: placebo
+          persist-credentials: false
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y meson ninja-build libvulkan-dev libgles-dev libavutil-dev libgtest-dev
+      - name: Test native measurements against the matched scene detector
+        run: |
+          meson setup build placebo --buildtype=release --wrap-mode=nofallback \
+            -Ddemos=false -Dvulkan=disabled -Dopengl=disabled -Dd3d11=disabled \
+            -Dglslang=disabled -Dshaderc=disabled -Dlcms=disabled -Dlibdovi=disabled \
+            -Dunwind=disabled -Dxxhash=disabled
+          meson compile -C build
+          g++ -O2 -std=c++20 -Ixbmc -Iplacebo/src/include -Ibuild/src/include \
+            xbmc/cores/VideoPlayer/test/TestNativeStudioPeak.cpp \
+            -Lbuild/src -lplacebo -lgtest_main -lgtest -pthread -o "$RUNNER_TEMP/native-peak"
+          LD_LIBRARY_PATH="$PWD/build/src" "$RUNNER_TEMP/native-peak"

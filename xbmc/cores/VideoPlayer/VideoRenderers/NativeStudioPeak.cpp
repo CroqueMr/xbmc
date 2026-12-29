@@ -443,7 +443,7 @@ void NativeDynamicPeak::PresentLookahead(float adaptationSpeed)
   {
     ++m_exactSamples;
     m_lastExactSerial = m_measuredSerial = current->frame.serial;
-    pl_cb1_update_scene_peak_with_speed(&m_presentedScene, current->histogram.data(),
+    pl_cb1_update_scene_stats(&m_presentedScene, current->histogram.data(),
                                        adaptationSpeed);
     bool flash = false;
     const auto successor = std::find_if(m_ready.begin(), m_ready.end(), [this](const auto& sample)
@@ -456,8 +456,8 @@ void NativeDynamicPeak::PresentLookahead(float adaptationSpeed)
     {
       pl_cb1_scene_peak future{};
       pl_cb1_scene_peak measured{};
-      pl_cb1_update_scene_peak_with_speed(&future, successor->histogram.data(), 1);
-      pl_cb1_update_scene_peak_with_speed(&measured, current->histogram.data(), 1);
+      pl_cb1_update_scene_stats(&future, successor->histogram.data(), 1);
+      pl_cb1_update_scene_stats(&measured, current->histogram.data(), 1);
       flash = IsIsolatedPeak(m_scene.middle_bin, measured.middle_bin, future.middle_bin);
     }
     if (!flash)
