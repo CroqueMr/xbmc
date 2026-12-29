@@ -364,6 +364,7 @@ protected:
     double m_error;
     int m_errCount;
     double m_syncOffset;
+    bool m_hasOffset{false};
     bool m_enabled;
     bool m_cb1Phase{false};
 #ifdef HAVE_DVBRIDGE
