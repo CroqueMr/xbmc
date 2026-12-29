@@ -324,13 +324,14 @@ window.CB1Audio = function mountAudio(root, api, t, notice) {
         }
         el.oninput=()=>{
           owner[key]=combo?el.value:min===undefined?el.checked:el.valueAsNumber;
-          if(key==='source'&&el.value==='brir'){c.reverb=false;c.reflections=false;}
+          if(key==='source'&&el.value==='brir'){c.mode='cascaded';c.reverb=false;c.reflections=false;}
+          if(key==='cutoff')for(const v of Object.values(c))v.cutoff=owner[key];
           touch();
           if(key==='source'||key==='reverb')render();
         };
       }
       if(count===2){
-        row(c,'mode','Binaural',[['direct','Direct'],['cascaded','Virtual speakers']]);
+        if(c.source!=='brir')row(c,'mode','Binaural',[['direct','Direct'],['cascaded','Virtual speakers']]);
         row(c,'source','HRTF',[['saf','KEMAR'],['synthetic','Synthetic'],['sofa','SOFA',!data.sofa],['brir','BRIR',!data.brir]]);
         if(c.source!=='brir'){
           if(c.source!=='sofa')row(c,'radius','Head radius',[60,120,.5],'mm');
@@ -342,16 +343,18 @@ window.CB1Audio = function mountAudio(root, api, t, notice) {
         const note=document.createElement('p');note.textContent=t('Local files')+' · special://profile/omniphony/ · headphones.sofa · room.sofa';
         main.append(note);
       }else{
-        const labels=['Channel','Gain','Delay','Crossover'];
+        const labels=['Channel','Gain','Delay'];
         for(const label of labels){const h=document.createElement('strong');h.textContent=t(label);main.append(h);}
         for(const ch of data.channels){
           const h=document.createElement('b');h.textContent=ch;main.append(h);
           row(c[ch],'gain',ch+' · '+t('Gain'),[-24,0,.1],'dB');
           row(c[ch],'delay',ch+' · '+t('Delay'),[0,50,.1],'ms');
-          row(c[ch],'cutoff',ch+' · '+t('Crossover'),[0,200,1],'Hz');
+
         }
+        row(c.LFE,'cutoff','Object crossover',[0,200,1],'Hz');
+        main.lastChild.className='om-crossover';
         const note=document.createElement('p');
-        note.textContent=t('Crossover off at 0 Hz. Range 30–200 Hz. The LFE setting is an upper limit.');
+        note.textContent=t('Speaker gains and relative delays apply to this layout across devices. Keep at least one channel at 0 ms.')+' '+t('Set 30–200 Hz to send object bass to the subwoofer, or 0 to disable. The original LFE feed is preserved.');
         main.append(note);
       }
       main.classList.toggle('om-speaker-layout',count!==2);
@@ -363,8 +366,11 @@ window.CB1Audio = function mountAudio(root, api, t, notice) {
         for(const el of main.querySelectorAll('input,select')){
           if(!el.reportValidity())return;
         }
-        if(n!==2&&Object.values(data.tuning.controls).some(v=>v.cutoff>0&&v.cutoff<30)){
-          result.textContent=t('Crossover off at 0 Hz. Range 30–200 Hz. The LFE setting is an upper limit.');return;
+        if(n!==2&&!Object.values(data.tuning.controls).some(v=>v.delay===0)){
+          result.textContent=t('Keep at least one channel at 0 ms.');return;
+        }
+        if(n!==2&&Object.values(data.tuning.controls).some(v=>v.cutoff!==data.tuning.controls.LFE.cutoff||v.cutoff>0&&v.cutoff<30)){
+          result.textContent=t('Set 30–200 Hz to send object bass to the subwoofer, or 0 to disable. The original LFE feed is preserved.');return;
         }
       }
       busy=true;lock();

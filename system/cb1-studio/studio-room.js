@@ -89,7 +89,7 @@ window.CB1Correction=(()=>{
   function mount(el,{api,t,notice}){
     link?.dispose();
     let live=true,bank=null,stored=null,channels=[],count=6,selected='FL',busy=false,status=null;
-    let dirty=false,series=[],chart=0,message='',sourceData={},channelNames={};
+    let companion={},dirty=false,series=[],chart=0,message='',sourceData={},channelNames={};
     const sections=['Frequency response','Impulse','Group delay','Envelope','Decay'];
     const $=s=>el.querySelector(s);
     const node=(name,text,style='')=>{
@@ -118,7 +118,7 @@ window.CB1Correction=(()=>{
     const revert=button('Discard changes',()=>load(count));
     const remove=button('Remove filter',()=>{
       if(!bank||!bank.filters[selected])return;
-      delete bank.filters[selected];delete channelNames[selected];dirty=true;message='';refresh();
+      delete bank.filters[selected];delete companion[selected];delete channelNames[selected];dirty=true;message='';refresh();
     });
     const importWav=button('Import filters',()=>select.click());
     const exp=button('Export filters',()=>{
@@ -167,7 +167,7 @@ window.CB1Correction=(()=>{
         if(!live)return;
         if(!data.bank||!data.channels?.length)throw Error();
         count=n;channels=data.channels;stored=data.bank;bank=structuredClone(stored);
-        dirty=false;message='';channelNames={};sourceData={};selected=channels[0];
+        dirty=false;message='';channelNames={};sourceData={};companion={};selected=channels[0];
       }catch{message=t('Cannot read room correction.');layout.value=String(count);}
       finally{busy=false;if(live)refresh();}
     }
@@ -197,10 +197,15 @@ window.CB1Correction=(()=>{
           const file=batch[0];
           if(batch.length!==1||manifest&&(manifest.response_file!==file.name||
              String(manifest.output_id).toUpperCase()!==selected))throw Error();
-          sourceData[selected]=readWav(await file.arrayBuffer(),manifest);
+          delete companion[selected];sourceData[selected]=readWav(await file.arrayBuffer(),manifest);
           message='';guide.hidden=true;return;
         }
         if(batch.some(f=>/^(response|recording)\.wav$/i.test(f.name)))throw Error();
+        const curvesFile=files.find(f=>f.name==='room-correction-curves.json');
+        const curves=curvesFile?JSON.parse(await curvesFile.text()):[];
+        if(!Array.isArray(curves)||curves.length>count||curvesFile&&!manifest?.outputs)throw Error();
+        const companionData=manifest?{}:{...companion};
+        const skipped=[];
         if(manifest?.format==='CB1-Omniphony-1'){
           if(manifest.count!==count||batch.length||!manifest.bank?.rate||!manifest.bank.filters)throw Error();
           next.filters={};next.rate=manifest.bank.rate;
@@ -214,6 +219,9 @@ window.CB1Correction=(()=>{
           if(!batch.length||manifest&&!Array.isArray(manifest.outputs))throw Error();
           if(manifest){
             if(manifest.schema_version!==1||manifest.outputs.some(r=>r.file&&!batch.find(f=>f.name===r.file)))throw Error();
+            if(new Set(manifest.outputs.map(r=>r.output_id)).size!==manifest.outputs.length||
+                manifest.outputs.filter(r=>r.file).length!==batch.length)throw Error();
+            for(const r of manifest.outputs)if(r.refusal)skipped.push(r.output_id);
             next.filters={};
           }
           for(const file of batch){
@@ -225,6 +233,20 @@ window.CB1Correction=(()=>{
             if(!channels.includes(ch)||used.has(ch))throw Error();
             used.add(ch);
             const {data,rate}=readWav(await file.arrayBuffer());
+            if(row&&(row.sample_rate!==rate||row.taps!==data.length||!Number.isFinite(row.headroom_db)))throw Error();
+            delete companionData[ch];
+            if(row){
+              const points=curves.find(q=>q.output_id===row.output_id)?.curves;
+              if(curvesFile){
+                const x=points?.frequency_hz;
+                if(!Array.isArray(x)||x.length<2||x.length>65536||
+                  !x.every((f,i)=>Number.isFinite(f)&&f>=0&&(!i||f>x[i-1])))throw Error();
+                for(const key of ['target_db','measured_db','predicted_db','filter_db','correction_db']){
+                  if(!Array.isArray(points[key])||points[key].length!==x.length||!points[key].every(Number.isFinite))throw Error();
+                }
+              }
+              companionData[ch]={points,headroom:row.headroom_db};
+            }
             {
               if(Object.keys(next.filters).some(k=>k!==ch)&&next.rate!==rate)throw Error();
               next.filters[ch]=pack(data);next.rate=rate;names[ch]=file.name;
@@ -236,7 +258,7 @@ window.CB1Correction=(()=>{
         if(!manifest&&Object.keys(bank.filters).length&&bank.device!==status.roomDevice)throw Error('route');
         next.device=status.roomDevice;
         bank=next;dirty=true;channelNames=names;selected=[...used][0]||selected;
-        message='';guide.hidden=true;
+        companion=companionData;message=skipped.length?t('No filter')+' · '+skipped.join(', '):'';guide.hidden=true;
       }catch(e){message=t(e.message==='route'?'Open a matching multichannel PCM output in Kodi to enable correction.':'Check channel names, sample rates and mono WAV files.');}
       finally{busy=false;select.value='';measurements.value='';if(live)refresh();}
     }
@@ -261,12 +283,22 @@ window.CB1Correction=(()=>{
       }
       if(ir)add(ir.data,ir.rate,'Measured','#7ecbff');
       if(raw)add(raw,bank.rate,'Filter','#ffcc7b');
-      if(ir&&raw&&ir.rate===bank.rate){
+      const aux=companion[selected],points=aux?.points;
+      if(points){
+        const extra=[['measured_db','Measured','#7ecbff'],['target_db','Target','#c2adff'],['predicted_db','Predicted','var(--green)']];
+        for(const [key,name,colour] of extra)
+          series.push({db:points[key],freq:points.frequency_hz,rate:bank.rate,name:t(name),colour});
+      }else if(ir&&raw){
         const a=series[0],h=series[1];
-        const prediction=a.db.map((v,i)=>v+h.db[Math.min(h.db.length-1,Math.round(i*h.n/a.n))]);
+        const step=a.rate*h.n/(a.n*h.rate);
+        const prediction=a.db.map((v,i)=>{
+          const k=Math.min(i*step,h.db.length-1),lo=Math.floor(k);
+          return v+h.db[lo]+(k-lo)*(h.db[Math.ceil(k)]-h.db[lo]);
+        });
         series.push({db:prediction,rate:a.rate,n:a.n,name:t('Predicted'),colour:'var(--green)'});
       }
       caption.textContent=raw?(channelNames[selected]||selected)+'   ·   '+t('Maximum gain')+' '+maxdb(series.find(s=>s.input===raw).db).toFixed(1)+' dB':'';
+      if(aux)caption.textContent+='   ·   Companion '+t('Required headroom')+' '+Math.max(0,aux.headroom).toFixed(1)+' dB';
       draw();
     }
     function draw(){
@@ -318,6 +350,16 @@ window.CB1Correction=(()=>{
       ctx.fillText(hz?'Hz':'ms',left-22,foot+18);
       for(const s of shown){
         ctx.lineWidth=1.6;ctx.strokeStyle=colour(s);ctx.beginPath();
+        if(s.freq){
+          let first=true;
+          for(let k=0;k<s.freq.length;++k){
+            const f=s.freq[k];if(f<20||f>xmax)continue;
+            const x=X(Math.log(f/20)/Math.log(xmax/20));
+            if(first)ctx.moveTo(x,Y(s.db[k]));else ctx.lineTo(x,Y(s.db[k]));
+            first=false;
+          }
+          ctx.stroke();continue;
+        }
         const length=s.input?.length;
         if(chart===4){
           // Schroeder energy decay of the actual impulse.

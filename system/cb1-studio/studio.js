@@ -4386,7 +4386,10 @@ function startStudio() {
   const logText=()=>log?new TextDecoder().decode(log.bytes):'';
   function renderLog(autoscroll=true){
     const raw=logText();
-    const text=$('log-omni').getAttribute('aria-pressed')==='true' ?
+    const filtered=$('log-omni').getAttribute('aria-pressed')==='true';
+    $('log-omni-note').hidden=!filtered;
+    if(filtered)$('log-omni-note').textContent=t('Only the view is filtered. Copy, download and share include other log entries.');
+    const text=filtered ?
       raw.split('\n').filter(line=>/omniphony|orender|harletty/i.test(line)).join('\n'):raw;
     const query=$('log-search').value,lower=text.toLocaleLowerCase(),needle=query.toLocaleLowerCase(),root=$('log-text');
     root.replaceChildren();
