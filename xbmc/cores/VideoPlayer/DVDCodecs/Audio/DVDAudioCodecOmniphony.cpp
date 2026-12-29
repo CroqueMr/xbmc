@@ -187,6 +187,17 @@ void CDVDAudioCodecOmniphony::Installed()
   Publish(m_track, m_live);
 }
 
+bool CDVDAudioCodecOmniphony::HasLivePose() const
+{
+#if ORENDER_ABI_MINOR >= 17
+  const auto& tracker = m_renderer.Tracking();
+  return m_sensor && !m_bypass && !m_ending && tracker &&
+         Library().tracking_state(tracker.get()) == 2;
+#else
+  return false;
+#endif
+}
+
 void CDVDAudioCodecOmniphony::CheckOutput(bool ready)
 {
   if (!HasCorrection())

@@ -21,6 +21,7 @@ public:
   void Installed();
   void Submitted(uint32_t samples, double queuedSeconds);
   void ResetMeters();
+  bool HasLivePose() const;
   bool HasMeterTail() const { return m_listening && !m_bypass && m_ending && !m_meters.Empty(); }
   void PresentMeters(double queuedSeconds);
   bool HasCorrection() const { return !m_bypass && !m_roomDevice.empty(); }

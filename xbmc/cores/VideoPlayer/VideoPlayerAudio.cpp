@@ -275,6 +275,7 @@ void CVideoPlayerAudio::Process()
   bool onlyPrioMsgs = false;
 #ifdef CB1_HAS_OMNIPHONY
   bool discontinuity = false;
+  std::chrono::steady_clock::time_point poseWaitStart{};
 #endif
 
   while (!m_bStop)
@@ -307,6 +308,7 @@ void CVideoPlayerAudio::Process()
     }
 
 #ifdef CB1_HAS_OMNIPHONY
+    bool hasRenderLead = false;
     // At EOF there are no new submissions to clock the last buffered
     // meters. Keep watching the sink while the rest of the film drains.
     if (!m_paused && m_speed == DVD_PLAYSPEED_NORMAL &&
@@ -314,14 +316,39 @@ void CVideoPlayerAudio::Process()
         m_pAudioCodec->IsOmniphony())
     {
       auto* omni = dynamic_cast<CDVDAudioCodecOmniphony*>(m_pAudioCodec.get());
+      // A binaural block uses the orientation at decode time. Bound only
+      // this stream's render lead, excluding device and transport delays.
+      // Keep at least one full ActiveAE buffer in reserve.
+      // GENERAL_RESYNC sets SYNC_INSYNC before the sink finishes catching up.
+      hasRenderLead = omni && m_syncTimer.IsTimePast() &&
+                      audioframe.nb_frames <= audioframe.framesOut &&
+                      omni->HasLivePose() && m_audioSink.IsValidFormat(audioframe) &&
+                      m_audioSink.GetCacheTime() > 0.105;
       if (omni && omni->HasMeterTail())
       {
         omni->PresentMeters(m_audioSink.GetDelay() / DVD_TIME_BASE);
         timeout = std::min(timeout, 10ms);
       }
     }
+    if (!hasRenderLead)
+      poseWaitStart = {};
+    else if (poseWaitStart == std::chrono::steady_clock::time_point{})
+      poseWaitStart = std::chrono::steady_clock::now();
+
+    // If the device stops draining, allow normal sink recovery to proceed.
+    const bool pacePose = hasRenderLead &&
+                          std::chrono::steady_clock::now() - poseWaitStart < 800ms;
+    if (pacePose)
+    {
+      priority = 1;
+      timeout = 5ms;
+    }
 #endif
     MsgQueueReturnCode ret = m_messageQueue.Get(pMsg, timeout, priority);
+#ifdef CB1_HAS_OMNIPHONY
+    if (pacePose && ret == MSGQ_TIMEOUT)
+      continue;
+#endif
 
     onlyPrioMsgs = false;
 
