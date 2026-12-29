@@ -421,6 +421,7 @@ bool CDVDVideoCodecFFmpeg::Open(CDVDStreamInfo &hints, CDVDCodecOptions &options
 #endif
 
   const int doviProfile = hints.dovi.dv_profile;
+  m_av1HDR10Base = false;
   m_exportDoviRpu =
       (doviProfile == 5 || doviProfile == 7 || doviProfile == 8 || doviProfile == 10 ||
        doviProfile == 20) &&
@@ -1756,6 +1757,30 @@ static bool HybridProbePicture(const AVFrame* frame, int codecFlags)
          !(codecFlags & DVD_CODEC_CTRL_DROP);
 }
 
+#ifdef HAVE_DVBRIDGE
+static bool UseAV1HDR10Base(const CDVDStreamInfo& hints, const AVFrame* frame, AVPixelFormat format)
+{
+  const auto& config = hints.dovi;
+  if (hints.codec != AV_CODEC_ID_AV1 || config.dv_profile != 10 || config.el_present_flag ||
+      !config.bl_present_flag || !config.rpu_present_flag ||
+      (config.dv_bl_signal_compatibility_id != 1 && config.dv_bl_signal_compatibility_id != 6) ||
+      !frame || frame->color_primaries != AVCOL_PRI_BT2020 ||
+      frame->color_trc != AVCOL_TRC_SMPTE2084 || frame->colorspace != AVCOL_SPC_BT2020_NCL ||
+      frame->color_range != AVCOL_RANGE_MPEG)
+    return false;
+
+  // Some AV1 transcodes retain an RPU that requires the original HEVC residual.
+  const auto* sd = av_frame_get_side_data(frame, AV_FRAME_DATA_DOVI_METADATA);
+  if (!sd || !dvbridge_metadata_bounds(sd->data, sd->size))
+    return false;
+  const auto* metadata = reinterpret_cast<const AVDOVIMetadata*>(sd->data);
+  const auto* desc = av_pix_fmt_desc_get(
+      format == AV_PIX_FMT_NONE ? static_cast<AVPixelFormat>(frame->format) : format);
+  return desc && desc->comp[0].depth == 10 && !av_dovi_get_header(metadata)->disable_residual_flag &&
+         !dvbridge_dv_is_mel(metadata);
+}
+#endif
+
 void CDVDVideoCodecFFmpeg::CaptureSourceSideData(VideoPicture* pVideoPicture)
 {
   // Capture original native source facts before any bridge/AI/output mutation.
@@ -1784,6 +1809,11 @@ void CDVDVideoCodecFFmpeg::CaptureSourceSideData(VideoPicture* pVideoPicture)
 #endif
   auto hybrid = wasDV && m_hints.hdrType == StreamHdrType::HDR_TYPE_HDR10PLUS ?
       Hybrid::HDR10Plus : Hybrid::DolbyVision;
+#ifdef HAVE_DVBRIDGE
+  m_av1HDR10Base = UseAV1HDR10Base(m_hints, m_pFrame, m_pCodecContext->sw_pix_fmt);
+  if (m_av1HDR10Base)
+    hybrid = Hybrid::HDR10Base;
+#endif
   if (presentable)
   {
     const auto format = m_pCodecContext->sw_pix_fmt == AV_PIX_FMT_NONE ?
@@ -1943,6 +1973,19 @@ bool CDVDVideoCodecFFmpeg::GetPictureCommon(VideoPicture* pVideoPicture)
   pVideoPicture->qscale_type = 0;
 
   pVideoPicture->hdrType = m_hints.hdrType;
+  if (m_av1HDR10Base)
+  {
+#ifdef HAVE_DVBRIDGE
+    if (m_dvNativeOutput)
+      ReportDVStartup(1, "av1-hdr10-base");
+#endif
+    pVideoPicture->hdrType = StreamHdrType::HDR_TYPE_HDR10;
+    pVideoPicture->color_primaries = m_pFrame->color_primaries;
+    pVideoPicture->m_originalColorPrimaries = m_pFrame->color_primaries;
+    pVideoPicture->color_transfer = m_pFrame->color_trc;
+    pVideoPicture->color_space = m_pFrame->colorspace;
+    pVideoPicture->color_range = 0;
+  }
   const bool p20 = m_hints.codec == AV_CODEC_ID_HEVC && m_hints.dovi.dv_profile == 20;
   if (p20 && m_hints.dovi.dv_bl_signal_compatibility_id == 4)
   {
@@ -2090,7 +2133,8 @@ bool CDVDVideoCodecFFmpeg::GetPictureCommon(VideoPicture* pVideoPicture)
   // rendering path sees an ordinary HDR10+ base picture with no Dolby processing data.
   const bool hybridHDR10Plus = m_hints.dovi.dv_profile &&
       m_hints.hdrType == StreamHdrType::HDR_TYPE_HDR10PLUS;
-  const auto config = hybridHDR10Plus ? AVDOVIDecoderConfigurationRecord{} : m_hints.dovi;
+  const auto config = hybridHDR10Plus || m_av1HDR10Base ? AVDOVIDecoderConfigurationRecord{} :
+                                                         m_hints.dovi;
   if (hybridHDR10Plus)
     pVideoPicture->hdrTypeAlt = StreamHdrType::HDR_TYPE_DOLBYVISION;
   pVideoPicture->doviSourceInfo = {config.dv_profile,config.dv_level,
@@ -2148,7 +2192,7 @@ bool CDVDVideoCodecFFmpeg::GetPictureCommon(VideoPicture* pVideoPicture)
         rpu = KODI::UTILS::DOLBYVISION::HevcRpuToNal(sd->data, sd->size);
     }
 
-    if (!rpu.empty())
+    if (!rpu.empty() && !m_av1HDR10Base)
       pVideoPicture->doviRpu = std::make_shared<DoviRpu>(DoviRpu{
           m_hints.dovi.dv_profile, m_hints.dovi.dv_bl_signal_compatibility_id, std::move(rpu)});
   }
@@ -2175,7 +2219,8 @@ bool CDVDVideoCodecFFmpeg::GetPictureCommon(VideoPicture* pVideoPicture)
       {
         const auto* dovi = reinterpret_cast<const AVDOVIMetadata*>(pVideoPicture->doviMetadata.Data());
         const AVDOVIRpuDataHeader* hdr = av_dovi_get_header(dovi);
-        if (hdr->el_spatial_resampling_filter_flag == 1 && hdr->disable_residual_flag == 0)
+        if (hdr->el_spatial_resampling_filter_flag == 1 && hdr->disable_residual_flag == 0 &&
+            !(m_hints.codec == AV_CODEC_ID_AV1 && config.dv_profile == 10 && !config.el_present_flag))
           pVideoPicture->strDVELType = dvbridge_dv_is_mel(dovi) ? "MEL" : "FEL";
 #ifdef HAVE_DVBRIDGE
         if (m_dvFel && (m_dvLayerEpoch || !(m_hints.codecOptions & CODEC_BLURAY_NAVIGATION)))
@@ -2260,7 +2305,7 @@ bool CDVDVideoCodecFFmpeg::GetPictureCommon(VideoPicture* pVideoPicture)
   }
 #endif
 
-  if (pVideoPicture->hdrType == StreamHdrType::HDR_TYPE_HDR10 ||
+  if ((!m_av1HDR10Base && pVideoPicture->hdrType == StreamHdrType::HDR_TYPE_HDR10) ||
       pVideoPicture->hdrType == StreamHdrType::HDR_TYPE_DOLBYVISION)
   {
     sd = av_frame_get_side_data(m_pFrame, AV_FRAME_DATA_DYNAMIC_HDR_PLUS);
@@ -2583,7 +2628,7 @@ void CDVDVideoCodecFFmpeg::PrepareHDR10AIReopen()
 {
   // Keep the requested capacity through GOP replay. At get_format the
   // alternative transfer SEI is not available yet.
-  if (CanUseDecodedHDR(m_hints))
+  if (m_av1HDR10Base || CanUseDecodedHDR(m_hints))
     m_hdr10AIReopenBuffers = GetHDR10AIBufferCount();
 
   // Pool resizing is not a hardware decode failure.
@@ -2595,7 +2640,9 @@ unsigned CDVDVideoCodecFFmpeg::GetHDR10AIBufferCount() const
   const bool hybrid = m_hints.preferHybridHDR10Plus ||
       (m_hints.dovi.dv_profile && m_hints.hdrType == StreamHdrType::HDR_TYPE_HDR10PLUS);
   auto source = hybrid ? StreamHdrType::HDR_TYPE_HDR10PLUS : m_hints.hdrType;
-  if (CanUseDecodedHDR(m_hints))
+  if (m_av1HDR10Base)
+    source = StreamHdrType::HDR_TYPE_HDR10;
+  else if (CanUseDecodedHDR(m_hints))
   {
     // AV1 exposes the sequence transfer at get_format. HEVC may only reveal
     // HLG on the first frame, after VAAPI has created its surface pool.
@@ -2608,7 +2655,7 @@ unsigned CDVDVideoCodecFFmpeg::GetHDR10AIBufferCount() const
       DVBRIDGE::hdr10PlusPlaybackMode.load() : DVBRIDGE::hdr10PlaybackMode.load();
   const bool hdr10 = DVBRIDGE::IsHDR10AIInput(
       source, mode == DVBRIDGE::HDR10SourceMode::HDR10PlusDV) &&
-      (hybrid || !m_hints.dovi.rpu_present_flag);
+      (hybrid || m_av1HDR10Base || !m_hints.dovi.rpu_present_flag);
   const double fps = m_hints.fpsscale > 0 ? double(m_hints.fpsrate) / m_hints.fpsscale : 0;
   // AV1 HLG can enter the lookahead route while already decoding. Allocate
   // that pool when the VA context opens so a live switch never replays its GOP.

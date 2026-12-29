@@ -162,6 +162,9 @@ inline void DiagnosticStartup(uint64_t generation, uint64_t stream, const char* 
     std::lock_guard lock(diagnosticMutex);
     if (!generation || generation != diagnosticGeneration || !stream ||
         stream < diagnosticSession.Stream() || diagnosticSession.Ended()) return;
+    // Native HDR10 never binds a DV renderer. A later conversion binds its own request.
+    if (!diagnosticSession.Stream() && std::string_view(stage) == "av1-hdr10-base")
+      diagnosticSession.DisableRequest();
     // A decoder can reopen before the renderer adopts its first new picture.
     if (!diagnosticSession.Stream() || stream == diagnosticSession.Stream())
       diagnosticSession.Stage(stage);
