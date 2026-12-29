@@ -67,8 +67,6 @@ function drawCiePlot({ctx,width,top,bottom},scope,colours,reference) {
   if(scale<=0)return;
   const origin=(width-maxX*scale)/2;
   const x=value=>origin+value*scale, y=value=>bottom-value*scale;
-  ctx.fillStyle=colours.background;
-  ctx.fillRect(x(0),y(maxY),maxX*scale,maxY*scale);
   ctx.strokeStyle=colours.grid;
   ctx.fillStyle=colours.text;
   ctx.lineWidth=1;
@@ -276,8 +274,6 @@ function connectVideoAnalyzer(api, visible, translate, preview, selection) {
     const width=right-left;
     const peak=Number(byId('analyzer-scale').value);
     const limit=sdr?1:Math.round(pqSignal(peak)*1023)/1023;
-    ctx.fillStyle=colours.background;
-    ctx.fillRect(left,top,width,bottom-top);
     if(sdr){
       for(const level of [0,25,50,75,100])grid(plot,String(level),bottom-(bottom-top)*level/100);
     }else{

@@ -278,7 +278,9 @@ body.editing #studio-shell #main{height:100%}
 #editor #legend-dtm-base::before{background:repeating-linear-gradient(90deg,currentColor 0 2px,transparent 2px 5px)}
 #curve-graph .dtm-base-line{fill:none;stroke:#8ab9d6;stroke-width:1.6;stroke-dasharray:3 4;vector-effect:non-scaling-stroke}
 #curve-graph .dtm-filter-fill{fill:#a9d7f326;stroke:none}
-#editor .editor-grid #video-analyzer:not(.detached){background:var(--bar);border:0;border-top:1px solid var(--outline);padding:0 12px;border-radius:0;position:sticky;bottom:0;z-index:5}
+#editor .editor-grid #video-analyzer:not(.detached){
+  background-color:var(--bg);background-image:var(--back);background-attachment:fixed;
+  border:0;border-top:1px solid var(--outline);padding:0 12px;border-radius:0;position:sticky;bottom:0;z-index:5}
 #editor #video-analyzer .analyzer-heading{min-height:52px;padding:3px 0;gap:8px 14px}
 #editor #video-analyzer #analyzer-toggle{min-height:44px;padding:0 10px;border-radius:12px;font-size:1.02rem;gap:11px}
 #editor #video-analyzer #analyzer-toggle::after{content:"";width:8px;height:8px;border:solid var(--muted);border-width:2px 2px 0 0;transform:translateY(3px) rotate(-45deg);margin-inline-start:5px}
@@ -324,7 +326,8 @@ body.editing #studio-shell #main{height:100%}
   #editor #graph-panel .graph-zoom select,#editor #graph-panel .graph-zoom button{min-height:33px;padding:3px 8px;font-size:.8rem}
   #editor #graph-panel .graph-zoom .input-peak-mode button{min-inline-size:50px;min-height:30px}
   #editor .editor-grid #video-analyzer:not(.detached){position:fixed;left:0;right:0;bottom:0;max-height:65dvh;overflow:auto;padding:0 clamp(16px,5vw,36px);z-index:9}
-  #editor #video-analyzer .analyzer-heading{position:sticky;top:0;background:var(--bar);min-height:52px;z-index:1;padding-inline-end:0}
+  #editor #video-analyzer .analyzer-heading{position:sticky;top:0;
+    background-color:var(--bg);background-image:var(--back);background-attachment:fixed;min-height:52px;z-index:1;padding-inline-end:0}
   #editor .tonal-panel .recipe-line{align-items:start;gap:8px}
   #editor .tonal-panel #output-controls .recipe-line .base-mapping-group{flex:1 1 190px}
   #editor .tonal-panel #base-fields{flex:1 1 120px;width:auto}
@@ -465,8 +468,7 @@ body.editing #studio-shell #main{height:100%}
 }
 @media(min-width:1201px) and (min-height:840px){
   body.editing #studio-shell #main{padding-bottom:0}
-  #editor .editor-grid #video-analyzer:not(.detached){isolation:isolate}
-  #editor .editor-grid #video-analyzer:not(.detached){box-shadow:0 0 0 100vw var(--bar);clip-path:inset(0 -100vw)}
+  #editor .editor-grid #video-analyzer:not(.detached){background:none;box-shadow:none}
   #editor #onscreen .onscreen-stage{display:grid;place-items:center;container-type:size;width:100%;
     flex:0 1 calc(100cqw / var(--frame-ratio,1.7778));min-height:min(96px,25cqh)}
   #editor #onscreen .onscreen-stage #picture{width:min(100cqw,calc(100cqh * var(--frame-ratio,1.7778)))}
