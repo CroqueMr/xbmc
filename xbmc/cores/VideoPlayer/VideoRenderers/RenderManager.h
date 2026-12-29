@@ -312,6 +312,7 @@ protected:
   double m_latencyTweak = 0.0;
   /// Native display latency in DVD clock units, includes m_latencyTweak.
   std::atomic<double> m_displayLatency = 0.0;
+  double m_frameLatencyAdjustment = 0.0;
   std::atomic_int m_videoDelay = {};
 
   int m_QueueSize = 2;

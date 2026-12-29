@@ -128,6 +128,8 @@ public:
    * Contrary to \ref GetDisplayLatency, this value is calculated ad-hoc
    * for the frame currently being rendered and not a value that is calculated/
    * averaged from past frames and their presentation times
+   *
+   * \return time since the last vblank, negative while that is still ahead, 0 if unknown
    */
   virtual float GetFrameLatencyAdjustment() { return 0.0; }
 

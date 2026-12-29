@@ -1675,10 +1675,13 @@ void CRenderManager::UpdateDisplayLatency()
     if (const auto measured = m_clockSync.m_cb1Latency.EstimateUs())
       displayLatency = *measured / 1000.0;
 #endif
+  const double adjustment =
+      static_cast<double>(CServiceBroker::GetWinSystem()->GetFrameLatencyAdjustment());
+  m_frameLatencyAdjustment = DVD_MSEC_TO_TIME(adjustment);
   m_displayLatency = DVD_MSEC_TO_TIME(
       m_latencyTweak + displayLatency -
       m_videoDelay -
-      static_cast<double>(CServiceBroker::GetWinSystem()->GetFrameLatencyAdjustment()));
+      adjustment);
 }
 
 void CRenderManager::UpdateLatencyTweak()
@@ -2118,6 +2121,7 @@ void CRenderManager::PrepareNextRender()
 #endif
 
   UpdateDisplayLatency();
+  const double frameLatencyAdj = m_frameLatencyAdjustment;
 
   double renderPts = frameOnScreen;
   if (!isPaused)
@@ -2141,7 +2145,7 @@ void CRenderManager::PrepareNextRender()
       m_Queue[m_presentsource].pts != DVD_NOPTS_VALUE &&
       std::abs(presented->first - m_Queue[m_presentsource].pts) < 1000.0 &&
       nextFramePts > presented->first && presented->second != 0 &&
-      std::abs(m_displayLatency - 2.0 * frametime) < 0.1 * frametime &&
+      std::abs(m_displayLatency + frameLatencyAdj - 2.0 * frametime) < 0.1 * frametime &&
       !window->HasPendingCB1VideoPresentation())
   {
     // Adjacent timestamps can follow a held preroll. A PTS jump alone
@@ -2175,7 +2179,9 @@ void CRenderManager::PrepareNextRender()
     // Keep calibrating while playing; missing anchors never contribute CPU phase.
     if (!clockPaused && (!physicalPhase || completionAge))
     {
-      double err = fmod(renderPts - nextFramePts - completionAge.value_or(0.0), frametime);
+      // GetFrameLatencyAdjustment() already removed the vblank age from renderPts.
+      const double phaseAge = frameLatencyAdj != 0.0 ? 0.0 : completionAge.value_or(0.0);
+      double err = fmod(renderPts - nextFramePts - phaseAge, frametime);
       if (physicalPhase)
       {
         const double center = m_clockSync.m_errCount ?
@@ -2216,7 +2222,8 @@ void CRenderManager::PrepareNextRender()
       {
         // Use the same scanout phase as clock calibration. A late GUI tick
         // inside this refresh must not make the following picture due.
-        renderPts -= std::fmod(*completionAge, frametime);
+        if (frameLatencyAdj == 0.0)
+          renderPts -= std::fmod(*completionAge, frametime);
         // A rounded timestamp must neither hold nor skip an adjacent picture.
         if (generatedClock && repeats == 1)
           ptsTolerance = tolerance;
@@ -2274,7 +2281,7 @@ void CRenderManager::PrepareNextRender()
     if (leavingNative && window && m_clockSync.m_enabled && !clockPaused && !m_forceNext &&
         !generatedFirst && m_dvdClock.GetClockSpeed() == 1.0 && iter != m_queued.end() &&
         std::abs(m_fps * frametime - DVD_TIME_BASE) < 0.002 * DVD_TIME_BASE &&
-        std::abs(m_displayLatency - 2.0 * frametime) < 0.1 * frametime &&
+        std::abs(m_displayLatency + frameLatencyAdj - 2.0 * frametime) < 0.1 * frametime &&
         std::abs(nextFramePts - m_Queue[m_presentsource].pts - frametime) < ptsRounding &&
         std::abs(m_Queue[*iter].pts - nextFramePts - frametime) < ptsRounding &&
         !window->HasPendingCB1VideoPresentation())
@@ -2352,7 +2359,12 @@ void CRenderManager::PrepareNextRender()
     }
 #ifdef HAVE_DVBRIDGE
     if (m_clockSync.m_cb1LatencyActive)
-      m_clockSync.m_cb1Latency.Selected(m_Queue[idx].pts, DVBRIDGE::MonotonicNowNs());
+    {
+      const int64_t nowNs = static_cast<int64_t>(DVBRIDGE::MonotonicNowNs());
+      const int64_t adjNs = static_cast<int64_t>(frameLatencyAdj * 1000.0);
+      m_clockSync.m_cb1Latency.Selected(
+          m_Queue[idx].pts, static_cast<uint64_t>(nowNs > adjNs ? nowNs - adjNs : nowNs));
+    }
 #endif
     m_presentpts = m_Queue[idx].pts - (m_displayLatency - drainedLead);
     m_presentevent.notifyAll();
@@ -2376,7 +2388,13 @@ void CRenderManager::PrepareNextRender()
     }
 #ifdef HAVE_DVBRIDGE
     if (cb1Async)
-      m_clockSync.m_cb1Latency.Selected(m_Queue[m_presentsource].pts, DVBRIDGE::MonotonicNowNs());
+    {
+      const int64_t nowNs = static_cast<int64_t>(DVBRIDGE::MonotonicNowNs());
+      const int64_t adjNs = static_cast<int64_t>(frameLatencyAdj * 1000.0);
+      m_clockSync.m_cb1Latency.Selected(
+          m_Queue[m_presentsource].pts,
+          static_cast<uint64_t>(nowNs > adjNs ? nowNs - adjNs : nowNs));
+    }
 #endif
     m_presentpts = m_Queue[m_presentsource].pts - m_displayLatency - frametime / 2;
     m_presentevent.notifyAll();
