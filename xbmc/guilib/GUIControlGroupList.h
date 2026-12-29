@@ -157,6 +157,7 @@ public:
                uint32_t alignment, const CScroller& scroller, int active, const CTextureInfo& texture);
   CGUITabStrip(const CGUITabStrip& other);
   ~CGUITabStrip() override;
+  void OnTabClick(const CGUIControl& tab) const;
   CGUITabStrip* Clone() const override { return new CGUITabStrip(*this); }
   void FreeResources(bool immediately = false) override;
   void Process(unsigned int currentTime, CDirtyRegionList& dirtyregions) override;
@@ -168,6 +169,6 @@ private:
   CPoint m_from;
   CPoint m_current;
   CPoint m_target;
-  int m_previous{0};
+  bool m_hasIndicator{false};
   unsigned int m_start{0};
 };

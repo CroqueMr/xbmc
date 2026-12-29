@@ -19,6 +19,7 @@
 #include "input/actions/ActionIDs.h"
 #include "input/mouse/MouseEvent.h"
 #include "utils/StringUtils.h"
+#include "utils/TimeUtils.h"
 #include "windowing/WinSystem.h"
 
 #include <algorithm>
@@ -813,6 +814,20 @@ CGUIControl* CGUIControlGroupList::GetLastFocusableControl() const
   return it != m_children.rend() ? *it : nullptr;
 }
 
+namespace
+{
+// Activation can destroy the outgoing window. Transfer geometry only, never
+// a control pointer, and only to a matching destination on the GUI thread.
+struct TabActivation
+{
+  CPoint from;
+  CPoint destination;
+  CPoint origin;
+  unsigned int time;
+};
+thread_local std::optional<TabActivation> pendingTab;
+} // namespace
+
 CGUITabStrip::CGUITabStrip(int parent, int id, float x, float y, float width, float height, float gap,
                            uint32_t alignment, const CScroller& scroller, int active,
                            const CTextureInfo& texture)
@@ -831,9 +846,20 @@ CGUITabStrip::~CGUITabStrip() = default;
 
 void CGUITabStrip::FreeResources(bool immediately)
 {
-  m_previous = 0;
+  m_hasIndicator = false;
   m_indicator->FreeResources(immediately);
   CGUIControlGroupList::FreeResources(immediately);
+}
+
+void CGUITabStrip::OnTabClick(const CGUIControl& tab) const
+{
+  pendingTab.reset();
+  if (!m_hasIndicator || tab.GetID() == m_active || !tab.IsVisible())
+    return;
+
+  const float left = GetAlignOffset() + GetControlOffset(&tab) - GetScrollOffset();
+  pendingTab = TabActivation{m_current, {left, left + tab.GetWidth()}, {m_posX, m_posY},
+                             CTimeUtils::GetFrameTime()};
 }
 
 void CGUITabStrip::Process(unsigned int currentTime, CDirtyRegionList& dirtyregions)
@@ -846,32 +872,36 @@ void CGUITabStrip::Process(unsigned int currentTime, CDirtyRegionList& dirtyregi
       button->m_label.SetText(button->m_info.GetLabel(button->GetParentID()));
   }
   CGUIControlGroupList::Process(currentTime, dirtyregions);
-  const int selected = HasFocus() ? GetFocusedControlID() : m_active;
-  bool samePage = false;
-  CGUIControl* target = nullptr;
-  for (auto* child : m_children)
+  // Focus moves the outline only. The filled indicator follows the
+  // open page, even while the user is browsing other tabs.
+  const CGUIControl* target = nullptr;
+  for (const auto* child : m_children)
   {
-    if (!child->IsVisible())
-      continue;
-    if (child->GetID() == selected)
+    if (child->IsVisible() && child->GetID() == m_active)
+    {
       target = child;
-    if (child->GetID() == m_previous)
-      samePage = true;
+      break;
+    }
   }
   if (!target)
   {
-    m_previous = 0;
+    m_hasIndicator = false;
     return;
   }
 
-  // Interpolate both edges from the on-screen position, even on key repeat.
   const float left = GetAlignOffset() + GetControlOffset(target) - GetScrollOffset();
   const CPoint edges{left, left + target->GetWidth()};
-  if (!samePage || edges != m_target || selected != m_previous)
+  if (pendingTab && currentTime - pendingTab->time > 500)
+    pendingTab.reset();
+  const bool activated = pendingTab && pendingTab->origin == CPoint{m_posX, m_posY} &&
+                         pendingTab->destination == edges;
+  if (activated || !m_hasIndicator || edges != m_target)
   {
-    m_from = samePage && m_previous != selected ? m_current : edges;
+    m_from = activated ? pendingTab->from : edges;
+    if (activated)
+      pendingTab.reset();
     m_target = edges;
-    m_previous = selected;
+    m_hasIndicator = true;
     m_start = currentTime;
     MarkDirtyRegion();
   }
@@ -890,7 +920,7 @@ void CGUITabStrip::Process(unsigned int currentTime, CDirtyRegionList& dirtyregi
 
 void CGUITabStrip::Render()
 {
-  if (!m_previous)
+  if (!m_hasIndicator)
     return CGUIControlGroupList::Render();
 
   auto& gfx = CServiceBroker::GetWinSystem()->GetGfxContext();
@@ -909,6 +939,10 @@ void CGUITabStrip::Render()
     gfx.SetOrigin(m_posX + pos, m_posY);
     if (button)
     {
+      const bool cursor = button->HasFocus() && button->GetID() != m_active;
+      if (cursor)
+        button->m_imgFocus->Render(-1);
+      const auto ink = cursor ? CGUILabel::COLOR_FOCUSED : CGUILabel::COLOR_DISABLED;
       // Split only the glyphs crossed by the moving edge so contrast is
       // correct throughout the transition, not just at its endpoints.
       auto paint = [&](float left, float right, CGUILabel::COLOR color)
@@ -919,9 +953,9 @@ void CGUITabStrip::Render()
         button->RenderText();
         gfx.RestoreClipRegion();
       };
-      paint(pos, std::min(end, m_current.x), CGUILabel::COLOR_DISABLED);
+      paint(pos, std::min(end, m_current.x), ink);
       paint(std::max(pos, m_current.x), std::min(end, m_current.y), CGUILabel::COLOR_SELECTED);
-      paint(std::max(pos, m_current.y), end, CGUILabel::COLOR_DISABLED);
+      paint(std::max(pos, m_current.y), end, ink);
       button->m_label.SetColor(button->GetTextColor());
     }
     else
