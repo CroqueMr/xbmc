@@ -35,6 +35,7 @@ bool SaveDefault(int mode);
 bool Choose(int mode, uint64_t serial);
 void Begin(uint64_t serial);
 void End(uint64_t serial);
+void PumpDiagnostics(bool final = false);
 bool HasChange();
 bool Busy();
 int PeekChange(uint64_t serial);

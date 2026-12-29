@@ -50,11 +50,15 @@ public:
 #if ORENDER_ABI_MINOR >= 14
   ORENDER_ENTRY(prepare_filters);
 #endif
+#if ORENDER_ABI_MINOR >= 15
+  ORENDER_ENTRY(ear_status);
+  ORENDER_ENTRY(read_log);
+#endif
 #undef ORENDER_ENTRY
 
   bool Compatible() const
   {
-    return version_major && version_major() == 0 && version_minor && version_minor() >= 13 &&
+    return version_major && version_major() == 0 && version_minor && version_minor() >= 15 &&
            build_id && create && destroy && channel_count && channel_layout && set_channel_mode &&
            set_channel_mapping && set_option && process && drain && reset && output_latency_samples &&
            object_count && source_label && render_pcm && render_rate && read_objects;

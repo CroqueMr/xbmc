@@ -28,6 +28,41 @@ int64_t Now()
 }
 }
 
+void PumpDiagnostics(bool final)
+{
+#if ORENDER_ABI_MINOR >= 15
+  // The renderer log is process-wide. The playback worker owns polling,
+  // never the sink callback. Bound the work even during a warning storm.
+  static std::mutex guard;
+  static uint64_t cursor{};
+  static int64_t next{};
+  std::unique_lock lock(guard, std::try_to_lock);
+  if (!lock || (!final && Now() < next))
+    return;
+  next = Now() + 1000;
+  const auto& api = Library();
+  if (!api.Compatible() || !api.read_log)
+    return;
+  for (int i = 0; i < (final ? 64 : 16); ++i)
+  {
+    char message[640]{};
+    const int level = api.read_log(&cursor, message, sizeof(message));
+    if (level <= 0)
+      break;
+    for (char& ch : message)
+    {
+      if (!ch)
+        break;
+      if (static_cast<unsigned char>(ch) < 32)
+        ch = ' ';
+    }
+    const auto severity = level == 1 ? LOGERROR : level == 2 ? LOGWARNING :
+                          level == 3 ? LOGINFO : LOGDEBUG;
+    CLog::Log(severity, "CB1 Omniphony: {}", message);
+  }
+#endif
+}
+
 Signal GetSignal(uint64_t serial)
 {
   Signal signal;

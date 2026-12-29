@@ -3722,6 +3722,7 @@ void CVideoPlayer::SendPlayerMessage(std::shared_ptr<CDVDMsg> pMsg, unsigned int
 void CVideoPlayer::OnExit()
 {
 #ifdef CB1_HAS_OMNIPHONY
+  KODI::AUDIO::OMNIPHONY::PumpDiagnostics(true);
   KODI::AUDIO::OMNIPHONY::End(m_dvPlaybackOpen);
 #endif
   CLog::Log(LOGINFO, "CVideoPlayer::OnExit()");
@@ -3877,6 +3878,8 @@ void CVideoPlayer::OnExit()
 void CVideoPlayer::HandleMessages()
 {
 #ifdef CB1_HAS_OMNIPHONY
+  if (KODI::AUDIO::OMNIPHONY::Requested())
+    KODI::AUDIO::OMNIPHONY::PumpDiagnostics();
   std::shared_ptr<CDVDMsgPlayerSeek> audioSeek;
   int audioMode = -1;
   const uint64_t audioOwner = m_dvPlaybackOpen;

@@ -26,7 +26,8 @@ public:
   }
 
   bool Open(const char* codec, uint32_t rate, const std::string& config,
-            const std::string& layout, const std::string& bridges, bool binaural)
+            const std::string& layout, const std::string& bridges, bool binaural,
+            double tailMs = 0., bool requireRoom = false)
   {
     if (m_handle || !m_api.Compatible() || rate < 8000 || rate > 192000)
       return false;
@@ -40,6 +41,13 @@ public:
     if (!m_handle || m_api.set_option(m_handle, "decode_thread", "off") != 0)
       return false;
 
+    if (!std::isfinite(tailMs) || tailMs < 0 || tailMs > 50)
+      return false;
+    m_relativeTail = static_cast<uint32_t>(std::ceil(rate * tailMs / 1000.));
+    m_headphones = binaural;
+    m_requireRoom = requireRoom;
+    if (binaural && m_api.set_option(m_handle, "synchronous_stages", "on") != 0)
+      return false;
     if (codec && std::string_view(codec) == "eac3" &&
         m_api.set_option(m_handle, "align_joc", "on") != 0)
       return false;
@@ -93,6 +101,7 @@ public:
     if (m_handle)
       m_api.destroy(m_handle);
     m_handle = nullptr;
+    m_remaining = 0;
     m_primed = m_drained = m_decoded = false;
     m_skip = m_delay = m_frames = m_offset = 0;
     m_position = 0;
@@ -101,6 +110,7 @@ public:
   void Reset()
   {
     m_api.reset(m_handle);
+    m_remaining = 0;
     m_primed = m_drained = false;
     m_skip = m_delay = m_frames = m_offset = 0;
     m_position = 0;
@@ -122,11 +132,12 @@ public:
   // Repeated calls yield all queued decoder frames, then precisely the
   // delayed DSP samples. Discarding priming on the front keeps the duration
   // unchanged. A seek calls Reset, never Finish.
+  // Relative speaker delays alone may extend the final block.
   bool Finish()
   {
     m_frames = 0;
     if (m_drained)
-      return true;
+      return FlushTail();
     static constexpr uint8_t end{0};
     for (int attempt = 0; attempt < 64; ++attempt)
     {
@@ -143,11 +154,8 @@ public:
       if (m_decoded)
         continue;
       m_drained = true;
-      if (!m_delay)
-        return true;
-      return m_api.render_pcm(m_handle, nullptr, m_delay, nullptr, 0, m_samples.data(),
-                              m_samples.size()) == static_cast<int>(m_delay) &&
-             Expose(m_delay, m_count);
+      m_remaining = m_primed ? m_delay + m_relativeTail : 0;
+      return FlushTail();
     }
     return false;
   }
@@ -186,6 +194,19 @@ private:
     }
   }
 
+  bool FlushTail()
+  {
+    while (m_remaining && !m_frames)
+    {
+      const auto n = std::min<uint32_t>(m_remaining, 16384);
+      if (m_api.render_pcm(m_handle, nullptr, n, nullptr, 0, m_samples.data(), m_samples.size()) !=
+              static_cast<int>(n) || !Expose(n, m_count))
+        return false;
+      m_remaining -= n;
+    }
+    return true;
+  }
+
   bool Expose(size_t frames, uint32_t channels)
   {
     m_frames = 0;
@@ -197,6 +218,14 @@ private:
       return false;
     if (!m_primed)
     {
+#if ORENDER_ABI_MINOR >= 15
+      if (m_headphones)
+      {
+        const int status = m_api.ear_status ? m_api.ear_status(m_handle) : -1;
+        if (status < 0 || (status & 3) || (m_requireRoom && !(status & 4)))
+          return false;
+      }
+#endif
       const uint64_t latency = m_api.output_latency_samples(m_handle);
       if (latency > 16384)
         return false;
@@ -210,6 +239,8 @@ private:
     return true;
   }
 
+  bool m_headphones{}, m_requireRoom{};
+  uint32_t m_remaining{}, m_relativeTail{};
   const Runtime& m_api{Library()};
   OrenderRenderer* m_handle{};
   std::array<uint8_t, 8> m_layout{};

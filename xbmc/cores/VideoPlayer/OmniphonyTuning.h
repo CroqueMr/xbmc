@@ -62,6 +62,8 @@ inline Json Compile(const Json& input, const std::string& base, int n)
     if (src!="synthetic" && src!="saf" && src!="sofa" && src!="brir")
       return {};
     const bool room = src=="brir";
+    if (room && (c.at("mode")!="cascaded" || c.at("reflections")==true || c.at("reverb")==true))
+      return {};
     const auto gain = [&](const char* key) { return std::pow(10.,c.at(key).get<double>()/20.); };
     Json binaural{{"output_mode","binaural"}, {"mode",c.at("mode")}, {"hrir_source",src},
                   {"head_radius_m",c.at("radius").get<double>()/1000.},
@@ -83,6 +85,9 @@ inline Json Compile(const Json& input, const std::string& base, int n)
     return {};
   result["name"] = n==6 ? "Kodi 5.1" : "Kodi 7.1";
   result["radius_m"] = 1.;
+  bool reference = false;
+  if (!c.contains("LFE") || !c.at("LFE").contains("cutoff"))
+    return {};
   for (const auto& name : names)
   {
     if (!c.contains(name))
@@ -92,17 +97,20 @@ inline Json Compile(const Json& input, const std::string& base, int n)
         !row.contains("cutoff") || !In(row.at("gain"),-24,0) || !In(row.at("delay"),0,50) ||
         !(row.at("cutoff")==0 || In(row.at("cutoff"),30,200)))
       return {};
+    if (row.at("cutoff") != c.at("LFE").at("cutoff"))
+      return {};
+    reference |= row.at("delay")==0;
     const bool sub = name=="LFE";
     const int x = name=="C" ? 0 : name[1]=='L' ? -1 : 1;
     const int y = name[0]=='B' ? -1 : name[0]=='S' ? 0 : 1;
     Json speaker{{"name",name}, {"coord_mode","cartesian"}, {"x",x}, {"y",y},
-                 {"z",sub ? -1 : 0}, {"spatialize",!sub},
+                 {"z",sub ? -1 : 0}, {"spatialize",!sub || row.at("cutoff")!=0},
                  {"delay_ms",row.at("delay")}, {"gain_db",row.at("gain")}};
     if (row.at("cutoff")!=0)
       speaker[sub ? "freq_high" : "freq_low"] = row.at("cutoff");
     result["speakers"].push_back(std::move(speaker));
   }
-  return result;
+  return reference ? result : Json{};
 }
 
 inline bool HasFile(const std::string& base, bool room)

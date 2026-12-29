@@ -41,6 +41,7 @@ private:
   std::string m_roomDevice, m_config, m_speakers, m_bridge;
   const char* m_codec{};
   uint64_t m_roomRevision{};
+  double m_tailMs{};
   std::deque<std::shared_ptr<CDVDMsgDemuxerPacket>> m_probe;
   size_t m_pendingBytes{}, m_slice{};
   uint64_t m_flacLayout{};

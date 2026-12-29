@@ -71,6 +71,8 @@ bool CDVDAudioCodecOmniphony::Open(CDVDStreamInfo& hints, CDVDCodecOptions&)
   std::string config = directory + (headphones ? "headphones.yaml" : "speakers.yaml");
   std::string speakers = directory + (headphones || layout >= AE_CH_LAYOUT_7_0 ? "7.1.yaml" : "5.1.yaml");
   const auto profile = CSpecialProtocol::TranslatePath("special://profile/");
+  double tailMs = 0.;
+  bool requireRoom = false;
   const int routes = headphones ? 2 : layout >= AE_CH_LAYOUT_7_0 ? 8 : 6;
   if (headphones || layout == AE_CH_LAYOUT_5_1 || layout == AE_CH_LAYOUT_7_1)
   {
@@ -79,6 +81,11 @@ bool CDVDAudioCodecOmniphony::Open(CDVDStreamInfo& hints, CDVDCodecOptions&)
     {
       if (values.at("revision")!=0)
       {
+        if (headphones)
+          requireRoom = values.at("controls").at("source")=="brir";
+        else
+          for (const auto& channel : values.at("controls"))
+            tailMs = std::max(tailMs, channel.at("delay").get<double>());
         (headphones ? config : speakers) = TUNING::Path(profile,routes).string();
         CLog::Log(LOGINFO, "CB1 Omniphony: configuration revision={} channels={}",
                   values.at("revision").get<uint64_t>(),routes);
@@ -93,7 +100,7 @@ bool CDVDAudioCodecOmniphony::Open(CDVDStreamInfo& hints, CDVDCodecOptions&)
   std::error_code ec;
   if (!std::filesystem::is_regular_file(config, ec) || !std::filesystem::is_regular_file(speakers, ec) ||
       !std::filesystem::is_regular_file(bridge, ec) ||
-      !m_renderer.Open(codec, hints.samplerate, config, speakers, bridge, headphones))
+      !m_renderer.Open(codec, hints.samplerate, config, speakers, bridge, headphones, tailMs, requireRoom))
     return false;
   // Never apply calibrated speaker filters to the virtual headphone layout
   // or to a layout intended for downmix.
@@ -110,7 +117,7 @@ bool CDVDAudioCodecOmniphony::Open(CDVDStreamInfo& hints, CDVDCodecOptions&)
       {
         CLog::Log(LOGWARNING, "CB1 Omniphony: correction failed, reopening without filters");
         m_renderer.Discard();
-        if (!m_renderer.Open(codec, hints.samplerate, config, speakers, bridge, false))
+        if (!m_renderer.Open(codec, hints.samplerate, config, speakers, bridge, false, tailMs))
           return false;
       }
       else
@@ -121,6 +128,7 @@ bool CDVDAudioCodecOmniphony::Open(CDVDStreamInfo& hints, CDVDCodecOptions&)
         m_config = config;
         m_bridge = bridge;
         m_speakers = speakers;
+        m_tailMs = tailMs;
       }
     }
   }
@@ -186,7 +194,7 @@ void CDVDAudioCodecOmniphony::CheckOutput(bool ready)
   m_live.correction = 0;
   Reset();
   m_renderer.Discard();
-  if (!m_renderer.Open(m_codec, m_live.rate, m_config, m_speakers, m_bridge, false))
+  if (!m_renderer.Open(m_codec, m_live.rate, m_config, m_speakers, m_bridge, false, m_tailMs))
     Revert("room-device");
 }
 
