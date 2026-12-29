@@ -46,6 +46,7 @@
 #include "application/ApplicationMessageHandling.h"
 #include "application/ApplicationPlay.h"
 #include "application/ApplicationPlayer.h"
+#include "cores/VideoPlayer/OmniphonyCalibration.h"
 #include "application/ApplicationPowerHandling.h"
 #include "application/ApplicationSkinHandling.h"
 #include "application/ApplicationStackHelper.h"
@@ -1124,6 +1125,10 @@ void CApplication::Render()
 
 bool CApplication::OnAction(const CAction &action)
 {
+#ifdef CB1_HAS_COMPANION
+  if (action.GetID() == ACTION_STOP && KODI::AUDIO::OMNIPHONY::Calibration::Cancel())
+    return true;
+#endif
   // special case for switching between GUI & fullscreen mode.
   if (action.GetID() == ACTION_SHOW_GUI)
   { // Switch to fullscreen mode if we can
@@ -1972,6 +1977,9 @@ bool CApplication::Cleanup()
 
 bool CApplication::Stop(int exitCode)
 {
+#ifdef CB1_HAS_COMPANION
+  KODI::AUDIO::OMNIPHONY::Calibration::Shutdown();
+#endif
 #if defined(TARGET_ANDROID)
   // Note: On Android, the app must be stopped asynchronously, once Android has
   // signalled that the app shall be destroyed. See android_main() implementation.
@@ -2227,6 +2235,9 @@ bool CApplication::PlayMedia(CFileItem& item, const std::string& player, PLAYLIS
 
 bool CApplication::PlayFile(CFileItem item, const std::string& player, bool bRestart /* = false */)
 {
+#ifdef CB1_HAS_COMPANION
+  KODI::AUDIO::OMNIPHONY::Calibration::Cancel();
+#endif
   const auto appPlayer{GetComponent<CApplicationPlayer>()};
   const auto stackHelper{GetComponent<CApplicationStackHelper>()};
 

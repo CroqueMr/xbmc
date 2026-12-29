@@ -73,10 +73,12 @@ bool CDVDAudioCodecOmniphony::Open(CDVDStreamInfo& hints, CDVDCodecOptions&)
   const auto profile = CSpecialProtocol::TranslatePath("special://profile/");
   double tailMs = 0.;
   bool requireRoom = false;
+  bool flat = false;
   const int routes = headphones ? 2 : layout >= AE_CH_LAYOUT_7_0 ? 8 : 6;
   if (headphones || layout == AE_CH_LAYOUT_5_1 || layout == AE_CH_LAYOUT_7_1)
   {
     const auto values = TUNING::Load(profile, routes);
+    flat = TUNING::Flat(values, routes);
     if (TUNING::Ready(profile, routes, values))
     {
       if (values.at("revision")!=0)
@@ -109,11 +111,13 @@ bool CDVDAudioCodecOmniphony::Open(CDVDStreamInfo& hints, CDVDCodecOptions&)
     ROOM::Bank bank;
     if (!ROOM::Decode(ROOM::Load(profile,m_renderer.Channels()), m_renderer.Channels(),bank))
       CLog::Log(LOGWARNING, "CB1 Omniphony: invalid room correction, playing uncorrected");
+    else if (bank.aligned && (!flat || hints.samplerate != static_cast<int>(bank.rate)))
+      CLog::Log(LOGWARNING, "CB1 Omniphony: bypassing measured alignment for a different rate or manual speaker settings");
     else if (!bank.fir.empty() && !bank.device.empty())
     {
       // The bank is prepared here but cannot be used until ActiveAE negotiates
       // this stream. The previous sink can still be stereo or passthrough.
-      if (!m_renderer.Prepare(bank.rate,bank.fir))
+      if (!m_renderer.Prepare(bank.rate,bank.fir,bank.tailFrames))
       {
         CLog::Log(LOGWARNING, "CB1 Omniphony: correction failed, reopening without filters");
         m_renderer.Discard();

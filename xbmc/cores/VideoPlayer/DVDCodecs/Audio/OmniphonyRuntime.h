@@ -54,6 +54,11 @@ public:
   ORENDER_ENTRY(ear_status);
   ORENDER_ENTRY(read_log);
 #endif
+#if ORENDER_ABI_MINOR >= 16
+  ORENDER_ENTRY(measure_open);
+  ORENDER_ENTRY(measure_exchange);
+  ORENDER_ENTRY(measure_close);
+#endif
 #undef ORENDER_ENTRY
 
   bool Compatible() const

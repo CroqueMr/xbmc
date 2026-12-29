@@ -538,7 +538,7 @@ function startStudio() {
     minimumFractionDigits:places,maximumFractionDigits:places})+' nits':t('Unavailable');
   const routes=['SDR → SDR','SDR → HDR','HDR → SDR','HDR → HDR'],families=['SDR','Dolby Vision','HDR10','HDR10+','HLG'];
   const call=createApi((url,opts)=>fetch(url,{...opts,signal:AbortSignal.timeout(30000)}));
-  const ownerOps=new Set(['omniSet','omniStatus','studioState','catalogue','state','playback','bypass','capabilities','resolve','validate','assign','saveProfileRules',
+  const ownerOps=new Set(['omniMeasure','omniSet','omniStatus','studioState','catalogue','state','playback','bypass','capabilities','resolve','validate','assign','saveProfileRules',
     'apply','receipt','cancel','update','delete','settingsRead','settingsApply','liveStart','liveUpdate','liveCompare','liveRestore','liveReceipt','liveSave','circuitChoices','circuitSwitch']);
   let ownerTail=Promise.resolve(),signedIn=false,ownerRecovering=false,checkingSession=false;
   function api(op,args={}){

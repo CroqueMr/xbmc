@@ -173,4 +173,10 @@ inline bool Store(const std::string& base, int n, Json value)
   fs::rename(pending,path,ec);
   return !ec;
 }
+
+inline bool Flat(const Json& value, int channels)
+{
+  return value.is_object() && value.contains("controls") && value.contains("revision") &&
+         value.at("controls")==Default(channels).at("controls");
+}
 }

@@ -117,6 +117,9 @@ window.CB1Correction=(()=>{
     const apply=button('Apply to next playback',()=>save());
     const revert=button('Discard changes',()=>load(count));
     const remove=button('Remove filter',()=>{
+      if(restricted()){
+        bank.filters={};delete bank.alignment;companion={};dirty=true;refresh();return;
+      }
       if(!bank||!bank.filters[selected])return;
       delete bank.filters[selected];delete companion[selected];delete channelNames[selected];dirty=true;message='';refresh();
     });
@@ -132,6 +135,158 @@ window.CB1Correction=(()=>{
       start.setAttribute('aria-expanded',!guide.hidden);
     });
     guide.append(intro,pickMeasure,measurements);
+    const session=node('div','','om-acoustic');
+    const capture=button('Measure with microphone',()=>send('scan'));
+    const stop=button('Cancel',()=>endSession());
+    guide.append(capture,session);
+    let active=false,job='',sequence=0,clock=0,screen='',savedWarning='',visible=false;
+    const restricted=()=>!!bank?.alignment;
+    const activePage=()=>live&&visible&&!document.hidden&&el.isConnected&&el.getClientRects().length!==0;
+    function endSession(reason=''){
+      ++sequence;
+      clearTimeout(clock);
+      if(job)api('omniMeasure',{action:'cancel',job}).catch(()=>{});
+      if(screen==='review')companion={};
+      job='';active=false;screen='';
+      session.replaceChildren();
+      if(reason)session.append(node('p',t(reason)));
+      if(live)refresh();
+    }
+    function onHide(){
+      if(active&&!activePage())endSession('Measurement stopped.');
+    }
+    const fail={
+      'invalid-input':'Select an available microphone input.',
+      'check-output':'Stop playback. Select a 48 kHz PCM output matching the speaker layout and check the volume.',
+      'manual-controls':'Reset speaker gains, delays and crossover before measuring.',
+      'invalid-or-stale-room':'Check the stored correction. No settings were changed.',
+      'busy':'A measurement is already open.',
+      'stale':'The setup has changed. Start again.'
+    };
+    document.addEventListener('visibilitychange',onHide);
+    async function send(action,args={}){
+      if(!activePage()||busy||dirty)return;
+      const key=++sequence;
+      clearTimeout(clock);
+      if(action==='scan'){
+        if(active)return;
+        active=true;controls();savedWarning='';
+        session.replaceChildren(node('p',t('Looking for microphones…')),stop);
+      }
+      try{
+        const data=await api('omniMeasure',{action,...job?{job}:{},...args});
+        if(key!==sequence||!activePage()){
+          if(data.job&&!job)api('omniMeasure',{action:'cancel',job:data.job}).catch(()=>{});
+          return;
+        }
+        job=data.job;
+        if(!job||!data.phase)throw Error();
+        showStep(data);
+        if(['scanning','starting','recording'].includes(data.phase))
+          clock=setTimeout(()=>send('poll'),450);
+      }catch(e){
+        if(key===sequence)endSession(fail[e.message]||'Measurement unavailable. Check Kodi and the audio output.');
+      }
+    }
+    function showStep(data){
+      const phase=data.phase;
+      const line=(s,c)=>session.append(node('p',s,c));
+      if(['starting','recording'].includes(phase)){
+        const labels={prepare:'Preparing',input:'Opening input',check:'Checking the microphone',
+          sweep:'Measuring',tail:'Listening for decay',save:'Saving',analyse:'Analysing'};
+        const progress=t(labels[data.step]||'Preparing')+
+          (Number.isInteger(data.pass)?'   ·   '+t('Pass')+' '+(data.pass+1)+' / 2':'');
+        if(screen!=='recording'){
+          screen='recording';
+          const p=node('p',progress);
+          p.setAttribute('role','status');
+          stop.textContent=t('Stop measurement');
+          session.replaceChildren(p,stop);
+        }else session.firstElementChild.textContent=progress;
+        return;
+      }
+      if(phase==='scanning')return;
+      screen=phase;
+      session.replaceChildren();stop.textContent=t('Cancel');
+      if(phase==='devices'){
+        const inputs=Object.keys(data.devices);
+        if(!inputs.length)return endSession('No compatible microphone found. Connect a 48 kHz input or import a measurement.');
+        const group=node('div','','om-tools'),mic=node('select',''),channel=node('select','');
+        for(const name of inputs)mic.add(new Option(name,name));
+        const field=(title,item)=>{
+          const label=node('label',t(title));label.append(item);group.append(label);
+        };
+        field('Microphone',mic);field('Input channel',channel);
+        mic.onchange=()=>{
+          channel.replaceChildren();
+          for(let i=1;i<=data.devices[mic.value];i++)channel.add(new Option(String(i),String(i)));
+        };
+        mic.onchange();
+        group.append(button('Review setup',()=>send('prepare',{input:mic.value,channel:Number(channel.value),channels:count})),stop);
+        session.append(group);
+        return;
+      }
+      if(phase==='armed'){
+        line(data.input+' · '+t('Channel')+' '+data.channel+'  →  '+data.device+
+             ' · '+(count===6?'5.1':'7.1')+' · 48 kHz · Kodi '+data.volume+' %');
+        line(t('Place the microphone at the listening position. Two passes, −36 dBFS. Check your amplifier volume before starting.'));
+        line(t('Keep this page open. Temporary recordings are deleted after analysis. Stop in Kodi to cancel.'));
+        if(!data.calibrated)line(t('No microphone calibration file. The result includes the microphone response.'));
+        if(data.replace)savedWarning=t('Applying the proposal replaces every previous filter, including filters for skipped speakers.');
+        const go=button('Start measurement',()=>send('start',{confirmed:true}));
+        go.classList.add('primary');
+        const row=node('div','','om-tools');row.append(go,stop);session.append(row);
+        return;
+      }
+      if(phase==='review'){
+        line(t('Proposed correction')+' · '+data.device+' · 48 kHz','om-acoustic-title');
+        const rows=node('div','','om-align'),issues=new Set(data.warnings);
+        for(const row of data.outputs){
+          const id=row.output_id,target=data.targets[id];
+          const item=node('div','');
+          item.append(node('strong',id));
+          if(target){
+            item.append(node('span',target.gain_db.toFixed(2)+' dB'),node('span',target.delay_ms.toFixed(2)+' ms'),
+              node('span',t('Headroom')+' '+Math.max(0,row.headroom_db).toFixed(2)+' dB'));
+            for(const warning of row.warnings)issues.add(warning);
+          }else{
+            item.append(node('span',t('No filter')));
+            issues.add(id+' · '+row.refusal);
+          }
+          rows.append(item);
+        }
+        session.append(rows);
+        if(savedWarning)line(savedWarning);
+        for(const warning of issues)line(t(warning));
+        const group=node('div','','om-tools');
+        group.append(button('Apply correction',()=>send('apply',{confirmed:true})),stop);
+        session.append(group);
+        companion={};
+        for(const curve of data.curves){
+          if(data.targets[curve.output_id])companion[curve.output_id]={
+            points:curve.curves,headroom:data.outputs.find(o=>o.output_id===curve.output_id).headroom_db
+          };
+        }
+        selected=Object.keys(data.targets)[0]||selected;
+        refresh();
+        return;
+      }
+      if(phase==='saved'||phase==='restored'){
+        line(t(phase==='saved'?'Saved for next playback.':'Previous correction restored.'));
+        if(phase==='saved'){
+          const row=node('div','','om-tools');
+          stop.textContent=t('Done');
+          row.append(button('Restore previous correction',()=>send('restore',{confirmed:true})),stop);session.append(row);
+        }else endSession('Previous correction restored.');
+        load(count);
+        return;
+      }
+      const why={space:'Not enough temporary storage.',changed:'Audio output or volume changed.',
+        expired:'Measurement stopped.',cancelled:'Measurement stopped.',silence:'No microphone signal. Check the input and microphone power.',
+        capture:'The microphone signal was interrupted. Check the input.',clipping:'Microphone clipping. Lower the input gain.',
+        qualification:'Companion declined this measurement. No correction was applied.'};
+      endSession(why[data.reason]||why[phase]||'Measurement failed. No settings were changed.');
+    }
     buttons.append(start,importWav,exp,select);
     sections.forEach((s,i)=>tabs.append(button(s,()=>{chart=i;draw();},'')));
     const legend=node('div','','om-key');
@@ -153,12 +308,17 @@ window.CB1Correction=(()=>{
     }
     function controls(){
       const loaded=!!bank&&!busy;
-      layout.disabled=busy||dirty;
-      for(const b of [start,importWav,pickMeasure,exp])b.disabled=!loaded;
+      layout.disabled=active||busy||dirty;
+      capture.hidden=active;
+      capture.disabled=!loaded||dirty;
+      exp.hidden=restricted();
+      for(const b of [start,importWav,pickMeasure,exp])b.disabled=active||!loaded;
+      importWav.disabled||=restricted();
       for(const b of grid.querySelectorAll('button'))b.disabled=!loaded;
       revert.disabled=busy||(!dirty&&loaded);apply.disabled=!loaded||!dirty||(Object.keys(bank.filters).length>0&&
         (!status?.roomDevice||status.roomChannels!==count||bank.device!==status.roomDevice));
-      remove.disabled=!loaded||!bank.filters[selected];
+      remove.textContent=t(restricted()?'Remove correction':'Remove filter');
+      remove.disabled=active||!loaded||(!restricted()&&!bank.filters[selected]);
     }
     async function load(n){
       busy=true;controls();
@@ -172,7 +332,7 @@ window.CB1Correction=(()=>{
       finally{busy=false;if(live)refresh();}
     }
     async function save(){
-      if(!dirty||busy||!bank)return;
+      if(!dirty||busy||!bank||active)return;
       busy=true;controls();
       try{
         const data=await api('omniSaveRoom',{channels:count,bank});
@@ -395,10 +555,10 @@ window.CB1Correction=(()=>{
     observer.observe(canvas);
     let begun=false;
     link={
-      dispose(){live=false;observer.disconnect();},
-      update(s,visible){
-        status=s;
-        if(!begun&&visible){begun=true;count=status.roomChannels===8?8:6;layout.value=String(count);load(count);}
+      dispose(){live=false;document.removeEventListener('visibilitychange',onHide);endSession();observer.disconnect();},
+      update(s,show){
+        visible=show;onHide();status=s;
+        if(!begun&&show){begun=true;count=status.roomChannels===8?8:6;layout.value=String(count);load(count);}
         else inform();
       }
     };

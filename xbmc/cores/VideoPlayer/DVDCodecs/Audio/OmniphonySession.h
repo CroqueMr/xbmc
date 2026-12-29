@@ -16,6 +16,7 @@ namespace KODI::AUDIO::OMNIPHONY
 class Session
 {
 public:
+  friend class MeasurementSession;
   Session() = default;
   Session(const Session&) = delete;
   Session& operator=(const Session&) = delete;
@@ -73,7 +74,7 @@ public:
   }
 
   // Layout order is the renderer's order, not HDMI channel order.
-  bool Prepare(uint32_t rate, const std::vector<std::vector<float>>& taps)
+  bool Prepare(uint32_t rate, const std::vector<std::vector<float>>& taps, uint32_t tailFrames = 0)
   {
 #if ORENDER_ABI_MINOR >= 14
     if (!m_handle || m_primed || !m_api.prepare_filters || m_count <= 2 || taps.size() != m_count)
@@ -90,7 +91,12 @@ public:
       values[i] = taps[i].data();
       sizes[i] = taps[i].size();
     }
-    return m_api.prepare_filters(m_handle, rate, values.data(), sizes.data(), m_count) == 0;
+    if (tailFrames > rate / 20 || (tailFrames && (rate != m_rate || m_relativeTail)) ||
+        m_api.prepare_filters(m_handle, rate, values.data(), sizes.data(), m_count) != 0)
+      return false;
+    if (tailFrames)
+      m_relativeTail = tailFrames;
+    return true;
 #else
     return false;
 #endif

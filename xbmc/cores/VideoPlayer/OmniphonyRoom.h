@@ -22,6 +22,8 @@ struct Bank
 {
   std::vector<std::vector<float>> fir;
   uint32_t rate{};
+  uint32_t tailFrames{};
+  bool aligned{};
   uint64_t revision{};
   std::string device;
 };
@@ -39,7 +41,8 @@ inline std::vector<std::string> Names(int channels)
 // not a recording. Missing channels are explicit identities. Generic x86_64.
 inline bool Decode(const Json& value, int channels, Bank& bank)
 {
-  if (!value.is_object() || value.size()!=4 || !value.contains("device") ||
+  const bool aligned = value.contains("alignment");
+  if (!value.is_object() || value.size()!=(aligned ? 5 : 4) || !value.contains("device") ||
       !value.at("device").is_string() || value.at("device").get_ref<const std::string&>().size()>512 || !value.contains("rate") ||
       !value.at("rate").is_number_integer() || value.at("rate") < 32000 ||
       value.at("rate") > 192000 || !value.contains("revision") ||
@@ -87,6 +90,37 @@ inline bool Decode(const Json& value, int channels, Bank& bank)
     if (power < 1e-12 || power > 16. || std::distance(taps.begin(),peak)>next.rate/1000)
       return false;
   }
+  // Keep the measured alignment and FIR in the same revision and sink
+  // binding. A profile proposal never changes the global speaker trims.
+  if (aligned)
+  {
+    const auto& targets = value.at("alignment");
+    if (next.device.empty() || next.rate != 48000 || !targets.is_object() ||
+        targets.empty() || targets.size() != filters.size())
+      return false;
+    for (const auto& [id, settings] : targets.items())
+    {
+      if (id == "LFE" || !filters.contains(id) || !settings.is_object() ||
+          settings.size() != 2 || !settings.contains("gain_db") ||
+          !settings.contains("delay_ms") || !settings.at("gain_db").is_number() ||
+          !settings.at("delay_ms").is_number())
+        return false;
+      const double db = settings.at("gain_db").get<double>();
+      const double ms = settings.at("delay_ms").get<double>();
+      if (!std::isfinite(db) || !std::isfinite(ms) || db < -24 || db > 0 || ms < 0 || ms > 50)
+        return false;
+      auto& taps = next.fir[std::find(names.begin(), names.end(), id) - names.begin()];
+      const auto frames = static_cast<uint32_t>(std::lround(48. * ms));
+      if (taps.size()+frames > 72000)
+        return false;
+      const float gain = static_cast<float>(std::pow(10., db/20.));
+      for (float& tap : taps)
+        tap *= gain;
+      taps.insert(taps.begin(), frames, 0.f);
+      next.tailFrames = std::max(next.tailFrames,frames);
+    }
+    next.aligned = true;
+  }
   bank = std::move(next);
   return true;
 }
@@ -113,12 +147,11 @@ inline Json Load(const std::string& profile, int channels)
   return Json::parse(data,nullptr,false);
 }
 
-inline bool Store(const std::string& profile, int channels, Json value)
+inline bool StoreLocked(const std::string& profile, int channels, Json value)
 {
   Bank bank;
   if (!Decode(value,channels,bank) || profile.empty())
     return false;
-  std::lock_guard lock(writeLock);
   const auto old = Load(profile,channels);
   if (!old.is_object() || !old.contains("revision") || old.at("revision")!=bank.revision)
     return false;
@@ -139,5 +172,13 @@ inline bool Store(const std::string& profile, int channels, Json value)
     return false;
   std::filesystem::rename(pending,path,ec);
   return !ec;
+}
+
+inline bool Store(const std::string& profile, int channels, Json value)
+{
+  if (value.contains("alignment"))
+    return false;
+  std::lock_guard lock(writeLock);
+  return StoreLocked(profile, channels, std::move(value));
 }
 }

@@ -41,6 +41,7 @@
 #include "cores/VideoPlayer/VideoRenderers/ExternalUpscaler.h"
 #include "dialogs/OmniphonyScope.h"
 #include "cores/VideoPlayer/OmniphonyTuning.h"
+#include "cores/VideoPlayer/OmniphonyCalibration.h"
 #include "filesystem/SpecialProtocol.h"
 #include "cb1_circuit.h"
 #include "messaging/ApplicationMessenger.h"
@@ -1051,6 +1052,18 @@ MHD_RESULT CHTTPStudioHandler::HandleRequest()
       }
       else if (!CB1::Studio::AllowedOperation(op) || !CB1::Studio::DecodeRequestIdentifiers(request))
         return Reply(Error("invalid-request").dump(),"application/json",MHD_HTTP_BAD_REQUEST);
+#ifdef CB1_HAS_COMPANION
+      if (op=="omniMeasure")
+      {
+        const auto* cookie=MHD_lookup_connection_value(m_request.connection,MHD_COOKIE_KIND,"cb1_session");
+        if (!cookie || !m_request.webserver->HasStudioSession(m_request))
+          return Reply(Error("studio-session-required").dump(),"application/json",MHD_HTTP_FORBIDDEN);
+        const auto result=OnNativeOwner([request,owner=std::string(cookie)] {
+          return KODI::AUDIO::OMNIPHONY::Calibration::Request(request,owner);
+        });
+        return Reply(result.dump(),"application/json");
+      }
+#endif
       auto result=Dispatch(request);CB1::Studio::EncodeIdentifiers(result);return Reply(result.dump(),"application/json");
     }
     catch(const Json::exception&){return Reply(Error("invalid-request").dump(),"application/json",MHD_HTTP_BAD_REQUEST);}

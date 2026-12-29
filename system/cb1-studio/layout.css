@@ -1163,3 +1163,13 @@ body.editing #studio-shell #main{height:100%}
 
 #studio-shell #audio-tuning .om-speaker-layout label.om-crossover {grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1fr) minmax(78px,115px) auto;align-items:center;text-align:left;gap:12px}
 #studio-shell #audio-tuning .om-crossover span {white-space:normal;overflow-wrap:anywhere}
+
+#audio-correction .om-acoustic {overflow-wrap:anywhere;line-height:1.45}
+#audio-correction .om-acoustic .om-tools {align-items:end}
+#audio-correction .om-acoustic label {display:grid;gap:6px;max-width:100%}
+#audio-correction .om-acoustic select {max-width:100%;min-width:0}
+#audio-correction .om-acoustic-title {color:var(--text);font-weight:650}
+#audio-correction .om-align {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:4px 24px}
+#audio-correction .om-align>div {display:grid;grid-template-columns:34px 1fr 1fr;gap:4px 10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
+#audio-correction .om-align>div>span:last-child {color:var(--muted);grid-column:2/-1}
+#audio-correction .om-acoustic:not(:empty) {padding:8px 0}
