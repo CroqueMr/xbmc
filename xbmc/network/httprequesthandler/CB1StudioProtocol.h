@@ -22,8 +22,8 @@ inline constexpr std::array<std::string_view,26> SERVICE_OPERATIONS{
   "list","profile","advancedPreset","importSettings","previewQuick","importClf","exportClf",
   "create","update","duplicate","delete","capabilities","assign","saveProfileRules","resolve","validate","state","apply","receipt","cancel",
   "liveStart","liveUpdate","liveCompare","liveRestore","liveReceipt","liveSave"};
-inline constexpr std::array<std::string_view,18> STUDIO_OPERATIONS{
-  "remoteState","remoteAction","remoteService","studioState","catalogue","capture","videoAnalyzer","playback","bypass","logRead","logDownload","sharePrepare","shareCreate","settingsRead","settingsApply","buildInfo","circuitChoices","circuitSwitch"};
+inline constexpr std::array<std::string_view,21> STUDIO_OPERATIONS{
+  "remoteState","remoteAction","remoteService","studioState","catalogue","capture","videoAnalyzer","playback","bypass","logRead","logDownload","sharePrepare","shareCreate","settingsRead","settingsApply","buildInfo","omniStatus","omniLevels","omniSet","circuitChoices","circuitSwitch"};
 inline bool RemoteOperation(std::string_view op)
 {
   return op == "remoteState" || op == "remoteAction" || op == "remoteService" || op == "playback";
@@ -92,6 +92,19 @@ inline bool DecodeRequestIdentifiers(Json& request)
   // profile ID. Keep the existing numeric identifier contract everywhere else.
   const auto op=request.value("op",std::string{});
   if (op=="settingsRead" || op=="buildInfo") return request.size()==2;
+  if (op=="omniStatus" || op=="omniLevels")
+    return request.size() == 2;
+  if (op=="omniSet")
+  {
+    if (request.size() != 5 || !request.contains("mode") || !request["mode"].is_number_integer() ||
+        request["mode"] < 0 || request["mode"] > 2 || !request.contains("scope"))
+      return false;
+    if (request["scope"] == "default")
+      return request.contains("expected") && request["expected"].is_number_integer() &&
+             request["expected"] >= 0 && request["expected"] <= 2;
+    return request["scope"] == "movie" && request.contains("serial") &&
+           DecodeIdentifier(request["serial"]) && request["serial"] != 0;
+  }
   if (op=="videoAnalyzer")
   {
     if (!request.contains("seq") || !DecodeIdentifier(request["seq"]))

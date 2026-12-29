@@ -31,6 +31,9 @@ public:
 #ifdef HAVE_DVBRIDGE
   void TransitionFrom(CGUIWindow& source) { m_motion.From(source); }
   void TransitionToQuickSwitch();
+  bool ShowScope(bool analyzer, bool audio = false, bool expanded = false);
+  bool AudioScope() const;
+  bool ExpandedScope() const;
   using CGUIDialog::AllocResources;
   void AllocResources(bool forceLoad = false) override;
 #endif

@@ -538,7 +538,7 @@ function startStudio() {
     minimumFractionDigits:places,maximumFractionDigits:places})+' nits':t('Unavailable');
   const routes=['SDR → SDR','SDR → HDR','HDR → SDR','HDR → HDR'],families=['SDR','Dolby Vision','HDR10','HDR10+','HLG'];
   const call=createApi((url,opts)=>fetch(url,{...opts,signal:AbortSignal.timeout(30000)}));
-  const ownerOps=new Set(['studioState','catalogue','state','playback','bypass','capabilities','resolve','validate','assign','saveProfileRules',
+  const ownerOps=new Set(['omniSet','omniStatus','studioState','catalogue','state','playback','bypass','capabilities','resolve','validate','assign','saveProfileRules',
     'apply','receipt','cancel','update','delete','settingsRead','settingsApply','liveStart','liveUpdate','liveCompare','liveRestore','liveReceipt','liveSave','circuitChoices','circuitSwitch']);
   let ownerTail=Promise.resolve(),signedIn=false,ownerRecovering=false,checkingSession=false;
   function api(op,args={}){
@@ -912,6 +912,7 @@ function startStudio() {
     }
     showPage(to);
   }
+  const audioPage=window.CB1Audio?.($('omniphony'),api,t,notice);
   function showPage(to){
     if(page==='editor'&&to!=='editor'){
       guardEditorTransition();if(live)throw Error('Restore Live Edit before leaving the profile.');
@@ -925,6 +926,7 @@ function startStudio() {
     closeSettingInfo();page=to;all('.page').forEach(s=>s.hidden=s.id!==to);document.body.classList.toggle('editing',to==='editor');
     all('nav button').forEach(b=>{if(b.dataset.page===to)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});
     if(to!=='editor'){clearTimeout(previewTimer);previewTimer=0;clearTimeout(liveTimer);clearCapture('Unavailable','No capture on this page');}
+    audioPage?.show(to==='omniphony');
     if(to==='logs')loadLog();
     if(to==='profiles'||to==='assignments')refreshCatalogue().catch(e=>notice(e.message,true));
     if(to==='playback-settings'){loadPlaybackSettings(true);refreshCatalogue().catch(e=>notice(e.message,true));}
@@ -4056,6 +4058,7 @@ function startStudio() {
         ['Revision',data.revision],['Kodi',data.kodiVersion],['Kernel',data.kernel],['Platform',data.platform],
         ['CPU',data.cpu],['GPU',data.gpu],['Graphics driver',data.graphicsDriver],['Graphics API',data.graphicsApi],
         ['CB1 engine',data.cb1Engine],['CB1 NScale',data.nscale],['CB1 NScale Fast',data.nscaleFast]];
+      if(data.omniphony)fields.push(['Omniphony',data.omniphony]);
       $('build-details').innerHTML=fields.map(([label,value])=>
         '<div><dt>'+esc(t(label))+'</dt><dd>'+esc(value||t('Unavailable'))+'</dd></div>').join('');
       status('build-status',fields.some(([,value])=>value)||data.buildName?'':'Build info unavailable.');
@@ -4303,6 +4306,7 @@ function startStudio() {
       if(page==='assignments')renderAssignments();
       if(page==='playback-settings'&&playbackSettings)renderPlaybackSettings();
       if(page==='display'){renderDisplay();renderOutputSettings();renderActiveSignal();}
+      if(page==='omniphony')audioPage?.translate();
       if(page==='system'){loadBuildInfo();renderSystem();}
       if(page==='editor')renderEditor();
       else renderCircuits();
@@ -4320,6 +4324,9 @@ function startStudio() {
         document.documentElement.dataset.palette = palette;
         analyzer?.draw();
       }
+      const audioNav=document.querySelector('[data-page="omniphony"]');
+      if(audioNav)audioNav.hidden=!state.omniphony;
+      if(page==='omniphony'&&!state.omniphony)showPage('playback-settings');
       ownerRecovering=false;status('connection','Connected',true);
       if(!equalId(previous.player?.serial,state.player?.serial)){circuitFeedback='';circuitReconciling=false;}
       if(live&&!equalId(live.serial,state.player?.serial)){
@@ -4487,6 +4494,7 @@ function startStudio() {
     }
   }
   function showLogin(message=''){
+    audioPage?.show(false);
     closeMenus();
     if($('dialog').open)$('dialog').close();
     onConfirm=null;

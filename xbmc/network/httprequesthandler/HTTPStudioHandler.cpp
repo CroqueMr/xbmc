@@ -39,6 +39,7 @@
 #endif
 #include "cores/VideoPlayer/CB1ToneCurveRuntime.h"
 #include "cores/VideoPlayer/VideoRenderers/ExternalUpscaler.h"
+#include "dialogs/OmniphonyScope.h"
 #include "cb1_circuit.h"
 #include "messaging/ApplicationMessenger.h"
 #include "powermanagement/PowerManager.h"
@@ -92,7 +93,7 @@ bool IsStudioAsset(const std::string& path)
       path == "/cb1/remote" || path == "/cb1/remote/" || path == "/cb1/remote.js" ||
       path == "/cb1/remote.css" || path == "/cb1/layout.css" || path == "/cb1/theme.css" ||
       path == "/cb1/studio.js" || path == "/cb1/studio.css" ||
-      path == "/cb1/studio-language.js" || path == "/cb1/studio-analyzer.js" || LocaleAsset(path);
+      path == "/cb1/studio-audio.js" || path == "/cb1/studio-language.js" || path == "/cb1/studio-analyzer.js" || LocaleAsset(path);
 }
 Json Error(const char* reason) { return {{"version",1},{"ok",false},{"reason",reason}}; }
 #if defined(HAVE_DVBRIDGE)
@@ -174,7 +175,8 @@ Json BuildInfo()
           {"kodiVersion",CSysInfo::GetVersionShort()},
           {"kernel",CSysInfo::GetKernelVersionFull()},{"cb1Engine",cb1_engine_version()},
           {"nscale",KODI::VIDEO::UPSCALER::ExternalNScaleVersion(KODI::VIDEO::UPSCALER::EXTERNAL_FIRST)},
-          {"nscaleFast",KODI::VIDEO::UPSCALER::ExternalNScaleVersion(KODI::VIDEO::UPSCALER::EXTERNAL_LAST)}};
+          {"nscaleFast",KODI::VIDEO::UPSCALER::ExternalNScaleVersion(KODI::VIDEO::UPSCALER::EXTERNAL_LAST)},
+          {"omniphony",KODI::AUDIO::OMNIPHONY::Version()}};
 }
 
 Json Capture(bool framePeak, bool fastPreview)
@@ -573,6 +575,7 @@ Json StudioState()
   const auto player=PlayerState();
   const auto observation=ObservationState(playback,player);
   return {{"version",1},{"ok",true},{"palette",StudioPalette()},
+          {"omniphony",!KODI::AUDIO::OMNIPHONY::Version().empty()},
           {"enabled",DVBRIDGE::ProcessingTweaksEnabled()},{"defaults",defaults},
           {"playback",playback},{"observation",observation},{"videoInfo",StudioVideoInfo(player,observation)},
           {"player",player},{"audioOutput",StudioAudioOutput(player)},{"display",CDVPlaybackModes::StudioDisplayState()},
@@ -694,6 +697,58 @@ Json ReadVideoAnalyzer(uint64_t since, uint64_t picture, bool freeze, AnalyzerRg
   return result;
 }
 
+#ifdef CB1_HAS_OMNIPHONY
+Json OmniStatus()
+{
+  using namespace KODI::AUDIO::OMNIPHONY;
+  if (!Library().Compatible())
+    return Error("audio-unavailable");
+  const auto scene = Read();
+  const auto signal = GetSignal(scene.serial);
+  return {{"version",1}, {"ok",true}, {"serial",scene.serial}, {"active",scene.active},
+          {"default",DefaultMode()}, {"requested",scene.requested}, {"reason",scene.reason},
+          {"renderer",Version()}, {"input",signal.input}, {"output",signal.output},
+          {"switchable",signal.switchable}};
+}
+
+// No player, audio sink or settings access on the meter sampling thread.
+Json OmniLevels()
+{
+  using namespace KODI::AUDIO::OMNIPHONY;
+  const auto scene = Read(true);
+  Json objects = Json::array(), meters = Json::array();
+  for (size_t i = 0; i < scene.count; ++i)
+  {
+    const auto& item = scene.objects[i];
+    const auto p = Coordinates(item);
+    objects.push_back({{"index",item.id}, {"x",p.x}, {"y",p.y}, {"z",p.z},
+                       {"active",Audible(item)}, {"peak",item.peak}, {"gain",item.gain_db}});
+  }
+  for (size_t i = 0; i < scene.channels; ++i)
+    meters.push_back({{"channel",channels.at(scene.labels[i])}, {"peak",scene.levels[i]}});
+  return {{"version",1}, {"ok",true}, {"serial",scene.serial}, {"generation",scene.generation},
+          {"seq",scene.sequence}, {"active",scene.active}, {"rate",scene.rate},
+          {"latency",scene.latency}, {"rms",scene.rms}, {"objects",std::move(objects)},
+          {"meters",std::move(meters)}, {"audible",scene.audible}};
+}
+
+Json OmniSet(const Json& request)
+{
+  using namespace KODI::AUDIO::OMNIPHONY;
+  const int mode = request.at("mode").get<int>();
+  if (request.at("scope") == "default")
+  {
+    if (DefaultMode() != request.at("expected").get<int>())
+      return Error("stale-settings");
+    if (!SaveDefault(mode))
+      return Error("settings-error");
+  }
+  else if (!Choose(mode, request.at("serial").get<uint64_t>()))
+    return Error("stale-player");
+  return OmniStatus();
+}
+#endif
+
 Json Dispatch(const Json& request)
 {
   const auto op=request.value("op",std::string{});
@@ -711,6 +766,14 @@ Json Dispatch(const Json& request)
   if(op=="circuitChoices" || op=="circuitSwitch")
     return OnNativeOwner([request]{return CDVPlaybackModes::StudioCircuitRequest(request);});
   if(op=="buildInfo")return OnNativeOwner([]{return BuildInfo();});
+#ifdef CB1_HAS_OMNIPHONY
+  if (op == "omniStatus")
+    return OnNativeOwner(OmniStatus);
+  if (op == "omniLevels")
+    return OmniLevels();
+  if (op == "omniSet")
+    return OnNativeOwner([request] { return OmniSet(request); });
+#endif
   if(op=="systemStatus")
   {
     auto status=CB1::Studio::SystemStatus();
@@ -957,6 +1020,7 @@ MHD_RESULT CHTTPStudioHandler::HandleRequest()
   else if(path=="/cb1/studio.js"){asset="studio.js";type="text/javascript; charset=utf-8";}
   else if(path=="/cb1/studio.css"){asset="studio.css";type="text/css; charset=utf-8";}
   else if(path=="/cb1/studio-analyzer.js"){asset="studio-analyzer.js";type="text/javascript; charset=utf-8";}
+  else if(path=="/cb1/studio-audio.js"){asset="studio-audio.js";type="text/javascript; charset=utf-8";}
   else if(path=="/cb1/studio-language.js"){asset="studio-language.js";type="text/javascript; charset=utf-8";}
   else if(LocaleAsset(path)){asset=path.substr(LOCALE_PREFIX.size(),path.size()-LOCALE_PREFIX.size()-3);type="text/plain; charset=utf-8";}
   else return Reply("Not found","text/plain",MHD_HTTP_NOT_FOUND);

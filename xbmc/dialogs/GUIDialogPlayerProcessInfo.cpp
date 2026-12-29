@@ -19,6 +19,7 @@
 #include "guilib/GUIWindowManager.h"
 #include "guilib/WindowIDs.h"
 #include "VideoAnalyzerPanel.h"
+#include "OmniphonyScope.h"
 #include "LangInfo.h"
 #include "ServiceBroker.h"
 #include "DVPixelFormat.h"
@@ -209,6 +210,12 @@ void CGUIDialogPlayerProcessInfo::OnInitWindow()
   const bool enhanced = DVBRIDGE::EnhancedInfoEnabled();
   SetProperty("DV.Enhanced", enhanced);
   SetProperty("DV.Analyzer", false);
+  SetProperty("CB1.ExpandedAudio", false);
+  if (auto* panel = GetControl(9602))
+  {
+    panel->SetPosition(32, 780);
+    panel->SetHeight(276);
+  }
   m_nextRefresh = 0;
   m_renderUsage.Reset();
 #ifdef HAVE_GBM
@@ -509,6 +516,15 @@ std::string L11Content(const VideoDVLevels& levels)
 void CGUIDialogPlayerProcessInfo::RefreshInfo()
 {
     const DVBRIDGE::OverlayTimer timing(DVBRIDGE::OverlayStage::Refresh);
+#ifdef CB1_HAS_OMNIPHONY
+    const auto audio = KODI::AUDIO::OMNIPHONY::Read();
+    const bool module = KODI::AUDIO::OMNIPHONY::Library().Compatible();
+    SetProperty("CB1.AnalyzerName", Text(module ? 44823 : 41770));
+    SetProperty("CB1.AudioMode", module && audio.serial ? Text(44802 + audio.active) : "");
+    const auto layout = audio.active == KODI::AUDIO::OMNIPHONY::BINAURAL ? Text(44827) :
+        audio.channels == 8 ? std::string{"7.1"} : audio.channels == 6 ? std::string{"5.1"} : "";
+    SetProperty("CB1.AudioDetail", !audio.reason.empty() ? Text(44833) : layout);
+#endif
 #ifdef HAVE_GBM
     const auto render = m_nvidiaRenderPci.empty() ? m_renderUsage.Sample() : SampleNvidiaRenderUsage();
 #else
@@ -903,6 +919,44 @@ void CGUIDialogPlayerProcessInfo::Process(unsigned int currentTime, CDirtyRegion
 }
 
 #ifdef HAVE_DVBRIDGE
+bool CGUIDialogPlayerProcessInfo::AudioScope() const
+{
+  return m_analyzer && m_analyzer->IsAudio();
+}
+
+bool CGUIDialogPlayerProcessInfo::ExpandedScope() const
+{
+  return AudioScope() && GetProperty("CB1.ExpandedAudio").asBoolean();
+}
+
+bool CGUIDialogPlayerProcessInfo::ShowScope(bool analyzer, bool audio, bool expanded)
+{
+  if (analyzer && (!GetProperty("DV.Enhanced").asBoolean() ||
+                   (audio && KODI::AUDIO::OMNIPHONY::Version().empty())))
+    return false;
+  const bool resize = analyzer != static_cast<bool>(m_analyzer) || expanded != ExpandedScope();
+  if (resize && IsActive())
+    m_motion.From(*this);
+  if (!analyzer)
+    m_analyzer.reset();
+  else
+  {
+    if (!m_analyzer)
+      m_analyzer = std::make_unique<CVideoAnalyzerPanel>();
+    m_analyzer->Select(audio, expanded);
+  }
+  SetProperty("DV.Analyzer", analyzer);
+  SetProperty("CB1.ExpandedAudio", expanded);
+  if (auto* panel = GetControl(9602))
+  {
+    panel->SetPosition(32, expanded ? 422 : 780);
+    panel->SetHeight(expanded ? 634 : 276);
+  }
+  m_nextRefresh = 0;
+  MarkDirtyRegion();
+  return true;
+}
+
 void CGUIDialogPlayerProcessInfo::TransitionToQuickSwitch()
 {
   auto& windows = CServiceBroker::GetGUI()->GetWindowManager();
@@ -949,22 +1003,17 @@ bool CGUIDialogPlayerProcessInfo::OnAction(const CAction &action)
   const auto id = action.GetID();
   if (m_analyzer && (id == ACTION_MOVE_LEFT || id == ACTION_MOVE_RIGHT))
   {
-    m_analyzer->Move(id == ACTION_MOVE_RIGHT ? 1 : -1);
+    if (!ExpandedScope())
+      m_analyzer->Move(id == ACTION_MOVE_RIGHT ? 1 : -1);
     return true;
   }
-  if ((id == ACTION_SELECT_ITEM && GetProperty("DV.Enhanced").asBoolean()) ||
-      (m_analyzer && (id == ACTION_NAV_BACK || id == ACTION_PREVIOUS_MENU)))
-  {
-    m_motion.From(*this);
-    if (m_analyzer)
-      m_analyzer.reset();
-    else
-      m_analyzer = std::make_unique<CVideoAnalyzerPanel>();
-    SetProperty("DV.Analyzer", m_analyzer != nullptr);
-    m_nextRefresh = 0;
-    MarkDirtyRegion();
-    return true;
-  }
+  const bool back = id == ACTION_NAV_BACK || id == ACTION_PREVIOUS_MENU;
+  if (ExpandedScope() && (back || id == ACTION_SELECT_ITEM))
+    return ShowScope(true, true);
+  if (AudioScope() && id == ACTION_SELECT_ITEM)
+    return ShowScope(true, true, true);
+  if ((id == ACTION_SELECT_ITEM && GetProperty("DV.Enhanced").asBoolean()) || (m_analyzer && back))
+    return ShowScope(!m_analyzer);
 #endif
   if (action.GetID() == ACTION_PLAYER_PROCESS_INFO)
   {

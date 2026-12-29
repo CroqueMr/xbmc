@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "CB1StudioRemote.h"
+#include "cores/VideoPlayer/OmniphonyControl.h"
 
 #include "ServiceBroker.h"
 #include "application/ApplicationComponents.h"
@@ -80,11 +81,12 @@ Json RemoteState(Json player)
     if (ActiveQuickSwitch(windows))
       overlay = "quick";
     else if (panel && panel->IsActive())
-      overlay = panel->GetProperty("DV.Analyzer").asBoolean() ? "analyzer" : "info";
+      overlay = panel->ExpandedScope() ? "omniphony" : panel->GetProperty("DV.Analyzer").asBoolean() ? "analyzer" : "info";
     if (app->PlaybackOpenSerial() != player.at("serial").get<uint64_t>())
       return Failure("stale-player");
   }
   return {{"version", 1}, {"ok", true}, {"player", std::move(player)},
+          {"omniphony", !KODI::AUDIO::OMNIPHONY::Version().empty()},
           {"keyboard", TextAllowed(windows)}, {"overlay", overlay},
           {"passthrough", app->HasAudio() && app->IsPassthrough()},
           {"volume", volume->GetVolumePercent()}, {"muted", volume->IsMuted()}};
@@ -178,7 +180,7 @@ Json RemoteAction(const Json& request)
     player->SeekChapter(value.get<int>());
     return accepted;
   }
-  if (action == "info" || action == "analyzer" || action == "quick")
+  if (action == "info" || action == "analyzer" || action == "omniphony" || action == "quick")
   {
     auto* panel = windows.GetWindow<CGUIDialogPlayerProcessInfo>(WINDOW_DIALOG_PLAYER_PROCESS_INFO);
     if (!panel)
@@ -193,9 +195,12 @@ Json RemoteAction(const Json& request)
       panel->TransitionFrom(*quick);
       quick->Close(true);
     }
-    const bool analyzer = action == "analyzer";
+    const bool audio = action == "omniphony";
+    const bool analyzer = action == "analyzer" || audio;
+    const bool same = panel->GetProperty("DV.Analyzer").asBoolean() == analyzer &&
+                      panel->ExpandedScope() == audio;
     if (panel->IsActive() &&
-        (action == "quick" || panel->GetProperty("DV.Analyzer").asBoolean() == analyzer))
+        (action == "quick" || same))
     {
       if (action == "quick")
       {
@@ -212,9 +217,7 @@ Json RemoteAction(const Json& request)
     {
       if (!panel->IsActive())
         panel->Open(false);
-      if (panel->GetProperty("DV.Analyzer").asBoolean() != analyzer &&
-          (!panel->GetProperty("DV.Enhanced").asBoolean() ||
-           !panel->OnAction(CAction(ACTION_SELECT_ITEM))))
+      if (!panel->ShowScope(analyzer, audio, audio))
         return Failure("analyzer-unavailable");
       return accepted;
     }

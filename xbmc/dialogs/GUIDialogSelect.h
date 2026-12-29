@@ -63,6 +63,7 @@ public:
                             std::function<void(int)> selectUpscaler);
   bool IsPlaybackUpscalerPage() const { return m_cb1ShowingUpscalers; }
   bool HasPlaybackUpscalers() const { return m_cb1ShowingUpscalers || m_cb1OtherItems != nullptr; }
+  void OpenOnPlaybackAudio(bool open) { m_openOnPlaybackAudio = open; }
   void OpenOnPlaybackUpscalers(bool open) { m_openOnPlaybackUpscalers = open; }
 #endif
 
@@ -125,6 +126,15 @@ private:
   std::string m_cb1OtherInput, m_cb1OtherOutput;
   int m_cb1OtherFocus{};
   bool m_cb1ShowingUpscalers{};
+  void ShowPlaybackAudio(bool show);
+  void RefreshPlaybackAudio();
+  bool m_openOnPlaybackAudio{};
+  uint64_t m_audioOwner{};
+  int m_audioFocus{};
+  int m_audioCurrent{-1};
+  int m_audioDefault{-1};
+  std::string m_audioInput, m_audioOutput;
+  std::unique_ptr<CFileItemList> m_audioCircuits;
 #endif
   std::vector<int> m_selectedItems;
 };

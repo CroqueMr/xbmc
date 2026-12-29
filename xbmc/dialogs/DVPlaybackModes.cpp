@@ -1687,6 +1687,7 @@ bool CDVPlaybackModes::ShowMenu(bool settingsMenu)
       };
       FillPlaybackUpscalers(*dialog, *player, video, selectUpscaler);
     }
+    dialog->OpenOnPlaybackAudio(startPage == QuickSwitchPage::Audio);
     dialog->OpenOnPlaybackUpscalers(startPage == QuickSwitchPage::Upscalers);
     const bool hasUpscalers = dialog->HasPlaybackUpscalers();
     dialog->Open();

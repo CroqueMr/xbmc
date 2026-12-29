@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "VideoAnalyzerPanel.h"
+#include "OmniphonyScope.h"
 
 #include "ServiceBroker.h"
 #include "cores/DataCacheCore.h"
@@ -39,9 +40,14 @@ enum Tab
   Luminance,
   Waveform,
   Chromaticity,
+  Objects,
   Count
 };
-constexpr std::array<unsigned, Count> tabs{41771, 41772, 41773, 41774, 41617};
+constexpr std::array<unsigned, Count> tabs{41771, 41772, 41773, 41774, 41617, 44822};
+int TabCount()
+{
+  return KODI::AUDIO::OMNIPHONY::Version().empty() ? int(Objects) : int(Count);
+}
 
 const std::string& Text(unsigned id)
 {
@@ -74,6 +80,17 @@ struct Label
 // One texture per refresh. Text stays in Kodi's font pipeline at the GUI resolution.
 struct Panel
 {
+  int rows{height};
+  void Resize(int n)
+  {
+    rows = n;
+    pixels.resize(width * n);
+  }
+#ifdef CB1_HAS_OMNIPHONY
+  void Audio(const KODI::AUDIO::OMNIPHONY::Snapshot& scene,
+             const KODI::AUDIO::OMNIPHONY::History& history,
+             const KODI::AUDIO::OMNIPHONY::Signal& signal);
+#endif
   std::vector<uint32_t> pixels = std::vector<uint32_t>(width * height);
   std::vector<uint16_t> exposure;
   std::vector<Colour> cieBackground;
@@ -82,7 +99,7 @@ struct Panel
 
   void Pixel(int x, int y, Colour colour)
   {
-    if (static_cast<unsigned>(x) < width && static_cast<unsigned>(y) < height)
+    if (static_cast<unsigned>(x) < width && static_cast<unsigned>(y) < static_cast<unsigned>(rows))
       pixels[y * width + x] = colour;
   }
 
@@ -102,7 +119,7 @@ struct Panel
                const char* font = "CB1.InfoLeadCompact")
   {
     labels.push_back(
-        {std::move(value), float(x + left), float(y + top), colour, align | XBFONT_CENTER_Y, font});
+        {std::move(value), float(x + left), float(y + top + height - rows), colour, align | XBFONT_CENTER_Y, font});
   }
 
   void Title(int x, int y, const std::string& value, Colour colour = white, int align = 0)
@@ -140,23 +157,24 @@ struct Panel
       for (int j = 0; j < 3; ++j)
         Line(30 + 8 * i + j, 28 - h, 30 + 8 * i + j, 28 + h, accent);
     }
-    heading.Update(Text(41770));
+    const int count = TabCount();
+    heading.Update(Text(count == Count ? 44823 : 41770));
     Line(20, 54, width - 20, 54, grid);
     int total = 0;
     std::array<int, Count> sizes{};
     const int margin = headingX + static_cast<int>(std::ceil(heading.GetTextWidth())) + 44;
-    for (int i = 0; i < Count; ++i)
+    for (int i = 0; i < count; ++i)
     {
       sizes[i] = std::max(130, TextWidth(Text(tabs[i]), "CB1.AnalyzerTab") + 54);
       total += sizes[i];
     }
-    const int trim = std::clamp((total + 2 * margin - width + Count - 1) / Count, 0, 40);
+    const int trim = std::clamp((total + 2 * margin - width + count - 1) / count, 0, 40);
     for (int& size : sizes)
       size -= trim;
-    total -= trim * Count;
+    total -= trim * count;
     int x = (width - total) / 2;
     Title(x - 14, 26, "‹", muted, XBFONT_RIGHT);
-    for (int i = 0; i < Count; ++i)
+    for (int i = 0; i < count; ++i)
     {
       LabelAt(x + sizes[i] / 2, 27, Text(tabs[i]), i == tab ? accent : muted, XBFONT_CENTER_X,
               "CB1.AnalyzerTab");
@@ -573,6 +591,212 @@ void Panel::Gamut(int x, int y, int size, const AnalyzerScope& scope, bool mini)
   }
 }
 
+#ifdef CB1_HAS_OMNIPHONY
+// Keep the room in the renderer's ADM coordinates. The projection is fixed
+// so moving objects cannot change the viewing angle or scale.
+void Panel::Audio(const KODI::AUDIO::OMNIPHONY::Snapshot& scene,
+                  const KODI::AUDIO::OMNIPHONY::History& history,
+                  const KODI::AUDIO::OMNIPHONY::Signal& signal)
+{
+  using namespace KODI::AUDIO::OMNIPHONY;
+  const bool big = rows != height;
+  const Colour accent = CServiceBroker::GetGUI()->GetColorManager().GetColor("CB1Accent");
+  std::fill(pixels.begin(), pixels.end(), 0);
+  labels.clear();
+  if (big)
+  {
+    heading.Update("Omniphony");
+    const int x = 56;
+    for (auto off : {-1, 0})
+    {
+      Line(x-15, 38+off, x, 30+off, accent);
+      Line(x, 30+off, x+15, 38+off, accent);
+      Line(x-15, 38+off, x, 46+off, accent);
+      Line(x, 46+off, x+15, 38+off, accent);
+      Line(x-15, 54+off, x, 62+off, accent);
+      Line(x, 62+off, x+15, 54+off, accent);
+      for (int dx : {-15, 0, 15})
+        Line(x+dx+off, dx ? 38 : 46, x+dx+off, dx ? 54 : 62, accent);
+    }
+    Line(20, 91, width-20, 91, grid);
+    Title(312, 46, Text(44802 + scene.active), muted);
+    Title(width-40, 46, signal.output, accent, XBFONT_RIGHT);
+    Title(width-66-TextWidth(signal.output, "CB1.InfoLead"), 46,
+          signal.input.empty() ? "" : signal.input + "    ›", muted, XBFONT_RIGHT);
+  }
+  else
+  {
+    Header(Objects);
+    Title(width-36, 27, Text(44816) + "   OK", white, XBFONT_RIGHT);
+  }
+  if (!scene.active)
+  {
+    Title(width/2, rows/2 + 20, Text(scene.reason.empty() ? 44817 : 44809), white, XBFONT_CENTER_X);
+    LabelAt(width/2, rows/2 + 58, Text(44818), muted, XBFONT_CENTER_X);
+    return;
+  }
+  const int head = big ? 135 : 79;
+  const int base = big ? 352 : 241;
+  const int objX = big ? 831 : 573;
+  const int speakerX = big ? 1299 : 1005;
+  const int bottom = big ? 601 : 266;
+  const int upper = big ? 177 : 105;
+  Line(objX-26, head-22, objX-26, bottom, grid);
+  Line(speakerX-26, head-22, speakerX-26, big ? 376 : bottom, grid);
+  Title(big ? 40 : 392, head, Text(44810));
+  if (big)
+    Title(objX-60, head, std::to_string(scene.audible) + " " + Text(44811), accent, XBFONT_RIGHT);
+  else
+  {
+    LabelAt(392, 152, std::to_string(scene.audible), accent, 0, "CB1.AnalyzerTitle");
+    LabelAt(392, 186, Text(44811));
+  }
+  auto project = [=](float x,float y,float z) {
+    const float u = .5f + .335f*x - .151f*y;
+    const float v = .50f - .074f*x - .208f*y - .214f*z;
+    return std::pair{int((big ? 66 : 42) + u*(big ? 660 : 308)),
+                     int((big ? 164 : 58) + v*(big ? 438 : 207))};
+  };
+  auto segment = [&](Position a, Position b, Colour value, int dash = 0) {
+    auto [x,y] = project(a.x,a.y,a.z);
+    auto [u,v] = project(b.x,b.y,b.z);
+    Line(x,y,u,v,value,dash);
+  };
+  auto dot = [&](int x, int y, int r, Colour value) {
+    for (int i = -r; i <= r; ++i)
+      for (int j = -r; j <= r; ++j)
+        if (i*i+j*j <= r*r)
+          Pixel(x+i,y+j,value);
+  };
+  for (int i = 0; i <= 12; ++i)
+  {
+    const float a = i / 6.f - 1.f;
+    segment({a,-1,-1},{a,1,-1},0xff304453);
+    segment({-1,a,-1},{1,a,-1},0xff304453);
+  }
+  for (float a : {-1.f,1.f})
+    for (float b : {-1.f,1.f})
+    {
+      segment({a,b,-1},{a,b,1},0xff608297);
+      segment({a,-1,b},{a,1,b},0xff608297);
+      segment({-1,a,b},{1,a,b},0xff608297);
+    }
+  for (int n=0; n<=90; ++n)
+  {
+    const float z = .08f + n*.008f;
+    segment({-.68f,1,z},{.68f,1,z}, n == 0 || n == 90 ? 0xff81a1ba : 0xff344d61);
+  }
+  for (int i=0; i< (scene.channels==6 ? 5 : 7); ++i)
+  {
+    const Position pos = std::array<Position,7>{{{-1,1,0},{1,1,0},{0,1,0},
+        {-1,0,0},{1,0,0},{-1,-1,0},{1,-1,0}}}[i];
+    auto [x,y] = project(pos.x,pos.y,pos.z);
+    const int r = big ? 9 : 4;
+    for (int n=-r;n<=r;n++)
+      Line(x+n,y-r,x+n,y+r,n == -r || n == r ? 0xffaacde2 : 0xff43647e);
+    Line(x-r,y-r,x+r,y-r,0xffa4cadc);
+    dot(x,y+1,r/2,0xff182c39);
+  }
+  auto [hx,hy] = project(0,0,0);
+  dot(hx,hy,big?10:5,accent);
+  dot(hx,hy,big?8:4,white);
+  std::vector<const OrenderObject*> objects;
+  for (size_t i=0;i<scene.count;++i)
+  {
+    const auto& o = scene.objects[i];
+    if (!Audible(o))
+      continue;
+    objects.push_back(&o);
+    auto pos = Coordinates(o);
+    for (float* f : {&pos.x,&pos.y,&pos.z})
+      *f = std::clamp(*f,-1.f,1.f);
+    auto [x,y] = project(pos.x,pos.y,pos.z);
+    const auto c = colours[o.id % colours.size()];
+    segment(pos,{pos.x,pos.y,-1},(c&0xffffff)|0x77000000,3);
+    const int r = big ? (scene.audible>25?5:7) : (scene.audible>25?3:4);
+    dot(x,y,r+3,(c&0xffffff)|0x44000000);
+    dot(x,y,r,c);
+    dot(x-1,y-1,big ? 2 : 1,white);
+  }
+  Title(objX,head,Text(44812));
+  LabelAt(speakerX-46,head,"dBFS",muted,XBFONT_RIGHT);
+  const auto value = [](float v){return v > .001f ? StringUtils::Format("{:.1f}",20.f*std::log10(v)) : std::string{"−∞"};};
+  const auto bar = [](float v){return (60.f+Level(v))/60.f;};
+  auto blend = [](float t) {
+    const auto p = std::clamp(t,0.f,1.f);
+    return 0xff000000u | (uint32_t(78+42*p) << 16) | (uint32_t(157+82*p) << 8) | uint32_t(230-65*p);
+  };
+  const int count = static_cast<int>(objects.size());
+  const int columns = std::max(1,(count+9)/10);
+  const int colWidth = (speakerX-46-objX)/columns;
+  const int lines = std::max(8,(count+columns-1)/columns);
+  if (!count)
+    LabelAt(objX,(base+upper)/2,Text(scene.count ? 44819 : 44820));
+  for (int i=0;i<count;i++)
+  {
+    const auto& o = *objects[i];
+    const int x = objX + (i/lines)*colWidth;
+    const int y = upper + (i%lines)*(base+11-upper)/(lines-1);
+    const int length = colWidth - (columns == 1 ? 94 : columns>6 ? 12 : 28);
+    const int start = x+(columns>6?8:20);
+    const int end = start+std::max(3,length);
+    dot(x+4,y,columns>6?2:4,colours[o.id%colours.size()]);
+    const int pos = start+int((end-start)*bar(o.peak));
+    for (int dy=-(big?4:3);dy<=(big?4:3);++dy)
+      for(int dx=start;dx<end;dx++)
+        Pixel(dx,y+dy,dx<pos?blend(float(dx-start)/(end-start)):0xff293a45);
+    if (columns == 1)
+      LabelAt(speakerX-46,y,value(o.peak),white,XBFONT_RIGHT);
+  }
+  Title(speakerX,head,Text(scene.active == BINAURAL ? 44821 : 44813));
+  const int right = big ? width-40 : 1369;
+  LabelAt(right,head,"dBFS",muted,XBFONT_RIGHT);
+  const Box meters{speakerX+40,upper,right-8,base};
+  for (int db : {0,-20,-40,-60})
+    Grid(meters,meters.Y(1.f+db/60.f),std::to_string(db));
+  for (unsigned i=0;i<scene.channels;++i)
+  {
+    const int x = meters.X((i+.5f)/scene.channels);
+    const int radius = std::min(big?20:12,(meters.r-meters.l)/int(scene.channels)/3);
+    const int at = meters.Y(bar(scene.levels[i]));
+    for (int y=upper+1;y<base;++y)
+      Line(x-radius,y,x+radius,y,y>=at?blend(float(base-y)/(base-upper)):0x662e4556);
+    Line(x-radius,at,x+radius,at,white);
+    LabelAt(x,base+16,channels.at(scene.labels[i]),muted,XBFONT_CENTER_X);
+  }
+  if (big)
+    Line(objX,395,width-40,395,grid);
+  else
+    Line(1397,57,1397,bottom,grid);
+  const int chartX = big ? objX : 1425;
+  const int labelY = big ? 427 : head;
+  const Box chart{chartX+43,big ? 463 : upper,width-40,big ? 576 : 219};
+  Title(chartX,labelY,Text(44814));
+  for (int db : {0,-20,-40,-60})
+    Grid(chart,chart.Y(1.f+db/60.f),std::to_string(db));
+  if (history.points.empty())
+    return;
+  const auto& latest = history.points.back();
+  const int y = big ? labelY : 254;
+  LabelAt(big?width-210:chartX,y,Text(44815)+" "+value(latest.peak)+" dBFS",accent,
+          big ? XBFONT_RIGHT : 0);
+  LabelAt(width-40,y,"RMS "+value(latest.rms)+" dBFS",input,XBFONT_RIGHT);
+  for (int i=0;i<=5;++i)
+    LabelAt(chart.X(i*.2f),chart.b+14,i==5?"0":std::to_string(i-5)+" s",muted,XBFONT_CENTER_X);
+  auto prev = history.points.front();
+  auto xAt = [&](unsigned t){return chart.X(1.f-float(latest.time-t)/5000.f);};
+  for (const auto& p : history.points)
+  {
+    if (p.time-prev.time < 300)
+    {
+      Line(xAt(prev.time),chart.Y(bar(prev.peak)),xAt(p.time),chart.Y(bar(p.peak)),accent);
+      Line(xAt(prev.time),chart.Y(bar(prev.rms)),xAt(p.time),chart.Y(bar(p.rms)),input);
+    }
+    prev = p;
+  }
+}
+#endif
+
 void Panel::Draw(Tab tab, const StudioVideoAnalyzer::Page& page, int limit, bool tvLed)
 {
   std::fill(pixels.begin(), pixels.end(), 0);
@@ -719,6 +943,12 @@ struct CVideoAnalyzerPanel::View
   uint64_t sequence{};
   unsigned next{};
   Tab tab{Overview};
+  bool expanded{};
+#ifdef CB1_HAS_OMNIPHONY
+  KODI::AUDIO::OMNIPHONY::History audioHistory;
+  KODI::AUDIO::OMNIPHONY::Signal signal;
+  unsigned signalRefresh{};
+#endif
   int limit{100};
   bool dirty{true};
 };
@@ -730,8 +960,27 @@ CVideoAnalyzerPanel::~CVideoAnalyzerPanel() = default;
 
 void CVideoAnalyzerPanel::Move(int step)
 {
-  m_view->tab = static_cast<Tab>((m_view->tab + Count + step) % Count);
+  const int count = TabCount();
+  m_view->tab = static_cast<Tab>((m_view->tab + count + step) % count);
   m_view->next = 0;
+}
+
+bool CVideoAnalyzerPanel::IsAudio() const
+{
+  return m_view->tab == Objects;
+}
+
+void CVideoAnalyzerPanel::Select(bool audio, bool expanded)
+{
+  auto& v = *m_view;
+  v.tab = audio ? Objects : Overview;
+  v.next = 0;
+  if (expanded != v.expanded)
+  {
+    v.expanded = expanded;
+    v.texture.reset();
+    v.panel.Resize(expanded ? 634 : height);
+  }
 }
 
 bool CVideoAnalyzerPanel::Update(unsigned int time)
@@ -739,6 +988,23 @@ bool CVideoAnalyzerPanel::Update(unsigned int time)
   auto& v = *m_view;
   if (time < v.next)
     return false;
+#ifdef CB1_HAS_OMNIPHONY
+  if (IsAudio())
+  {
+    using namespace KODI::AUDIO::OMNIPHONY;
+    const auto scene = Read(true);
+    if (!v.next || time >= v.signalRefresh || v.audioHistory.generation != scene.generation)
+    {
+      v.signal = GetSignal(scene.serial);
+      v.signalRefresh = time + 500;
+    }
+    v.audioHistory.Update(scene, time);
+    v.next = time + 50;
+    v.panel.Audio(scene, v.audioHistory, v.signal);
+    v.dirty = true;
+    return true;
+  }
+#endif
   auto& cache = CServiceBroker::GetDataCacheCore();
   const auto data = cache.GetVideoProcessingInfo();
   const auto& f = data.output;
@@ -772,25 +1038,27 @@ void CVideoAnalyzerPanel::Render()
   if (gfx.GetRenderOrder() == RENDER_ORDER_FRONT_TO_BACK)
     return;
   auto& v = *m_view;
+  const int rows = v.panel.rows;
+  const int origin = top + height - rows;
   if (!v.texture)
-    v.texture = CTexture::CreateTexture(width, height, XB_FMT_A8R8G8B8);
+    v.texture = CTexture::CreateTexture(width, rows, XB_FMT_A8R8G8B8);
   if (!v.texture)
     return;
-  const auto rect = gfx.GenerateAABB(CRect(left, top, left + width, top + height));
+  const auto rect = gfx.GenerateAABB(CRect(left, origin, left + width, top + height));
   if (v.dirty)
   {
     // At 2x, bilinear filtering mixes single-pixel guides with transparent texels.
-    const bool enlarged = rect.Width() >= width && rect.Height() >= height;
+    const bool enlarged = rect.Width() >= width && rect.Height() >= rows;
     v.texture->SetScalingMethod(enlarged ? TEXTURE_SCALING::NEAREST : TEXTURE_SCALING::LINEAR);
-    v.texture->Update(width, height, width * 4, XB_FMT_A8R8G8B8,
+    v.texture->Update(width, rows, width * 4, XB_FMT_A8R8G8B8,
                       reinterpret_cast<const unsigned char*>(v.panel.pixels.data()), false);
     v.dirty = false;
   }
   CGUITexture::DrawQuad(rect, gfx.MergeAlpha(0xffffffff), v.texture.get(), nullptr, -1.f);
   // The default font clip uses physical pixels, but labels use the panel's GUI coordinates.
-  if (!gfx.SetClipRegion(left, top, width, height))
+  if (!gfx.SetClipRegion(left, origin, width, rows))
     return;
-  v.panel.heading.Render(left + headingX, top + 27, 0.0f, white, 0, XBFONT_CENTER_Y, 0);
+  v.panel.heading.Render(left + headingX, origin + (v.expanded ? 46 : 27), 0.0f, white, 0, XBFONT_CENTER_Y, 0);
   for (const auto& label : v.panel.labels)
     if (auto* font = g_fontManager.GetFont(label.font))
       CGUITextLayout::DrawText(font, label.x, label.y, label.colour, 0, label.value, label.align);

@@ -36,6 +36,7 @@ const paths = {
   infoTV: 'M4 3h16q2 0 2 2v11q0 2-2 2H4q-2 0-2-2V5q0-2 2-2M9 21h6M12 10v4M12 7h.01',
   dialogue: 'M5 3.5h14A2.5 2.5 0 0 1 21.5 6v9a2.5 2.5 0 0 1-2.5 2.5h-8L6 21v-3.5H5A2.5 2.5 0 0 1 2.5 15V6A2.5 2.5 0 0 1 5 3.5ZM7 8.5h10M7 12.5h6',
   library: 'M7 2.5h10M4.5 5.5h15M4.5 8.5h15A2.5 2.5 0 0 1 22 11v7.5a2.5 2.5 0 0 1-2.5 2.5h-15A2.5 2.5 0 0 1 2 18.5V11a2.5 2.5 0 0 1 2.5-2.5ZM10 12.25v5l4.5-2.5Z',
+  omniphony: 'M12 2 3 7v10l9 5 9-5V7L12 2Zm-9 5 9 5 9-5m-9 5v10',
   quick: 'M3 8h13l-3.5-3.5M21 16H8l3.5 3.5M3 16h.1M21 8h.1'
 };
 const $ = selector => document.querySelector(selector);
@@ -171,10 +172,10 @@ const labels = {
   library:t('Kodi library','Bibliothèque Kodi'), chapters:t('Chapters','Chapitres'),
   settings:t('Settings','Réglages'), tv:t('LG TV','TV LG'), fine:t('Fine adjustments','Réglages fins'),
   spaces:'CB1 Remote', audio:'Audio', subs:t('Subtitles','Sous-titres'), info:'Player Info',
-  quick:'Quick Switch', analyzer:'Video Analyzer', close:t('Close','Fermer')
+  quick:'Quick Switch', analyzer:t('Signal Analyzer','Analyseur de signal'), omniphony:'Omniphony', close:t('Close','Fermer')
 };
 const tools = () => `<div class="tools">${button('info','infoTV',labels.info)}${
-  button('quick','quick',labels.quick)}${button('analyzer','analyzer',labels.analyzer)}</div>`;
+  button('quick','quick',labels.quick)}${button('analyzer','analyzer',labels.analyzer)}${button('omniphony','omniphony',labels.omniphony)}</div>`;
 const wheel = () => `<div class="wheel" role="group" aria-label="Kodi">
   ${['up','right','down','left'].map((key,i) => button(key,key,t(
     ['Up','Right','Down','Left'][i],['Haut','Droite','Bas','Gauche'][i]))).join('')}
@@ -276,6 +277,7 @@ function refresh() {
     }
   });
   each('[data-do=minus10],[data-do=plus10]', b => b.disabled = !player.canSeek);
+  each('.tools [data-do=omniphony]', b => {b.hidden=!state.omniphony;});
   each('.tools button', b => b.setAttribute('aria-pressed',state.overlay === b.dataset.do));
 }
 function refreshProgress() {

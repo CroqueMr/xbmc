@@ -10,6 +10,8 @@ public:
   CVideoAnalyzerPanel();
   ~CVideoAnalyzerPanel();
   void Move(int step);
+  bool IsAudio() const;
+  void Select(bool audio, bool expanded);
   bool Update(unsigned int time);
   void Render();
 
