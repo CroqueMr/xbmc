@@ -93,6 +93,7 @@ struct History
   };
 
   uint64_t generation{}, sequence{};
+  uint32_t objectSlots{};
   struct Point { unsigned time; float peak, rms; };
   std::deque<Point> points;
   std::array<Trail, std::tuple_size_v<decltype(Snapshot::objects)>> trails{};
@@ -101,9 +102,14 @@ struct History
   void Update(const Snapshot& frame, unsigned time)
   {
     if (frame.generation != generation || frame.sequence < sequence || !frame.active)
+    {
       points.clear();
+      objectSlots = 0;
+    }
     if (frame.active && (frame.sequence != sequence || points.empty()))
     {
+      // Keep the room and meter grid still when objects fall silent.
+      objectSlots = std::max(objectSlots, frame.count);
       if (points.empty() || time - points.back().time >= 300)
       {
         for (auto& trail : trails)

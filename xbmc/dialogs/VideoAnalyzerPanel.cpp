@@ -949,7 +949,8 @@ void Panel::Audio(const KODI::AUDIO::OMNIPHONY::Snapshot& scene,
     return;
   }
   const int count = static_cast<int>(scene.audible);
-  const int columns = std::max(1, (count + 9) / 10);
+  const int slots = static_cast<int>(history.objectSlots);
+  const int columns = std::max(1, (slots + 9) / 10);
   const bool dense = columns > 1;
   const int head = big ? 135 : 78;
   const int base = big ? 350 : 242;
@@ -1007,7 +1008,7 @@ void Panel::Audio(const KODI::AUDIO::OMNIPHONY::Snapshot& scene,
   LabelAt(objRight, head, Text(44815) + " · dBFS", muted, XBFONT_RIGHT);
   const int gap = dense ? (columns > 3 ? 5 : 14) : 0;
   const int colWidth = (objRight - objX + gap) / columns;
-  const int lines = std::max(8, (count + columns - 1) / columns);
+  const int lines = std::max(8, (slots + columns - 1) / columns);
   const int first = big ? (dense ? 173 : 177) : (dense ? 101 : 104);
   const int last = big ? (dense ? 369 : 365) : (dense ? 258 : 254);
   if (!count)
@@ -1328,7 +1329,8 @@ bool CVideoAnalyzerPanel::Update(unsigned int time)
       v.signalRefresh = time + 500;
     }
     v.audioHistory.Update(scene, time);
-    v.next = time + 50;
+    // A 50 ms gate skips every other update at film rates.
+    v.next = time + (scene.active ? 32 : 50);
     v.panel.Audio(scene, v.audioHistory, v.signal);
     v.dirty = true;
     return true;
