@@ -70,6 +70,11 @@ public:
 #if ORENDER_ABI_MINOR >= 14
     if (!m_handle || m_primed || !m_api.prepare_filters || m_count <= 2 || taps.size() != m_count)
       return false;
+    constexpr uint8_t shortOrder[] = {0, 1, 2, 3, 4, 5};
+    constexpr uint8_t longOrder[] = {0, 1, 2, 3, 14, 15, 4, 5};
+    if (!std::equal(m_layout.begin(), m_layout.begin() + m_count,
+                    m_count == 6 ? shortOrder : longOrder))
+      return false;
     std::array<const float*, 8> values{};
     std::array<uint32_t, 8> sizes{};
     for (size_t i = 0; i < taps.size(); ++i)

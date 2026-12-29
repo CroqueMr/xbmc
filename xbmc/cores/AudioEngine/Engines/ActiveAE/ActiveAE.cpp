@@ -2064,7 +2064,8 @@ bool CActiveAE::InitSink()
       m_stats.SetCurrentSinkFormat(m_sinkFormat,
           m_mode == MODE_RAW ? AE::SinkMode::Passthrough :
           m_mode == MODE_TRANSCODE ? AE::SinkMode::Transcoded : AE::SinkMode::PCM,
-          data->device ? *data->device : std::string{});
+          data->device && !IsDefaultDevice(CAESinkFactory::ParseDevice(*data->device))
+              ? *data->device : std::string{});
       m_stats.SetSinkNeedIec(m_sink.NeedIecPack());
     }
     reply->Release();

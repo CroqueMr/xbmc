@@ -4326,6 +4326,8 @@ function startStudio() {
       }
       const audioNav=document.querySelector('[data-page="omniphony"]');
       if(audioNav)audioNav.hidden=!state.omniphony;
+      $('log-omni').hidden=!state.omniphony;
+      if(!state.omniphony)$('log-omni').setAttribute('aria-pressed','false');
       if(page==='omniphony'&&!state.omniphony)showPage('playback-settings');
       ownerRecovering=false;status('connection','Connected',true);
       if(!equalId(previous.player?.serial,state.player?.serial)){circuitFeedback='';circuitReconciling=false;}
@@ -4383,7 +4385,10 @@ function startStudio() {
   }
   const logText=()=>log?new TextDecoder().decode(log.bytes):'';
   function renderLog(autoscroll=true){
-    const text=logText(),query=$('log-search').value,lower=text.toLocaleLowerCase(),needle=query.toLocaleLowerCase(),root=$('log-text');
+    const raw=logText();
+    const text=$('log-omni').getAttribute('aria-pressed')==='true' ?
+      raw.split('\n').filter(line=>/omniphony|orender|harletty/i.test(line)).join('\n'):raw;
+    const query=$('log-search').value,lower=text.toLocaleLowerCase(),needle=query.toLocaleLowerCase(),root=$('log-text');
     root.replaceChildren();
     let count=0;
     if(!query)root.textContent=text;
@@ -4426,6 +4431,11 @@ function startStudio() {
   },'change');
   bind('log-pause',()=>{logPaused=!logPaused;$('log-pause').textContent=logPaused?'Resume':'Pause';status('log-status',logPaused?'Paused':'Following log',!logPaused);if(!logPaused)loadLog();});
   bind('log-older',()=>loadLog(true));
+  bind('log-omni',()=>{
+    const button=$('log-omni');
+    button.setAttribute('aria-pressed',String(button.getAttribute('aria-pressed')!=='true'));
+    renderLog();
+  });
   bind('log-search',()=>renderLog(false),'input');
   $('log-wrap').checked=matchMedia('(max-width:900px)').matches;
   $('log-frame').classList.toggle('wrap',$('log-wrap').checked);

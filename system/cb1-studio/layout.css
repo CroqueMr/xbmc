@@ -1139,3 +1139,6 @@ body.editing #studio-shell #main{height:100%}
   #studio-shell #audio-correction .om-room-channel{min-height:44px}
   #studio-shell #audio-correction .om-tabs button{min-height:44px;white-space:normal}
 }
+
+#log-omni { flex:0 0 auto; padding-inline:1.15em; }
+#log-omni[aria-pressed=true] { color:var(--green); background:var(--active); }

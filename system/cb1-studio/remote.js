@@ -279,7 +279,7 @@ function refresh() {
   each('[data-do=minus10],[data-do=plus10]', b => b.disabled = !player.canSeek);
   each('.tools [data-do=analyzer]', b => {b.disabled=state.analyzer===false;});
   each('.tools [data-do=omniphony]', b => {b.hidden=!state.omniphony;});
-  each('.tools button', b => b.setAttribute('aria-pressed',state.overlay === b.dataset.do));
+  each('.tools button', b => b.setAttribute('aria-pressed',state.overlay === b.dataset.do || (state.overlay === 'compact' && b.dataset.do === 'analyzer')));
 }
 function refreshProgress() {
   clearTimeout(progressTimer);
@@ -729,7 +729,11 @@ async function action(key) {
   else if (key === 'plus10' || key === 'minus10') await playback('relative',key === 'plus10' ? 10 : -10);
   else if (type === 'audio' || type === 'subs') await playback(type === 'audio' ? 'audio' : 'subtitle',+index);
   else if (key === 'subOff') await playback('subtitleEnabled',false);
-  else await native(key);
+  else if (['info','analyzer','omniphony','quick'].includes(key) && state.omniphony) {
+    const target = state.overlay === key ? 'closed' : key;
+    await native('overlay',target);
+    state.overlay = target === 'closed' ? '' : target;
+  } else await native(key);
   schedule(120);
 }
 

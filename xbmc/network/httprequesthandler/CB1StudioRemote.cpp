@@ -82,7 +82,8 @@ Json RemoteState(Json player)
     if (ActiveQuickSwitch(windows))
       overlay = "quick";
     else if (panel && panel->IsActive())
-      overlay = panel->ExpandedScope() ? "omniphony" : panel->GetProperty("DV.Analyzer").asBoolean() ? "analyzer" : "info";
+      overlay = panel->ExpandedScope() ? "omniphony" : panel->AudioScope() ? "compact" :
+                panel->GetProperty("DV.Analyzer").asBoolean() ? "analyzer" : "info";
     if (app->PlaybackOpenSerial() != player.at("serial").get<uint64_t>())
       return Failure("stale-player");
   }
@@ -113,7 +114,7 @@ Json RemoteAction(const Json& request)
   if (!gui || !power || !volume || !player)
     return Failure("remote-unavailable");
   auto& windows = gui->GetWindowManager();
-  const auto action = request.value("action", std::string{});
+  auto action = request.value("action", std::string{});
   const auto value = request.value("value", Json{});
   const Json accepted{{"version", 1}, {"ok", true}};
   if (action == "standby")
@@ -182,28 +183,52 @@ Json RemoteAction(const Json& request)
     player->SeekChapter(value.get<int>());
     return accepted;
   }
-  if (action == "info" || action == "analyzer" || action == "omniphony" || action == "quick")
+  // CB1 Remote sends a destination. Retrying the same request must not
+  // open a closed overlay or toggle an already-visible one.
+  const bool direct = action == "overlay";
+  if (direct)
+  {
+    if (!value.is_string())
+      return Failure("invalid-request");
+    action = value.get<std::string>();
+    if (action != "info" && action != "analyzer" && action != "compact" &&
+        action != "omniphony" && action != "quick" && action != "closed")
+      return Failure("invalid-request");
+  }
+  if (direct || action == "info" || action == "analyzer" || action == "omniphony" || action == "quick")
   {
     auto* panel = windows.GetWindow<CGUIDialogPlayerProcessInfo>(WINDOW_DIALOG_PLAYER_PROCESS_INFO);
     if (!panel)
       return Failure("remote-unavailable");
-    if (((action == "analyzer" || action == "omniphony") && !DVBRIDGE::EnhancedInfoEnabled()) ||
-        (action == "omniphony" && KODI::AUDIO::OMNIPHONY::Version().empty()))
+    if (action == "closed")
+    {
+      if (auto* quick = ActiveQuickSwitch(windows))
+        quick->Close();
+      if (panel->IsActive())
+        panel->Close();
+      return accepted;
+    }
+    const bool audio = action == "omniphony" || action == "compact";
+    const bool expanded = action == "omniphony";
+    if (((action == "analyzer" || audio) && !DVBRIDGE::EnhancedInfoEnabled()) ||
+        (audio && KODI::AUDIO::OMNIPHONY::Version().empty()))
       return Failure("analyzer-unavailable");
     if (auto* quick = ActiveQuickSwitch(windows))
     {
       if (action == "quick")
       {
-        quick->OnAction(CAction(ACTION_PLAYBACK_MODE_MENU));
+        if (!direct)
+          quick->OnAction(CAction(ACTION_PLAYBACK_MODE_MENU));
         return accepted;
       }
       panel->TransitionFrom(*quick);
       quick->Close(true);
     }
-    const bool audio = action == "omniphony";
     const bool analyzer = action == "analyzer" || audio;
     const bool same = panel->GetProperty("DV.Analyzer").asBoolean() == analyzer &&
-                      panel->ExpandedScope() == audio;
+                      panel->AudioScope() == audio && panel->ExpandedScope() == expanded;
+    if (direct && same && panel->IsActive())
+      return accepted;
     if (panel->IsActive() &&
         (action == "quick" || same))
     {
@@ -222,7 +247,7 @@ Json RemoteAction(const Json& request)
     {
       if (!panel->IsActive())
         panel->Open(false);
-      if (!panel->ShowScope(analyzer, audio, audio))
+      if (!panel->ShowScope(analyzer, audio, expanded))
         return Failure("analyzer-unavailable");
       return accepted;
     }
