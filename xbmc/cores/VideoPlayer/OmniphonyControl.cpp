@@ -18,6 +18,7 @@ namespace
 {
 std::mutex g_mutex;
 Snapshot g_state;
+std::weak_ptr<OrenderTracking> g_tracking;
 uint64_t g_track{}, g_generation{}, g_lastSegment{};
 std::atomic<int> g_pending{-1};
 std::atomic<int64_t> g_monitorUntil{0};
@@ -244,7 +245,32 @@ bool Monitoring()
   return Now() < g_monitorUntil.load();
 }
 
-uint64_t OpenTrack(int mode, std::string reason)
+int TrackingState(uint64_t serial, uint64_t generation)
+{
+#if ORENDER_ABI_MINOR >= 17
+  std::lock_guard lock(g_mutex);
+  if (g_state.active == BINAURAL && serial && serial == g_state.serial &&
+      generation == g_state.generation)
+    if (const auto tracker = g_tracking.lock())
+      return Library().tracking_state(tracker.get());
+#endif
+  return 0;
+}
+
+bool Recenter(uint64_t serial, uint64_t generation)
+{
+#if ORENDER_ABI_MINOR >= 17
+  std::lock_guard lock(g_mutex);
+  if (g_state.active == BINAURAL && g_state.requested == BINAURAL &&
+      serial && serial == g_state.serial && generation == g_state.generation &&
+      g_pending.load() < 0)
+    if (const auto tracker = g_tracking.lock())
+      return Library().tracking_recenter(tracker.get()) == 1;
+#endif
+  return false;
+}
+
+uint64_t OpenTrack(int mode, std::string reason, const Tracker& tracker)
 {
   std::lock_guard lock(g_mutex);
   const uint64_t serial = g_state.serial;
@@ -255,6 +281,7 @@ uint64_t OpenTrack(int mode, std::string reason)
   g_state.generation = ++g_generation;
   g_lastSegment = 0;
   g_state.active = mode;
+  g_tracking = tracker;
   g_state.reason = std::move(reason);
   return ++g_track;
 }

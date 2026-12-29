@@ -24,7 +24,7 @@ inline Json Default(int n)
   {
     controls = {{"mode","direct"}, {"source","saf"}, {"radius",87.5},
                 {"reflections",false}, {"reverb",false}, {"decay",0.5},
-                {"left",0.}, {"right",0.}};
+                {"left",0.}, {"right",0.}, {"tracking","off"}};
   }
   else
   {
@@ -53,7 +53,10 @@ inline Json Compile(const Json& input, const std::string& base, int n)
     for (const auto* key : {"mode","source","radius","reflections","reverb","decay","left","right"})
       if (!c.contains(key))
         return {};
-    if (c.size()!=8 || (c.at("mode")!="direct" && c.at("mode")!="cascaded") ||
+    const bool tracking = c.contains("tracking");
+    if (tracking && c.at("tracking")!="off" && c.at("tracking")!="nx" && c.at("tracking")!="sony")
+      return {};
+    if (c.size()!=(tracking ? 9u : 8u) || (c.at("mode")!="direct" && c.at("mode")!="cascaded") ||
         !In(c.at("radius"),60,120) || !In(c.at("left"),-24,0) || !In(c.at("right"),-24,0) ||
         !In(c.at("decay"),.1,3.) || !c.at("reflections").is_boolean() ||
         !c.at("reverb").is_boolean())
@@ -71,6 +74,8 @@ inline Json Compile(const Json& input, const std::string& base, int n)
                   {"reflections",{{"enabled",!room && c.at("reflections").get<bool>()}}},
                   {"reverb",{{"enabled",!room && c.at("reverb").get<bool>()},
                              {"rt60_s",c.at("decay")}}}};
+    if (tracking && c.at("tracking")!="off")
+      binaural["head_tracking"] = {{"source",c.at("tracking")}};
     if (src=="sofa" || room)
     {
       const auto path = Path(base,n).parent_path() / (room ? "room.sofa" : "headphones.sofa");
@@ -134,7 +139,11 @@ inline Json Load(const std::string& base, int n)
   const Json data = Json::parse(in,nullptr,false);
   if (!data.is_object() || !data.contains("cb1") || data!=Compile(data.at("cb1"),base,n))
     return {};
-  return data.at("cb1");
+  auto value = data.at("cb1");
+  // Check legacy files against their original schema before supplying defaults.
+  if (n==2 && !value.at("controls").contains("tracking"))
+    value["controls"]["tracking"]="off";
+  return value;
 }
 
 inline bool Ready(const std::string& base, int n, const Json& value)

@@ -171,7 +171,7 @@ bool CDVDAudioCodecOmniphony::Open(CDVDStreamInfo& hints, CDVDCodecOptions&)
 
 void CDVDAudioCodecOmniphony::Installed()
 {
-  m_track = OpenTrack(m_live.active);
+  m_track = OpenTrack(m_live.active, {}, m_renderer.Tracking());
   Publish(m_track, m_live);
 }
 
@@ -204,6 +204,7 @@ void CDVDAudioCodecOmniphony::CheckOutput(bool ready)
 
 void CDVDAudioCodecOmniphony::Dispose()
 {
+  m_renderer.Discard();
   if (m_native)
     m_native->Dispose();
 }
@@ -236,6 +237,8 @@ void CDVDAudioCodecOmniphony::Revert(const char* reason)
   m_bypass = true;
   m_ready = false;
   Fallback(m_track, reason);
+  // Release the engine link to the tracking helper on a native PCM fallback.
+  m_renderer.Discard();
   CLog::Log(LOGWARNING, "CB1 Omniphony: falling back to Kodi PCM ({})", reason);
 }
 

@@ -25,7 +25,8 @@ window.CB1Audio = function mountAudio(root, api, t, notice) {
       '<div id="audio-render">'+
        '<div class="om-grid"><section class="panel"><h2>'+tr('Audio for this movie')+'</h2>'+
         '<div class="om-options">'+buttons('omovie',modes)+'</div><p id="audio-why"></p>'+
-        '<dl>'+stat('source','Input')+stat('device','Output')+stat('renderer','Renderer')+'</dl></section>'+
+        '<dl>'+stat('source','Input')+stat('device','Output')+stat('renderer','Renderer')+'</dl>'+
+        '<div id="audio-tracker" hidden><span id="audio-pose"></span><button id="audio-recenter">'+tr('Recenter')+'</button></div></section>'+
        '<section class="panel"><h2>'+tr('Default audio renderer')+'</h2>'+
         '<div class="om-options">'+buttons('odefault',modes)+'</div>'+
         '<p>'+tr('Choose the audio renderer for new movies. Kodi retains your decoding and passthrough settings.')+'</p>'+
@@ -82,6 +83,10 @@ window.CB1Audio = function mountAudio(root, api, t, notice) {
     for(const id of ['source','codec'])text(id,a.input||'—');
     for(const id of ['device','stream'])text(id,a.output||'—');
     for(const id of ['renderer','actual'])text(id,a.input?t(modes[a.active]):'—');
+    show('tracker',a.active===2&&!!a.tracking);
+    const pose=['','Waiting for head movement','Head tracking active','Head tracking signal lost'];
+    text('pose',t(pose[a.tracking]||'Head tracking unavailable'));
+    find('recenter').disabled=pending||a.busy||a.tracking!==2;
     text('version',a.renderer);
     text('wanted',t(modes[a.requested]));
     text('reason',caption());
@@ -287,6 +292,9 @@ window.CB1Audio = function mountAudio(root, api, t, notice) {
             for(const k in model)verify(model[k],v[k]);
           }
         };
+        // A file must never start a new local sensor on the next playback.
+        if(count===2&&data.defaults.controls.tracking!==undefined)
+          raw.controls.tracking=data.tuning.controls.tracking;
         verify(data.defaults.controls,raw.controls);
         edit(raw.controls);
       }catch{result.textContent=t('Check the file and speaker layout.');}
@@ -328,7 +336,7 @@ window.CB1Audio = function mountAudio(root, api, t, notice) {
           if(key==='source'&&el.value==='brir'){c.mode='cascaded';c.reverb=false;c.reflections=false;}
           if(key==='cutoff')for(const v of Object.values(c))v.cutoff=owner[key];
           touch();
-          if(key==='source'||key==='reverb')render();
+          if(key==='source'||key==='reverb'||key==='tracking')render();
         };
       }
       if(count===2){
@@ -341,6 +349,16 @@ window.CB1Audio = function mountAudio(root, api, t, notice) {
           if(c.reverb)row(c,'decay','Decay',[.1,3,.1],'s');
         }
         row(c,'left','Left',[-24,0,.1],'dB');row(c,'right','Right',[-24,0,.1],'dB');
+        if(data.tracker||c.tracking&&c.tracking!=='off'){
+          row(c,'tracking','Head tracking',[['off','Off'],['nx','Waves Nx · Bluetooth',!data.tracker],
+            ['sony','Sony · UDP',!data.tracker]]);
+          if(c.tracking!=='off'){
+            const hint=document.createElement('p');
+            hint.textContent=t(c.tracking==='sony'?'Requires a local Sony pose sender on 127.0.0.1, port 4243.':
+              'Requires a Waves Nx tracker and Bluetooth LE.');
+            main.append(hint);
+          }
+        }
         const note=document.createElement('p');note.textContent=t('Local files')+' · special://profile/omniphony/ · headphones.sofa · room.sofa';
         main.append(note);
       }else{
@@ -430,6 +448,7 @@ window.CB1Audio = function mountAudio(root, api, t, notice) {
     }catch{
       if(token!==epoch)return;
       clearScope();info=null;draw();text('error',t('Waiting for Kodi…'));show('error',true);
+      show('tracker',false);
       root.querySelectorAll('[data-omovie],[data-odefault],#audio-save').forEach(b=>b.disabled=true);
     }
     if(token===epoch&&open)timer=setTimeout(()=>poll(token),page===1?80:page===3?300:900);
@@ -444,6 +463,17 @@ window.CB1Audio = function mountAudio(root, api, t, notice) {
     if(button===find('trail')){trail=!trail;button.setAttribute('aria-pressed',trail);draw();return;}
     if(button===find('reset')){tilt=.44;yaw=-.42;zoom=1;picked=null;draw();return;}
     if(!info||pending||info.busy)return;
+    if(button===find('recenter')&&info.tracking===2){
+      const {serial,generation}=info;
+      pending=true;refreshLabels();
+      try{
+        await api('omniRecenter',{serial,generation});
+        if(open&&info?.serial===serial&&info?.generation===generation)
+          notice(t('Head tracking recentered.'));
+      }catch{if(open)notice(t('Could not recenter. Check the tracker and try again.'),true);}
+      finally{pending=false;resume();}
+      return;
+    }
     if(button===find('report')){
       const url=URL.createObjectURL(new Blob([JSON.stringify({status:info,frame},null,2)],{type:'application/json'}));
       const link=document.createElement('a');link.download='CB1-Omniphony.json';link.href=url;link.click();setTimeout(()=>URL.revokeObjectURL(url),2000);

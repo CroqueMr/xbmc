@@ -714,6 +714,7 @@ Json OmniStatus()
           {"default",DefaultMode()}, {"requested",scene.requested}, {"reason",scene.reason},
           {"renderer",Version()}, {"input",signal.input}, {"output",signal.output},
           {"switchable",signal.switchable && !Busy()}, {"busy",Busy()},
+          {"generation",scene.generation}, {"tracking",TrackingState(scene.serial,scene.generation)},
           {"room",scene.correction}, {"renderChannels",scene.channels},
           {"roomDevice",SpeakerDevice(layout == AE_CH_LAYOUT_5_1 ? 6 : 8)},
           {"roomChannels",layout == AE_CH_LAYOUT_5_1 ? 6 : layout == AE_CH_LAYOUT_7_1 ? 8 : 0}};
@@ -782,13 +783,18 @@ Json Dispatch(const Json& request)
     const auto base = CSpecialProtocol::TranslatePath("special://profile/");
     if (!KODI::AUDIO::OMNIPHONY::Library().Compatible())
       return Error("audio-unavailable");
+    const bool tracker = KODI::AUDIO::OMNIPHONY::Library().Tracking() &&
+                         std::filesystem::is_regular_file("/usr/bin/omniphony-tracker");
+    if (op == "omniSaveTuning" && n == 2 && !tracker &&
+        request.at("tuning").at("controls").value("tracking","off") != "off")
+      return Error("audio-unavailable");
     if (op == "omniSaveTuning" && !tune::Store(base,n,request.at("tuning")))
       return Error("invalid-or-stale-tuning");
     const auto current = tune::Load(base,n);
     if (!current.is_object())
       return Error("invalid-or-stale-tuning");
     return {{"ok",true},{"version",1},{"tuning",current},{"defaults",tune::Default(n)},
-            {"sofa",tune::HasFile(base,false)},{"brir",tune::HasFile(base,true)},
+            {"tracker",tracker},{"sofa",tune::HasFile(base,false)},{"brir",tune::HasFile(base,true)},
             {"channels",KODI::AUDIO::OMNIPHONY::ROOM::Names(n)}};
   }
   if (op == "omniRoom" || op == "omniSaveRoom")
@@ -818,6 +824,13 @@ Json Dispatch(const Json& request)
     return OnNativeOwner(OmniStatus);
   if (op == "omniLevels")
     return OmniLevels();
+  if (op == "omniRecenter")
+    return OnNativeOwner([request] {
+      if (!KODI::AUDIO::OMNIPHONY::Recenter(request.at("serial").get<uint64_t>(),
+                                           request.at("generation").get<uint64_t>()))
+        return Error("stale-player");
+      return OmniStatus();
+    });
   if (op == "omniSet")
     return OnNativeOwner([request] { return OmniSet(request); });
 #endif

@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #pragma once
 
+#include <memory>
 #include <string>
 
 #if defined(HAVE_DVBRIDGE) && defined(TARGET_LINUX) && !defined(TARGET_ANDROID) && \
@@ -8,6 +9,9 @@
 #define CB1_HAS_OMNIPHONY 1
 #include <dlfcn.h>
 #include <omniphony/orender.h>
+#if ORENDER_ABI_MINOR < 17
+struct OrenderTracking;
+#endif
 #endif
 
 namespace KODI::AUDIO::OMNIPHONY
@@ -59,7 +63,23 @@ public:
   ORENDER_ENTRY(measure_exchange);
   ORENDER_ENTRY(measure_close);
 #endif
+#if ORENDER_ABI_MINOR >= 17
+  ORENDER_ENTRY(tracking_open);
+  ORENDER_ENTRY(tracking_state);
+  ORENDER_ENTRY(tracking_recenter);
+  ORENDER_ENTRY(tracking_close);
+#endif
 #undef ORENDER_ENTRY
+
+  bool Tracking() const
+  {
+#if ORENDER_ABI_MINOR >= 17
+    return Compatible() && version_minor() >= 17 && tracking_open && tracking_state &&
+           tracking_recenter && tracking_close;
+#else
+    return false;
+#endif
+  }
 
   bool Compatible() const
   {
@@ -73,6 +93,8 @@ public:
 #endif
   }
 };
+
+using Tracker = std::shared_ptr<OrenderTracking>;
 
 inline const Runtime& Library()
 {

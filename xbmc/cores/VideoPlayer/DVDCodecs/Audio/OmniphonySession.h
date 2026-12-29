@@ -70,6 +70,10 @@ public:
       return false;
     m_rate = rate;
     m_samples.resize(16384 * m_count);
+#if ORENDER_ABI_MINOR >= 17
+    if (binaural && m_api.Tracking())
+      m_tracking = Tracker(m_api.tracking_open(m_handle), m_api.tracking_close);
+#endif
     return true;
   }
 
@@ -102,8 +106,11 @@ public:
 #endif
   }
 
+  const Tracker& Tracking() const { return m_tracking; }
+
   void Discard()
   {
+    m_tracking.reset();
     if (m_handle)
       m_api.destroy(m_handle);
     m_handle = nullptr;
@@ -247,6 +254,7 @@ private:
     return true;
   }
 
+  Tracker m_tracking;
   bool m_headphones{}, m_requireRoom{};
   uint32_t m_remaining{}, m_relativeTail{};
   const Runtime& m_api{Library()};

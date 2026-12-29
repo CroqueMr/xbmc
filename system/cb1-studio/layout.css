@@ -1070,6 +1070,8 @@ body.editing #studio-shell #main{height:100%}
 #omniphony button[aria-pressed=true]{color:var(--green);border-color:var(--green)}
 #omniphony .om-tabs button[aria-pressed=true]{border-color:transparent transparent var(--green)}
 #omniphony button:disabled{opacity:.52}
+#audio-tracker:not([hidden]){display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-top:16px}
+#studio-shell #audio-recenter{min-height:44px;padding:8px 20px;white-space:normal;height:auto}
 #omniphony .om-action{min-width:min(100%,196px);padding-inline:19px}
 #omniphony .om-options{display:grid;gap:8px}
 #omniphony .om-options button{text-align:start}
