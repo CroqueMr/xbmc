@@ -530,6 +530,8 @@ bool Run(const Plan& plan,Json& state,Json& bank)
       {
         state={{"phase","refused"},{"reason",msg.value("reason","qualification")},
                {"codes",msg.value("codes",Json::array())}};
+        if (state.at("reason") == "references")
+          CLog::Log(LOGWARNING, "CB1 Omniphony: sweep reference markers missing or ambiguous");
         if (state.at("reason") == "capture")
         {
           const auto flags = CaptureFaults(take, plan.count);

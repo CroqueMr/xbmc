@@ -323,6 +323,7 @@ window.CB1Correction=(()=>{
         expired:'Measurement stopped.',cancelled:'Measurement stopped.',silence:'No microphone signal. Check the input and microphone power.',
         capture:data.captureFlags===8?'Microphone timing was interrupted. Repeat the measurement.':
           'The microphone signal was interrupted. Check the input.',clipping:'Microphone clipping. Lower the input gain.',
+        references:'Sweep references were unclear. Check speaker routing and microphone position, then measure again.',
         qualification:'Companion declined this measurement. No correction was applied.'};
       endSession(why[data.reason]||why[phase]||'Measurement failed. No settings were changed.');
     }
