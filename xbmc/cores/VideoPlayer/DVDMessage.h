@@ -10,6 +10,7 @@
 
 #include "FileItem.h"
 #include "cores/IPlayer.h"
+#include "cores/VideoPlayer/Interface/TimingConstants.h"
 
 #include <atomic>
 #include <string.h>
@@ -307,6 +308,7 @@ public:
   bool GetPacketDrop() { return m_drop; }
   DemuxPacket* m_packet;
   bool m_drop;
+  double m_seekTarget{DVD_NOPTS_VALUE};
 };
 
 class CDVDMsgDemuxerReset : public CDVDMsg

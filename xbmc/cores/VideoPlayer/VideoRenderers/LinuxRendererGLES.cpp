@@ -1651,7 +1651,8 @@ void CLinuxRendererGLES::UnInit()
   m_nativeDynamicPeak.reset();
   m_nativeDtmGpuTrace.reset();
   m_acceptedNativeToneCurve.reset();
-  m_nativeCurveKey = m_acceptedNativeCurveKey = m_linkedNativeCurveKey = {};
+  m_nativeCurveKey = m_acceptedNativeCurveKey = {};
+  m_linkedNativeCurveKey = {};
   m_scaledCurveKey = {};
   m_scaledCurveRevision = m_scaledRedrawRevision = 0;
   m_shaderUpscaler = {};
@@ -2259,6 +2260,8 @@ bool CLinuxRendererGLES::RenderShaderUpscaler(int index, int preset, bool rule, 
       curve.count = profile.num_points;
       curve.processing = &profile.processing;
       curve.hdr_mapping = profile.hdr_mapping;
+      if (m_nativeDynamicPeak && curve.hdr_mapping.mode == PL_CB1_BASE_DYNAMIC_ADAPTIVE_HDR)
+        curve.adaptive = m_nativeDynamicPeak->Adaptive().Curve();
       for (unsigned i = 0; i < curve.count; ++i)
       {
         curve.source[i] = profile.points[i].source_nits;
@@ -3040,6 +3043,8 @@ std::optional<CLinuxRendererGLES::NativeCurveDraw> CLinuxRendererGLES::PrepareNa
     draw.dynamicSample = m_nativeDynamicPeak->WantsSample();
     if (base.mode == PL_CB1_BASE_DYNAMIC_LIBPLACEBO || pl_cb1_dynamic_expansion_mapping(base.mode))
       base.dynamic.scene_average = m_nativeDynamicPeak->AverageNits();
+    if (base.mode == PL_CB1_BASE_DYNAMIC_ADAPTIVE_HDR)
+      m_nativeDynamicPeak->Adaptive().Advance(base, buffer.hdr10PlusCurvePts / DVD_TIME_BASE);
   }
   else
     m_nativeDynamicPeak.reset();
@@ -3050,7 +3055,8 @@ std::optional<CLinuxRendererGLES::NativeCurveDraw> CLinuxRendererGLES::PrepareNa
       (std::hash<float>{}(base.dynamic.fallback_peak) << 1) ^
       (std::hash<float>{}(base.dynamic.scene_average) << 2);
   const NativeCurveKey key{circuit, resolved->profile_id, resolved->profile_revision,
-                           resolved->revision, peakKey};
+                           resolved->revision, peakKey,
+                           m_nativeDynamicPeak ? m_nativeDynamicPeak->Adaptive().Revision() : 0};
   if (scaledProfile)
   {
     draw.curveId = resolved->profile_id;
@@ -3104,6 +3110,8 @@ std::optional<CLinuxRendererGLES::NativeCurveDraw> CLinuxRendererGLES::PrepareNa
       profile.revision = resolved->profile_revision;
       profile.count = resolved->num_points;
       profile.processing = &resolved->processing;
+      if (m_nativeDynamicPeak && base.mode == PL_CB1_BASE_DYNAMIC_ADAPTIVE_HDR)
+        profile.adaptive = m_nativeDynamicPeak->Adaptive().Curve();
       for (unsigned i = 0; i < profile.count; ++i)
       {
         profile.source[i] = resolved->points[i].source_nits;
@@ -3156,8 +3164,8 @@ bool CLinuxRendererGLES::SelectNativeCurveShader(
   if (!draw.pixelsChanged)
     return true;
 
-  const NativeCurveKey key{draw.circuit, draw.curveId, draw.profileRevision,
-                           draw.configRevision, draw.resourceRevision};
+  const NativeShaderKey key{draw.circuit, draw.curveId, draw.profileRevision,
+                            draw.configRevision, draw.resourceRevision};
   const unsigned program = EnsureNativeCurveShader(m_nativeCurveDomain)
       ? m_nativeCurveShader->ProgramHandle() : 0;
   const int limitedBits = m_fullRange ? 0 : CServiceBroker::GetWinSystem()->GetOutputBitDepth();

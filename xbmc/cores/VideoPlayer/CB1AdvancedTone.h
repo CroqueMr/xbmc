@@ -366,11 +366,13 @@ inline bool AdvancedTargetUsable(const Curve& profile, AdvancedResolution status
 // Preview exactly the relative post-mapping correction. Do not present this
 // as the principal tone mapper or infer source metadata from an author anchor.
 inline float SampleNativeBaseLuma(const pl_cb1_hdr_mapping& base,
-                                  const pl_cb1_processing* processing, float x, float domain)
+                                  const pl_cb1_processing* processing, float x, float domain,
+                                  const pl_cb1_adaptive_curve* adaptive = nullptr)
 {
   if (!pl_cb1_hdr_mapping_active(base))
     return pl_cb1_processing_luma(processing, x);
-  const float mapped = pl_cb1_hdr_mapping_sample(base, x * domain) / domain;
+  const float mapped = (adaptive ? pl_cb1_adaptive_sample(adaptive, x * domain) :
+                                    pl_cb1_hdr_mapping_sample(base, x * domain)) / domain;
   const float adjusted = pl_cb1_processing_luma(processing, mapped);
   return pl_cb1_mapping_limits_output(base) ? std::min(base.target_peak / domain, adjusted) : adjusted;
 }

@@ -411,6 +411,7 @@ void CVideoPlayerVideo::Process()
   bool bRequestDrop = false;
   int iDropDirective;
   bool onlyPrioMsgs = false;
+  bool pollAfterPreroll = false;
   enum class DrainState { Idle, Draining, Complete };
   DrainState drain = DrainState::Idle;
 
@@ -426,7 +427,11 @@ void CVideoPlayerVideo::Process()
         m_renderManager.HDR10AIStartupBuffered())
       return true;
 #endif
-    return ProcessDecoderOutput(frametime, pts);
+    const int dropped = m_seekDroppedPictures;
+    const bool more = ProcessDecoderOutput(frametime, pts);
+    pollAfterPreroll = more && m_outputSate == OUTPUT_DROPPED &&
+                       m_seekDroppedPictures > dropped && m_seekDropBeforePts != DVD_NOPTS_VALUE;
+    return more;
   };
 
   while (!m_bStop)
@@ -452,13 +457,15 @@ void CVideoPlayerVideo::Process()
     if (onlyPrioMsgs || (drain == DrainState::Draining && !m_paused && m_speed != DVD_PLAYSPEED_PAUSE))
     {
       iPriority = 1;
-      timeout = 1ms;
+      // Poll control messages after a discarded seek picture without pacing the decoder.
+      timeout = pollAfterPreroll && !m_paused && drain == DrainState::Idle ? 0ms : 1ms;
     }
 
     std::shared_ptr<CDVDMsg> pMsg;
     MsgQueueReturnCode ret = GetMessage(pMsg, timeout, iPriority);
 
     onlyPrioMsgs = false;
+    pollAfterPreroll = false;
 
 #ifdef HAVE_DVBRIDGE
     if (pMsg && (pMsg->IsType(CDVDMsg::GENERAL_RESYNC) ||
@@ -721,8 +728,9 @@ void CVideoPlayerVideo::Process()
     else if (pMsg->IsType(CDVDMsg::DEMUXER_PACKET))
     {
       drain = DrainState::Idle;
-      DemuxPacket* pPacket = std::static_pointer_cast<CDVDMsgDemuxerPacket>(pMsg)->GetPacket();
-      bool bPacketDrop = std::static_pointer_cast<CDVDMsgDemuxerPacket>(pMsg)->GetPacketDrop();
+      auto& packet = static_cast<CDVDMsgDemuxerPacket&>(*pMsg);
+      DemuxPacket* pPacket = packet.GetPacket();
+      const bool bPacketDrop = packet.GetPacketDrop();
 
       // After a flush, VideoPlayer drops the packets before the target of an accurate seek.
       // Decoders apply the drop flag to the pictures they output rather than to the packets
@@ -732,6 +740,7 @@ void CVideoPlayerVideo::Process()
         if (bPacketDrop)
         {
           m_seekDropping = true;
+          m_seekDropBeforePts = packet.m_seekTarget;
         }
         else
         {
@@ -739,7 +748,11 @@ void CVideoPlayerVideo::Process()
           if (m_seekDropping)
           {
             m_seekDropping = false;
-            m_seekDropBeforePts = pPacket->dts != DVD_NOPTS_VALUE ? pPacket->dts : pPacket->pts;
+            // The first retained packet can be a future reference picture with no DTS.
+            const double kept = pPacket->dts != DVD_NOPTS_VALUE ? pPacket->dts : pPacket->pts;
+            if (m_seekDropBeforePts == DVD_NOPTS_VALUE ||
+                (kept != DVD_NOPTS_VALUE && kept < m_seekDropBeforePts))
+              m_seekDropBeforePts = kept;
           }
         }
       }

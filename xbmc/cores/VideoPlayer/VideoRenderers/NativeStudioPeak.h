@@ -216,6 +216,25 @@ private:
   PFNGLGETQUERYOBJECTUI64VEXTPROC m_read{};
 };
 
+// Sampling and rendering have different cadences. Advance the display curve
+// on picture time even when the peak detector still has the previous reading.
+class NativeAdaptiveTransition
+{
+public:
+  void Advance(const pl_cb1_hdr_mapping& mapping, double seconds)
+  {
+    if (pl_cb1_adaptive_advance(&m_curve, mapping, seconds))
+      ++m_revision;
+  }
+  const pl_cb1_adaptive_curve* Curve() const { return m_curve.moving ? &m_curve : nullptr; }
+  uint64_t Revision() const { return m_curve.moving ? m_revision : 0; }
+  void Reset() { m_curve = {}; }
+
+private:
+  pl_cb1_adaptive_curve m_curve{};
+  uint64_t m_revision{};
+};
+
 class NativeDynamicPeak
 {
 public:
@@ -236,6 +255,7 @@ public:
            UseCausalPeakSample(m_lookahead, m_exactFrame, m_current.serial, m_lastExactSerial);
   }
   bool Unavailable() const { return m_unavailable; }
+  NativeAdaptiveTransition& Adaptive() { return m_adaptive; }
   float AverageNits() const { return m_presentedScene.average_nits; }
   void Queue(unsigned width, unsigned height, int bits, const NativePeakSignal& signal,
              PeakFrame frame);
@@ -252,6 +272,7 @@ private:
 
   std::deque<Measurement> m_ready;
   PeakFrame m_current{}, m_pending{};
+  NativeAdaptiveTransition m_adaptive;
   pl_cb1_scene_peak m_presentedScene{};
   unsigned m_exactSamples{}, m_frames{};
   bool m_lookahead{}, m_pendingFuture{}, m_causalSample{}, m_exactFrame{};

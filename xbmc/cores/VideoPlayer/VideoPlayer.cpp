@@ -2654,14 +2654,12 @@ void CVideoPlayer::ProcessVideoData(CDemuxStream* pStream, DemuxPacket* pPacket)
   if (checkcont && (m_CurrentVideo.avsync == CCurrentStream::AV_SYNC_CHECK))
     m_CurrentVideo.avsync = CCurrentStream::AV_SYNC_NONE;
 
-  bool drop = false;
-  if (CheckPlayerInit(m_CurrentVideo))
-    drop = true;
-
-  if (CheckSceneSkip(m_CurrentVideo))
-    drop = true;
-
-  m_VideoPlayerVideo->SendMessage(std::make_shared<CDVDMsgDemuxerPacket>(pPacket, drop));
+  const bool preroll = CheckPlayerInit(m_CurrentVideo);
+  const bool drop = CheckSceneSkip(m_CurrentVideo) || preroll;
+  auto message = std::make_shared<CDVDMsgDemuxerPacket>(pPacket, drop);
+  if (preroll)
+    message->m_seekTarget = m_CurrentVideo.startpts;
+  m_VideoPlayerVideo->SendMessage(message);
 
   if (!drop)
     m_CurrentVideo.packets++;
@@ -4280,6 +4278,10 @@ void CVideoPlayer::HandleMessages()
       SelectionStream& st = m_SelectionStreams.Get(StreamType::AUDIO, pMsg2->GetStreamId());
       if(st.source != STREAM_SOURCE_NONE)
       {
+#if defined(HAVE_LIBBLURAY)
+        if (IsBlurayInput())
+          static_cast<CDVDInputStreamBluray&>(*m_pInputStream).CancelStreamSelection(true);
+#endif
         if(st.source == STREAM_SOURCE_NAV && m_pInputStream && m_pInputStream->IsStreamType(DVDSTREAM_TYPE_DVD))
         {
           std::shared_ptr<CDVDInputStreamNavigator> pStream = std::static_pointer_cast<CDVDInputStreamNavigator>(m_pInputStream);
@@ -4303,8 +4305,10 @@ void CVideoPlayer::HandleMessages()
           if (IsBlurayInput() && STREAM_SOURCE_MASK(st.source) == STREAM_SOURCE_DEMUX && m_pDemuxer)
           {
             CDemuxStream* stream = m_pDemuxer->GetStream(st.demuxerId, st.id);
-            if (stream && static_cast<CDVDInputStreamBluray&>(*m_pInputStream)
-                              .SetActiveAudioStream(stream->dvdNavId))
+            auto& bluray = static_cast<CDVDInputStreamBluray&>(*m_pInputStream);
+            if (stream && bluray.DeferStreamSelection(true, stream->dvdNavId, true))
+              continue;
+            if (stream && bluray.SetActiveAudioStream(stream->dvdNavId))
               m_dvd.iSelectedAudioStream = stream->dvdNavId;
             else if (IsBluraySecondary(stream))
               secondaryPid = stream->dvdNavId;
@@ -4369,6 +4373,10 @@ void CVideoPlayer::HandleMessages()
       SelectionStream& st = m_SelectionStreams.Get(StreamType::SUBTITLE, pMsg2->GetStreamId());
       if(st.source != STREAM_SOURCE_NONE)
       {
+#if defined(HAVE_LIBBLURAY)
+        if (IsBlurayInput())
+          static_cast<CDVDInputStreamBluray&>(*m_pInputStream).CancelStreamSelection(false);
+#endif
         if(st.source == STREAM_SOURCE_NAV && m_pInputStream && m_pInputStream->IsStreamType(DVDSTREAM_TYPE_DVD))
         {
           std::shared_ptr<CDVDInputStreamNavigator> pStream = std::static_pointer_cast<CDVDInputStreamNavigator>(m_pInputStream);
@@ -4390,6 +4398,16 @@ void CVideoPlayer::HandleMessages()
 
             CDemuxStream* stream = m_pDemuxer->GetStream(st.demuxerId, st.id);
             const bool visible = restoreVisibility.value_or(m_VideoPlayerVideo->IsSubtitleEnabled());
+            if (stream && bluray.DeferStreamSelection(false, stream->dvdNavId, visible))
+            {
+              // Otherwise the sidecar survives the demux reopen and masks the chosen disc track.
+              if (IsExternalSubtitleSource(m_CurrentSubtitle.source))
+              {
+                CloseStream(m_CurrentSubtitle, false);
+                SetSubtitleVisibleInternal(visible);
+              }
+              continue;
+            }
             if (stream && bluray.SetActiveSubtitleStream(stream->dvdNavId, visible))
               m_dvd.iSelectedSPUStream = stream->dvdNavId;
           }
