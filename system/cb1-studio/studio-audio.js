@@ -20,7 +20,7 @@ window.CB1Audio = function mountAudio(root, api, t, notice) {
   const speakers={L:[-1,1,0],C:[0,1,0],R:[1,1,0],LFE:[1,1,-1],SL:[-1,0,0],SR:[1,0,0],BL:[-1,-1,0],BR:[1,-1,0]};
   function stat(id,label){return '<div><dt>'+tr(label)+'</dt><dd id="audio-'+id+'">—</dd></div>';}
   function build(){
-    root.innerHTML='<header><h1>Audio · Omniphony</h1><span id="audio-route"></span></header>'+
+    root.innerHTML='<header><h1>Audio : Omniphony</h1><span id="audio-route"></span></header>'+
       '<div class="om-tabs">'+buttons('otab',tabs)+'</div>'+
       '<div id="audio-render">'+
        '<div class="om-grid"><section class="panel"><h2>'+tr('Audio for this movie')+'</h2>'+
@@ -61,6 +61,7 @@ window.CB1Audio = function mountAudio(root, api, t, notice) {
   }
   function caption(){
     if(!info)return t('Waiting for audio');
+    if(info.busy)return t('Waiting for audio');
     if(info.reason)return t('Omniphony unavailable · Kodi is handling audio');
     if(!info.input)return t('Nothing playing');
     if(!info.switchable)return t('This playback cannot switch audio renderer.');
@@ -72,15 +73,15 @@ window.CB1Audio = function mountAudio(root, api, t, notice) {
     text('route',a.input?[a.input,t(modes[a.active]),a.output].filter(Boolean).join('   ›   '):t('Nothing playing'));
     select('omovie',a.input?a.active:-1);select('odefault',a.default);
     root.querySelectorAll('[data-omovie]').forEach(b=>b.disabled=pending||!a.switchable);
-    root.querySelectorAll('[data-odefault]').forEach(b=>b.disabled=pending);
-    find('save').disabled=pending||!a.input||a.active!==a.requested||a.active===a.default;
+    root.querySelectorAll('[data-odefault]').forEach(b=>b.disabled=pending||!!a.busy);
+    find('save').disabled=pending||a.busy||!a.input||a.active!==a.requested||a.active===a.default;
     for(const id of ['source','codec'])text(id,a.input||'—');
     for(const id of ['device','stream'])text(id,a.output||'—');
     for(const id of ['renderer','actual'])text(id,a.input?t(modes[a.active]):'—');
     text('version',a.renderer);
     text('wanted',t(modes[a.requested]));
     text('reason',caption());
-    window.CB1Correction?.update?.(a);
+    window.CB1Correction?.update?.(a,page===2);
   }
   function updateLevels(next){
     const key=[next.serial,next.generation,next.active].join('/');
@@ -97,7 +98,7 @@ window.CB1Audio = function mountAudio(root, api, t, notice) {
     text('sample',valid?fmt(next.rate)+' Hz':'—');
     text('delay',valid?(1000*next.latency/next.rate).toFixed(2)+' ms':'—');
     text('declared',valid?next.objects.length:'—');text('audible',valid?next.audible:'—');
-    text('count',valid?next.audible+' '+t('active objects'):'—');
+    text('count',valid?next.audible+' '+t(next.audible===1?'active object':'active objects'):'—');
     const active=valid?next.objects.filter(o=>o.active):[];
     meters('objects',active,valid?(next.objects.length?'No active objects':'Channel-based audio'):caption());
     meters('meters',valid?next.meters:[],'');
@@ -288,7 +289,7 @@ window.CB1Audio = function mountAudio(root, api, t, notice) {
     if(object!==undefined){picked=picked===Number(object)?null:Number(object);draw();return;}
     if(button===find('trail')){trail=!trail;button.setAttribute('aria-pressed',trail);draw();return;}
     if(button===find('reset')){tilt=.44;yaw=-.42;zoom=1;picked=null;draw();return;}
-    if(!info||pending)return;
+    if(!info||pending||info.busy)return;
     if(button===find('report')){
       const url=URL.createObjectURL(new Blob([JSON.stringify({status:info,frame},null,2)],{type:'application/json'}));
       const link=document.createElement('a');link.download='CB1-Omniphony.json';link.href=url;link.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
@@ -306,6 +307,6 @@ window.CB1Audio = function mountAudio(root, api, t, notice) {
   window.addEventListener('resize',draw);
   return {show(on){
     open=on;++epoch;clearTimeout(timer);clearScope();info=null;nextStatus=0;
-    if(on)build();
+    if(on)build();else window.CB1Correction?.dispose();
   },translate(){if(open){clearScope();build();}}};
 };

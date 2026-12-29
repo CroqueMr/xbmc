@@ -70,6 +70,27 @@ void CGUIDialogAudioSettings::FrameMove()
   {
     const CVideoSettings videoSettings = appPlayer->GetVideoSettings();
 
+#ifdef CB1_HAS_OMNIPHONY
+    if (m_audioOwner)
+    {
+      using namespace KODI::AUDIO::OMNIPHONY;
+      const auto scene = Read();
+      const bool ready = m_audioOwner == scene.serial && !Busy();
+      auto settings = GetSettingsManager();
+      if (auto choice = settings->GetSetting("audio.omniphony"))
+      {
+        choice->SetEnabled(ready && appPlayer->CanSeek() && !appPlayer->IsInMenu());
+        if (ready && settings->GetInt("audio.omniphony") != scene.active)
+        {
+          m_refreshingAudio = true;
+          settings->SetInt("audio.omniphony", scene.active);
+          m_refreshingAudio = false;
+        }
+      }
+      if (auto save = settings->GetSetting("audio.omniphonydefault"))
+        save->SetEnabled(ready && scene.active == scene.requested && scene.active != DefaultMode());
+    }
+#endif
     // these settings can change on the fly
     //! @todo (needs special handling): m_settingsManager->SetInt(SETTING_AUDIO_STREAM, g_application.GetAppPlayer().GetAudioStream());
     GetSettingsManager()->SetNumber(SETTING_AUDIO_DELAY,
@@ -151,7 +172,8 @@ void CGUIDialogAudioSettings::OnSettingChanged(const std::shared_ptr<const CSett
 #ifdef CB1_HAS_OMNIPHONY
   else if (settingId == "audio.omniphony")
   {
-    KODI::AUDIO::OMNIPHONY::Choose(std::static_pointer_cast<const CSettingInt>(setting)->GetValue(),
+    if (!m_refreshingAudio)
+      KODI::AUDIO::OMNIPHONY::Choose(std::static_pointer_cast<const CSettingInt>(setting)->GetValue(),
                                   m_audioOwner);
   }
 #endif

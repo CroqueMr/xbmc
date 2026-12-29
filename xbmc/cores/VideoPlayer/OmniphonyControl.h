@@ -14,7 +14,7 @@ constexpr auto SETTING = "audiooutput.omniphony";
 enum Mode : int { KODI_AUDIO, SPEAKERS, BINAURAL };
 struct Snapshot
 {
-  uint64_t serial{}, generation{}, sequence{};
+  uint64_t serial{}, generation{}, sequence{}, correction{};
   float rms{};
   int requested{}, active{};
   uint32_t rate{}, latency{}, channels{}, count{}, audible{};
@@ -30,11 +30,13 @@ struct Signal
 };
 Signal GetSignal(uint64_t serial);
 int DefaultMode();
+std::string SpeakerDevice(int channels);
 bool SaveDefault(int mode);
 bool Choose(int mode, uint64_t serial);
 void Begin(uint64_t serial);
 void End(uint64_t serial);
 bool HasChange();
+bool Busy();
 int PeekChange(uint64_t serial);
 int TakeChange(uint64_t serial);
 bool ApplyChange(uint64_t serial, int mode);

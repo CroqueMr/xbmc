@@ -64,6 +64,35 @@ public:
     return true;
   }
 
+  // Layout order is the renderer's order, not HDMI channel order.
+  bool Prepare(uint32_t rate, const std::vector<std::vector<float>>& taps)
+  {
+#if ORENDER_ABI_MINOR >= 14
+    if (!m_handle || m_primed || !m_api.prepare_filters || m_count <= 2 || taps.size() != m_count)
+      return false;
+    std::array<const float*, 8> values{};
+    std::array<uint32_t, 8> sizes{};
+    for (size_t i = 0; i < taps.size(); ++i)
+    {
+      values[i] = taps[i].data();
+      sizes[i] = taps[i].size();
+    }
+    return m_api.prepare_filters(m_handle, rate, values.data(), sizes.data(), m_count) == 0;
+#else
+    return false;
+#endif
+  }
+
+  void Discard()
+  {
+    if (m_handle)
+      m_api.destroy(m_handle);
+    m_handle = nullptr;
+    m_primed = m_drained = m_decoded = false;
+    m_skip = m_delay = m_frames = m_offset = 0;
+    m_position = 0;
+  }
+
   void Reset()
   {
     m_api.reset(m_handle);

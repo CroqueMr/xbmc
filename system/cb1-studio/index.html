@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="/cb1/theme.css">
   <script src="/cb1/studio-language.js" defer></script>
   <script src="/cb1/studio-analyzer.js" defer></script>
+  <script src="/cb1/studio-room.js" defer></script>
   <script src="/cb1/studio-audio.js" defer></script>
   <script src="/cb1/studio.js" defer></script>
 </head>
@@ -72,7 +73,7 @@
 </main>
 <div class="shell" id="studio-shell" hidden>
   <aside class="sidebar" id="studio-sidebar" popover="auto">
-    <nav aria-label="Studio"><button data-page="editor"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5"/></svg>Editor</button><button data-page="assignments"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7h17l-4-4M21 17H4l4 4"/></svg>Circuit Profiles</button><button data-page="playback-settings"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 4l14 8-14 8Z"/></svg>Playback Settings</button><button data-page="display"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4.5 4h15Q22 4 22 6.5V15q0 2.5-2.5 2.5h-15Q2 17.5 2 15V6.5Q2 4 4.5 4ZM8 21h8"/></svg>Display &amp; output settings</button><button data-page="omniphony" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2 3 7v10l9 5 9-5V7L12 2Zm-9 5 9 5 9-5m-9 5v10"/></svg>Audio · Omniphony</button><button data-page="logs"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.1M3 12h.1M3 18h.1"/></svg>Logs</button><button data-page="system"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10 2h4l.7 2.6 2 .9 2.3-1.2 2.5 3.8-1.9 1.8v4.2l1.9 1.8-2.5 3.8-2.3-1.2-2 .9L14 22h-4l-.7-2.6-2-.9L5 19.7l-2.5-3.8 1.9-1.8V9.9L2.5 8.1 5 4.3l2.3 1.2 2-.9zM12 8.5a3.5 3.5 0 1 0 .01 0"/></svg>System</button></nav>
+    <nav aria-label="Studio"><button data-page="editor"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5"/></svg>Editor</button><button data-page="assignments"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7h17l-4-4M21 17H4l4 4"/></svg>Circuit Profiles</button><button data-page="playback-settings"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 4l14 8-14 8Z"/></svg>Playback Settings</button><button data-page="display"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4.5 4h15Q22 4 22 6.5V15q0 2.5-2.5 2.5h-15Q2 17.5 2 15V6.5Q2 4 4.5 4ZM8 21h8"/></svg>Display &amp; output settings</button><button data-page="omniphony" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2 3 7v10l9 5 9-5V7L12 2Zm-9 5 9 5 9-5m-9 5v10"/></svg>Audio : Omniphony</button><button data-page="logs"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.1M3 12h.1M3 18h.1"/></svg>Logs</button><button data-page="system"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10 2h4l.7 2.6 2 .9 2.3-1.2 2.5 3.8-1.9 1.8v4.2l1.9 1.8-2.5 3.8-2.3-1.2-2 .9L14 22h-4l-.7-2.6-2-.9L5 19.7l-2.5-3.8 1.9-1.8V9.9L2.5 8.1 5 4.3l2.3 1.2 2-.9zM12 8.5a3.5 3.5 0 1 0 .01 0"/></svg>System</button></nav>
     <div class="side-info">
       <div class="muted">Processing profiles</div>
       <label class="switch-row"><strong id="enabled-text">Unavailable</strong><input id="enabled" class="switch" type="checkbox" aria-label="Enable processing profiles" disabled></label>

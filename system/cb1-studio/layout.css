@@ -1117,3 +1117,25 @@ body.editing #studio-shell #main{height:100%}
   #studio-shell #omniphony #audio-history{height:clamp(84px,11vh,135px)}
   #studio-shell #omniphony .om-levels h2{margin-block:4px 10px;padding-block:6px}
 }
+#studio-shell #audio-correction{display:flex;flex-direction:column;gap:14px;min-width:0}
+#studio-shell #audio-correction[hidden],#audio-correction [hidden]{display:none}
+#audio-correction .om-tools,#audio-correction .om-key{display:flex;align-items:center;flex-wrap:wrap;gap:12px}
+#studio-shell #audio-correction .om-action{min-height:42px;padding:10px 20px;white-space:normal;height:auto}
+#audio-correction .om-guide{border-left:2px solid var(--green);padding:4px 16px}
+#audio-correction .om-room-grid{display:grid;grid-template-columns:190px minmax(0,1fr);gap:24px}
+#audio-correction .om-room-side,#audio-correction .om-room-main{min-width:0;display:flex;flex-direction:column;gap:7px}
+#studio-shell #audio-correction .om-room-channel{width:100%;display:flex;justify-content:space-between;align-items:center;min-height:42px;padding:8px 14px;gap:6px;white-space:normal;height:auto}
+#audio-correction .om-room-channel span{font-weight:400;color:var(--muted)}
+#audio-correction .om-room-channel i{color:var(--green)}
+#audio-correction canvas{height:clamp(240px,36vh,460px);width:100%;display:block}
+#audio-correction p{margin:0 0 6px;line-height:1.55;overflow-wrap:anywhere}
+#audio-correction p:empty{display:none}
+#audio-correction .om-tabs{flex-wrap:wrap}
+#audio-correction select{padding-inline:16px;min-width:100px}
+@media (max-width:820px) {
+  #audio-correction .om-room-grid{display:flex;flex-direction:column;gap:12px}
+  #audio-correction .om-room-side{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  #studio-shell #audio-correction .om-action{min-height:44px;width:100%}
+  #studio-shell #audio-correction .om-room-channel{min-height:44px}
+  #studio-shell #audio-correction .om-tabs button{min-height:44px;white-space:normal}
+}

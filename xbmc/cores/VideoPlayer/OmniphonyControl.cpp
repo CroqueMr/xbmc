@@ -18,7 +18,7 @@ namespace
 {
 std::mutex g_mutex;
 Snapshot g_state;
-uint64_t g_track{};
+uint64_t g_track{}, g_generation{}, g_lastSegment{};
 std::atomic<int> g_pending{-1};
 std::atomic<int64_t> g_monitorUntil{0};
 int64_t Now()
@@ -39,7 +39,9 @@ Signal GetSignal(uint64_t serial)
     return {};
   AudioStreamInfo info;
   player->GetAudioStreamInfo(track, info);
-  signal.input = info.codecName;
+  signal.input = AE::SourceTitle(info.source);
+  if (signal.input.empty())
+    signal.input = info.codecName;
   signal.switchable = player->IsPlayingVideo() && !player->IsInMenu() && player->CanSeek();
   AE::SinkInfo sink;
   auto* engine = CServiceBroker::GetActiveAE();
@@ -58,6 +60,30 @@ Signal GetSignal(uint64_t serial)
   return signal;
 }
 
+std::string SpeakerDevice(int channels)
+{
+  const auto settings = CServiceBroker::GetSettingsComponent()->GetSettings();
+  const auto layout = settings->GetInt(CSettings::SETTING_AUDIOOUTPUT_CHANNELS);
+  if (!((layout == AE_CH_LAYOUT_5_1 && channels == 6) ||
+        (layout == AE_CH_LAYOUT_7_1 && channels == 8)))
+    return {};
+  const auto device = settings->GetString(CSettings::SETTING_AUDIOOUTPUT_AUDIODEVICE);
+  auto* engine = CServiceBroker::GetActiveAE();
+  AE::SinkInfo sink;
+  if (device.empty() || device == "Default" || !engine || !engine->GetCurrentSinkInfo(sink) ||
+      sink.mode != AE::SinkMode::PCM)
+    return {};
+  const auto& map = sink.format.m_channelLayout;
+  if (map.Count() != static_cast<unsigned>(channels))
+    return {};
+  for (auto channel : {AE_CH_FL, AE_CH_FR, AE_CH_FC, AE_CH_LFE, AE_CH_SL, AE_CH_SR})
+    if (!map.HasChannel(channel))
+      return {};
+  if (channels == 8 && (!map.HasChannel(AE_CH_BL) || !map.HasChannel(AE_CH_BR)))
+    return {};
+  return device;
+}
+
 int DefaultMode()
 {
   return std::clamp(CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(SETTING), 0, 2);
@@ -65,7 +91,7 @@ int DefaultMode()
 
 bool SaveDefault(int mode)
 {
-  if (mode < 0 || mode > 2 || (mode != 0 && !Library().Compatible()))
+  if (Busy() || mode < 0 || mode > 2 || (mode != 0 && !Library().Compatible()))
     return false;
   auto s = CServiceBroker::GetSettingsComponent()->GetSettings();
   const int old = s->GetInt(SETTING);
@@ -118,6 +144,13 @@ void End(uint64_t serial)
     g_pending.store(-1);
     g_monitorUntil.store(0);
   }
+}
+
+bool Busy()
+{
+  std::lock_guard lock(g_mutex);
+  return g_pending.load() >= 0 ||
+         (g_state.generation && g_state.active != g_state.requested && g_state.reason.empty());
 }
 
 bool HasChange()
@@ -183,6 +216,8 @@ uint64_t OpenTrack(int mode, std::string reason)
   g_state = {};
   g_state.serial = serial;
   g_state.requested = requested;
+  g_state.generation = ++g_generation;
+  g_lastSegment = 0;
   g_state.active = mode;
   g_state.reason = std::move(reason);
   return ++g_track;
@@ -199,6 +234,7 @@ void Fallback(uint64_t track, std::string reason)
   g_state.serial = serial;
   g_state.requested = requested;
   g_state.reason = std::move(reason);
+  g_state.generation = ++g_generation;
 }
 
 void Publish(uint64_t track, const Snapshot& frame)
@@ -209,7 +245,12 @@ void Publish(uint64_t track, const Snapshot& frame)
   const auto serial = g_state.serial;
   const auto requested = g_state.requested;
   g_state = frame;
-  g_state.generation = track;
+  if (g_lastSegment != frame.generation)
+  {
+    g_lastSegment = frame.generation;
+    ++g_generation;
+  }
+  g_state.generation = g_generation;
   g_state.serial = serial;
   g_state.requested = requested;
 }

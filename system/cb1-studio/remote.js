@@ -277,6 +277,7 @@ function refresh() {
     }
   });
   each('[data-do=minus10],[data-do=plus10]', b => b.disabled = !player.canSeek);
+  each('.tools [data-do=analyzer]', b => {b.disabled=state.analyzer===false;});
   each('.tools [data-do=omniphony]', b => {b.hidden=!state.omniphony;});
   each('.tools button', b => b.setAttribute('aria-pressed',state.overlay === b.dataset.do));
 }

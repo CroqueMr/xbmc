@@ -129,7 +129,9 @@ private:
   void ShowPlaybackAudio(bool show);
   void RefreshPlaybackAudio();
   bool m_openOnPlaybackAudio{};
-  uint64_t m_audioOwner{};
+  uint64_t m_audioOwner{}, m_audioGeneration{};
+  int64_t m_audioRefresh{};
+  bool m_audioBusy{};
   int m_audioFocus{};
   int m_audioCurrent{-1};
   int m_audioDefault{-1};

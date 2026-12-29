@@ -22,8 +22,8 @@ inline constexpr std::array<std::string_view,26> SERVICE_OPERATIONS{
   "list","profile","advancedPreset","importSettings","previewQuick","importClf","exportClf",
   "create","update","duplicate","delete","capabilities","assign","saveProfileRules","resolve","validate","state","apply","receipt","cancel",
   "liveStart","liveUpdate","liveCompare","liveRestore","liveReceipt","liveSave"};
-inline constexpr std::array<std::string_view,21> STUDIO_OPERATIONS{
-  "remoteState","remoteAction","remoteService","studioState","catalogue","capture","videoAnalyzer","playback","bypass","logRead","logDownload","sharePrepare","shareCreate","settingsRead","settingsApply","buildInfo","omniStatus","omniLevels","omniSet","circuitChoices","circuitSwitch"};
+inline constexpr std::array<std::string_view,23> STUDIO_OPERATIONS{
+  "remoteState","remoteAction","remoteService","studioState","catalogue","capture","videoAnalyzer","playback","bypass","logRead","logDownload","sharePrepare","shareCreate","settingsRead","settingsApply","buildInfo","omniStatus","omniLevels","omniSet","omniRoom","omniSaveRoom","circuitChoices","circuitSwitch"};
 inline bool RemoteOperation(std::string_view op)
 {
   return op == "remoteState" || op == "remoteAction" || op == "remoteService" || op == "playback";
@@ -94,6 +94,13 @@ inline bool DecodeRequestIdentifiers(Json& request)
   if (op=="settingsRead" || op=="buildInfo") return request.size()==2;
   if (op=="omniStatus" || op=="omniLevels")
     return request.size() == 2;
+  if (op=="omniRoom" || op=="omniSaveRoom")
+    return request.contains("channels") && request.at("channels").is_number_integer() &&
+           (request.at("channels")==6 || request.at("channels")==8) &&
+           (op=="omniRoom" ? request.size()==3 : request.size()==4 &&
+            request.contains("bank") && request.at("bank").is_object() &&
+            request.at("bank").contains("revision") &&
+            DecodeIdentifier(request.at("bank").at("revision")));
   if (op=="omniSet")
   {
     if (request.size() != 5 || !request.contains("mode") || !request["mode"].is_number_integer() ||

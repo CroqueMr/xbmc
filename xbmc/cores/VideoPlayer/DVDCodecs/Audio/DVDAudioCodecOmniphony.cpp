@@ -2,6 +2,8 @@
 #include "DVDAudioCodecOmniphony.h"
 #ifdef CB1_HAS_OMNIPHONY
 #include "ServiceBroker.h"
+#include "cores/VideoPlayer/OmniphonyRoom.h"
+#include "filesystem/SpecialProtocol.h"
 #include "cores/AudioEngine/Utils/AEUtil.h"
 #include "cores/VideoPlayer/DVDCodecs/DVDCodecs.h"
 #include "cores/VideoPlayer/DVDClock.h"
@@ -36,10 +38,7 @@ std::unique_ptr<CDVDAudioCodec> CDVDAudioCodecOmniphony::Create(CDVDStreamInfo& 
 {
   const int mode = Requested();
   if (mode == KODI_AUDIO)
-  {
-    OpenTrack(KODI_AUDIO);
     return {};
-  }
   auto codec = std::make_unique<CDVDAudioCodecOmniphony>(info);
   codec->m_live.active = mode;
   CDVDCodecOptions options;
@@ -48,7 +47,6 @@ std::unique_ptr<CDVDAudioCodec> CDVDAudioCodecOmniphony::Create(CDVDStreamInfo& 
     return codec;
   CLog::Log(LOGWARNING, "CB1 Omniphony: Kodi fallback on open, codec={} rate={} mode={}",
             hints.codec, hints.samplerate, mode);
-  OpenTrack(KODI_AUDIO, info.IsRealtimeStream() ? "realtime" : "unavailable");
   return {};
 }
 
@@ -80,6 +78,34 @@ bool CDVDAudioCodecOmniphony::Open(CDVDStreamInfo& hints, CDVDCodecOptions&)
       !std::filesystem::is_regular_file(bridge, ec) ||
       !m_renderer.Open(codec, hints.samplerate, config, speakers, bridge, headphones))
     return false;
+  // Never apply calibrated speaker filters to the virtual headphone layout
+  // or to a layout intended for downmix.
+  if (!headphones && (layout == AE_CH_LAYOUT_5_1 || layout == AE_CH_LAYOUT_7_1))
+  {
+    ROOM::Bank bank;
+    const auto profile = CSpecialProtocol::TranslatePath("special://profile/");
+    if (!ROOM::Decode(ROOM::Load(profile,m_renderer.Channels()), m_renderer.Channels(),bank))
+      CLog::Log(LOGWARNING, "CB1 Omniphony: invalid room correction, playing uncorrected");
+    else if (!bank.fir.empty() &&
+             (bank.device.empty() || bank.device != SpeakerDevice(m_renderer.Channels())))
+      CLog::Log(LOGINFO, "CB1 Omniphony: correction skipped, PCM sink or channel layout changed");
+    else if (!bank.fir.empty())
+    {
+      if (!m_renderer.Prepare(bank.rate,bank.fir))
+      {
+        CLog::Log(LOGWARNING, "CB1 Omniphony: correction failed, reopening without filters");
+        m_renderer.Discard();
+        if (!m_renderer.Open(codec, hints.samplerate, config, speakers, bridge, false))
+          return false;
+      }
+      else
+      {
+        m_live.correction = bank.revision;
+        CLog::Log(LOGINFO, "CB1 Omniphony: room correction revision={} layout={} source rate={}",
+                  bank.revision, m_renderer.Channels(), bank.rate);
+      }
+    }
+  }
   m_profile = hints.profile;
   if (hints.codec == AV_CODEC_ID_FLAC)
     m_flacLayout = hints.channellayout;
@@ -117,13 +143,14 @@ void CDVDAudioCodecOmniphony::Reset()
 {
   m_native->Reset();
   m_renderer.Reset();
-  m_timed = m_ending = m_ready = m_proved = false;
+  m_ending = m_ready = m_proved = false;
   m_probe.clear();
   m_pendingBytes = 0;
-  m_untimedDuration = 0;
-  m_knownDuration = true;
+  m_timeline = {};
+  m_slice = 0;
   m_live.rms = 0;
-  ++m_live.sequence;
+  ++m_live.generation;
+  m_live.sequence = 0;
   m_live.count = m_live.audible = 0;
   m_live.levels.fill(0);
   if (!m_bypass)
@@ -168,23 +195,15 @@ void CDVDAudioCodecOmniphony::NativeData(DVDAudioFrame& frame)
 
 bool CDVDAudioCodecOmniphony::AddData(const DemuxPacket& packet)
 {
+  if (m_slice)
+    return false;
   if (m_bypass || !m_raw)
     return m_probe.empty() && m_native->AddData(packet);
   if (!packet.pData || packet.iSize <= 0)
     return true;
   const double pts = packet.pts != DVD_NOPTS_VALUE ? packet.pts : packet.dts;
-  if (!m_timed && pts != DVD_NOPTS_VALUE)
-  {
-    const double elapsed = m_knownDuration ? m_untimedDuration :
-        m_renderer.Consumed() * static_cast<double>(DVD_TIME_BASE) / m_renderer.Rate();
-    m_anchor = pts - elapsed;
-    m_timed = true;
-  }
-  else if (!m_timed)
-  {
-    m_knownDuration &= packet.duration > 0;
-    m_untimedDuration += packet.duration;
-  }
+  m_timeline.Observe(pts == DVD_NOPTS_VALUE ? std::nan("") : pts, packet.duration,
+                     m_renderer.Consumed() * static_cast<double>(DVD_TIME_BASE) / m_renderer.Rate());
   if (!m_renderer.Packet(packet.pData, packet.iSize, static_cast<int64_t>(pts)))
   {
     Revert("packet");
@@ -244,7 +263,7 @@ void CDVDAudioCodecOmniphony::GetData(DVDAudioFrame& frame)
   if (m_bypass)
     return NativeData(frame);
   frame.nb_frames = frame.framesOut = 0;
-  if (m_ending)
+  if (!m_slice && m_ending)
   {
     if (!m_renderer.Finish() || (!m_proved && !m_probe.empty() && !m_renderer.Frames()))
     {
@@ -257,16 +276,14 @@ void CDVDAudioCodecOmniphony::GetData(DVDAudioFrame& frame)
       m_probe.clear();
     }
   }
-  else if (!m_raw)
+  else if (!m_slice && !m_raw)
   {
     m_native->GetData(frame);
     if (!frame.nb_frames)
       return;
-    if (!m_timed && frame.pts != DVD_NOPTS_VALUE)
-    {
-      m_anchor = frame.pts - m_renderer.Consumed() * static_cast<double>(DVD_TIME_BASE) / m_renderer.Rate();
-      m_timed = true;
-    }
+    const double usPerSample = static_cast<double>(DVD_TIME_BASE) / m_renderer.Rate();
+    m_timeline.Observe(frame.pts == DVD_NOPTS_VALUE ? std::nan("") : frame.pts,
+                       frame.nb_frames * usPerSample, m_renderer.Consumed() * usPerSample);
     if (m_flacLayout)
     {
       auto layout = CAEUtil::GetAEChannelLayout(m_flacLayout);
@@ -279,13 +296,16 @@ void CDVDAudioCodecOmniphony::GetData(DVDAudioFrame& frame)
       return;
     }
   }
-  else if (!m_ready)
+  else if (!m_slice && !m_ready)
     return;
   m_ready = false;
-  frame.nb_frames = m_renderer.Frames();
-  if (!frame.nb_frames)
+  if (!m_renderer.Frames())
     return;
-  frame.data[0] = reinterpret_cast<uint8_t*>(m_renderer.Data());
+  const auto pos = m_renderer.Position() + m_slice;
+  const double us = static_cast<double>(DVD_TIME_BASE) / m_renderer.Rate();
+  frame.pts = m_timeline.At(pos * us, DVD_NOPTS_VALUE, .5 * us);
+  frame.nb_frames = m_timeline.Limit(pos,m_renderer.Frames()-m_slice,m_renderer.Rate());
+  frame.data[0] = reinterpret_cast<uint8_t*>(m_renderer.Data()+m_slice*m_renderer.Channels());
   frame.planes = 1;
   frame.format = m_format;
   frame.passthrough = false;
@@ -296,18 +316,25 @@ void CDVDAudioCodecOmniphony::GetData(DVDAudioFrame& frame)
   frame.matrix_encoding = AV_MATRIX_ENCODING_NONE;
   frame.hasDownmix = false;
   frame.duration = frame.nb_frames * static_cast<double>(DVD_TIME_BASE) / m_renderer.Rate();
-  frame.pts = m_timed ? m_anchor + m_renderer.Position() * static_cast<double>(DVD_TIME_BASE) /
-                                      m_renderer.Rate() : DVD_NOPTS_VALUE;
-  Monitor();
+  Monitor(m_slice,frame.nb_frames);
+  m_slice += frame.nb_frames;
+  if (m_slice == m_renderer.Frames())
+    m_slice = 0;
 }
 
-void CDVDAudioCodecOmniphony::Monitor()
+void CDVDAudioCodecOmniphony::Monitor(size_t offset, size_t frames)
 {
   const bool enabled = Monitoring();
   const bool changed = m_live.latency != m_renderer.Latency() || m_listening != enabled;
   m_live.latency = m_renderer.Latency();
   if (!enabled && !changed)
     return;
+  if (enabled != m_listening)
+  {
+    ++m_live.generation;
+    m_live.sequence = 0;
+    m_live.rms = 0;
+  }
   m_listening = enabled;
   m_live.levels.fill(0);
   m_live.count = m_renderer.Objects(m_live.objects.data(), enabled ? m_live.objects.size() : 0);
@@ -321,14 +348,14 @@ void CDVDAudioCodecOmniphony::Monitor()
   if (enabled)
   {
     double energy = 0;
-    for (size_t f = 0; f < m_renderer.Frames(); ++f)
+    for (size_t f = offset; f < offset + frames; ++f)
       for (uint32_t i = 0; i < m_live.channels; ++i)
       {
         const float sample = m_renderer.Data()[f * m_live.channels + i];
-        energy += sample * sample;
+        energy += static_cast<double>(sample) * static_cast<double>(sample);
         m_live.levels[i] = std::max(m_live.levels[i], std::abs(sample));
       }
-    m_live.rms = static_cast<float>(std::sqrt(energy / (m_renderer.Frames() * m_live.channels)));
+    m_live.rms = static_cast<float>(std::sqrt(energy / (frames * m_live.channels)));
     ++m_live.sequence;
   }
   Publish(m_track, m_live);

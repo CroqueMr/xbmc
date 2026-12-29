@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "CB1StudioRemote.h"
 #include "cores/VideoPlayer/OmniphonyControl.h"
+#include "cores/VideoPlayer/DVDCodecs/Video/DVOutputSettings.h"
 
 #include "ServiceBroker.h"
 #include "application/ApplicationComponents.h"
@@ -86,7 +87,8 @@ Json RemoteState(Json player)
       return Failure("stale-player");
   }
   return {{"version", 1}, {"ok", true}, {"player", std::move(player)},
-          {"omniphony", !KODI::AUDIO::OMNIPHONY::Version().empty()},
+          {"analyzer", DVBRIDGE::EnhancedInfoEnabled()},
+          {"omniphony", DVBRIDGE::EnhancedInfoEnabled() && !KODI::AUDIO::OMNIPHONY::Version().empty()},
           {"keyboard", TextAllowed(windows)}, {"overlay", overlay},
           {"passthrough", app->HasAudio() && app->IsPassthrough()},
           {"volume", volume->GetVolumePercent()}, {"muted", volume->IsMuted()}};
@@ -185,6 +187,9 @@ Json RemoteAction(const Json& request)
     auto* panel = windows.GetWindow<CGUIDialogPlayerProcessInfo>(WINDOW_DIALOG_PLAYER_PROCESS_INFO);
     if (!panel)
       return Failure("remote-unavailable");
+    if (((action == "analyzer" || action == "omniphony") && !DVBRIDGE::EnhancedInfoEnabled()) ||
+        (action == "omniphony" && KODI::AUDIO::OMNIPHONY::Version().empty()))
+      return Failure("analyzer-unavailable");
     if (auto* quick = ActiveQuickSwitch(windows))
     {
       if (action == "quick")

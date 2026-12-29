@@ -1007,6 +1007,12 @@ bool CGUIDialogPlayerProcessInfo::OnAction(const CAction &action)
       m_analyzer->Move(id == ACTION_MOVE_RIGHT ? 1 : -1);
     return true;
   }
+  if (id == ACTION_PLAYBACK_MODE_MENU && CDVPlaybackModes::MenuEnabled())
+  {
+    TransitionToQuickSwitch();
+    Close(true);
+    return CDVPlaybackModes::ShowMenu();
+  }
   const bool back = id == ACTION_NAV_BACK || id == ACTION_PREVIOUS_MENU;
   if (ExpandedScope() && (back || id == ACTION_SELECT_ITEM))
     return ShowScope(true, true);

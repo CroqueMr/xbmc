@@ -47,6 +47,9 @@ public:
   ORENDER_ENTRY(render_pcm);
   ORENDER_ENTRY(render_rate);
   ORENDER_ENTRY(read_objects);
+#if ORENDER_ABI_MINOR >= 14
+  ORENDER_ENTRY(prepare_filters);
+#endif
 #undef ORENDER_ENTRY
 
   bool Compatible() const

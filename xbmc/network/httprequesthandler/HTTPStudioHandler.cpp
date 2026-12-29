@@ -40,6 +40,8 @@
 #include "cores/VideoPlayer/CB1ToneCurveRuntime.h"
 #include "cores/VideoPlayer/VideoRenderers/ExternalUpscaler.h"
 #include "dialogs/OmniphonyScope.h"
+#include "cores/VideoPlayer/OmniphonyRoom.h"
+#include "filesystem/SpecialProtocol.h"
 #include "cb1_circuit.h"
 #include "messaging/ApplicationMessenger.h"
 #include "powermanagement/PowerManager.h"
@@ -93,7 +95,7 @@ bool IsStudioAsset(const std::string& path)
       path == "/cb1/remote" || path == "/cb1/remote/" || path == "/cb1/remote.js" ||
       path == "/cb1/remote.css" || path == "/cb1/layout.css" || path == "/cb1/theme.css" ||
       path == "/cb1/studio.js" || path == "/cb1/studio.css" ||
-      path == "/cb1/studio-audio.js" || path == "/cb1/studio-language.js" || path == "/cb1/studio-analyzer.js" || LocaleAsset(path);
+      path == "/cb1/studio-room.js" || path == "/cb1/studio-audio.js" || path == "/cb1/studio-language.js" || path == "/cb1/studio-analyzer.js" || LocaleAsset(path);
 }
 Json Error(const char* reason) { return {{"version",1},{"ok",false},{"reason",reason}}; }
 #if defined(HAVE_DVBRIDGE)
@@ -705,10 +707,15 @@ Json OmniStatus()
     return Error("audio-unavailable");
   const auto scene = Read();
   const auto signal = GetSignal(scene.serial);
+  const int layout = CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(
+      CSettings::SETTING_AUDIOOUTPUT_CHANNELS);
   return {{"version",1}, {"ok",true}, {"serial",scene.serial}, {"active",scene.active},
           {"default",DefaultMode()}, {"requested",scene.requested}, {"reason",scene.reason},
           {"renderer",Version()}, {"input",signal.input}, {"output",signal.output},
-          {"switchable",signal.switchable}};
+          {"switchable",signal.switchable && !Busy()}, {"busy",Busy()},
+          {"room",scene.correction}, {"renderChannels",scene.channels},
+          {"roomDevice",SpeakerDevice(layout == AE_CH_LAYOUT_5_1 ? 6 : 8)},
+          {"roomChannels",layout == AE_CH_LAYOUT_5_1 ? 6 : layout == AE_CH_LAYOUT_7_1 ? 8 : 0}};
 }
 
 // No player, audio sink or settings access on the meter sampling thread.
@@ -767,6 +774,28 @@ Json Dispatch(const Json& request)
     return OnNativeOwner([request]{return CDVPlaybackModes::StudioCircuitRequest(request);});
   if(op=="buildInfo")return OnNativeOwner([]{return BuildInfo();});
 #ifdef CB1_HAS_OMNIPHONY
+  if (op == "omniRoom" || op == "omniSaveRoom")
+  {
+    namespace room = KODI::AUDIO::OMNIPHONY::ROOM;
+    const auto channels = request.at("channels").get<int>();
+    const auto base = CSpecialProtocol::TranslatePath("special://profile/");
+    if (!KODI::AUDIO::OMNIPHONY::Library().Compatible())
+      return Error("audio-unavailable");
+    if (op == "omniSaveRoom")
+    {
+      const auto& bank = request.at("bank");
+      const auto device = KODI::AUDIO::OMNIPHONY::SpeakerDevice(channels);
+      if (!bank.contains("filters") || !bank.contains("device") ||
+          (!bank.at("filters").empty() && (device.empty() || device != bank.at("device"))) ||
+          !room::Store(base, channels, bank))
+        return Error("invalid-or-stale-room");
+    }
+    const auto bank = room::Load(base,channels);
+    room::Bank checked;
+    if (!room::Decode(bank,channels,checked))
+      return Error("invalid-or-stale-room");
+    return {{"ok",true},{"version",1},{"bank",bank},{"channels",room::Names(channels)}};
+  }
   if (op == "omniStatus")
     return OnNativeOwner(OmniStatus);
   if (op == "omniLevels")
@@ -1020,6 +1049,7 @@ MHD_RESULT CHTTPStudioHandler::HandleRequest()
   else if(path=="/cb1/studio.js"){asset="studio.js";type="text/javascript; charset=utf-8";}
   else if(path=="/cb1/studio.css"){asset="studio.css";type="text/css; charset=utf-8";}
   else if(path=="/cb1/studio-analyzer.js"){asset="studio-analyzer.js";type="text/javascript; charset=utf-8";}
+  else if(path=="/cb1/studio-room.js"){asset="studio-room.js";type="text/javascript; charset=utf-8";}
   else if(path=="/cb1/studio-audio.js"){asset="studio-audio.js";type="text/javascript; charset=utf-8";}
   else if(path=="/cb1/studio-language.js"){asset="studio-language.js";type="text/javascript; charset=utf-8";}
   else if(LocaleAsset(path)){asset=path.substr(LOCALE_PREFIX.size(),path.size()-LOCALE_PREFIX.size()-3);type="text/plain; charset=utf-8";}

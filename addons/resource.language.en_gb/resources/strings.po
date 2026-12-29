@@ -29680,7 +29680,7 @@ msgid "Renderer"
 msgstr ""
 
 msgctxt "#44826"
-msgid "Output layout"
+msgid "Render layout"
 msgstr ""
 
 msgctxt "#44827"
@@ -29709,4 +29709,8 @@ msgstr ""
 
 msgctxt "#44833"
 msgid "Inactive"
+msgstr ""
+
+msgctxt "#44834"
+msgid "active object"
 msgstr ""

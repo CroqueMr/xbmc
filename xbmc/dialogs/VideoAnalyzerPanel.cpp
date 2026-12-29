@@ -644,12 +644,13 @@ void Panel::Audio(const KODI::AUDIO::OMNIPHONY::Snapshot& scene,
   Line(objX-26, head-22, objX-26, bottom, grid);
   Line(speakerX-26, head-22, speakerX-26, big ? 376 : bottom, grid);
   Title(big ? 40 : 392, head, Text(44810));
+  const auto objectsLabel = Text(scene.audible == 1 ? 44834 : 44811);
   if (big)
-    Title(objX-60, head, std::to_string(scene.audible) + " " + Text(44811), accent, XBFONT_RIGHT);
+    Title(objX-60, head, std::to_string(scene.audible) + " " + objectsLabel, accent, XBFONT_RIGHT);
   else
   {
     LabelAt(392, 152, std::to_string(scene.audible), accent, 0, "CB1.AnalyzerTitle");
-    LabelAt(392, 186, Text(44811));
+    LabelAt(392, 186, objectsLabel);
   }
   auto project = [=](float x,float y,float z) {
     const float u = .5f + .335f*x - .151f*y;
@@ -723,6 +724,10 @@ void Panel::Audio(const KODI::AUDIO::OMNIPHONY::Snapshot& scene,
   const auto value = [](float v){return v > .001f ? StringUtils::Format("{:.1f}",20.f*std::log10(v)) : std::string{"−∞"};};
   const auto bar = [](float v){return (60.f+Level(v))/60.f;};
   auto blend = [](float t) {
+    if (t >= .995f)
+      return 0xffff716cu;
+    if (t >= .90f)
+      return 0xffffc262u;
     const auto p = std::clamp(t,0.f,1.f);
     return 0xff000000u | (uint32_t(78+42*p) << 16) | (uint32_t(157+82*p) << 8) | uint32_t(230-65*p);
   };
@@ -761,7 +766,8 @@ void Panel::Audio(const KODI::AUDIO::OMNIPHONY::Snapshot& scene,
     const int at = meters.Y(bar(scene.levels[i]));
     for (int y=upper+1;y<base;++y)
       Line(x-radius,y,x+radius,y,y>=at?blend(float(base-y)/(base-upper)):0x662e4556);
-    Line(x-radius,at,x+radius,at,white);
+    if (at < base)
+      Line(x-radius,at,x+radius,at,white);
     LabelAt(x,base+16,channels.at(scene.labels[i]),muted,XBFONT_CENTER_X);
   }
   if (big)

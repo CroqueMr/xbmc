@@ -343,7 +343,7 @@ bool CGUIDialogSelect::OnMessage(CGUIMessage& message)
               const auto scene = Read();
               if (scene.serial == m_audioOwner && iSelected >= 0 && iSelected < 3)
                 Choose(iSelected, m_audioOwner);
-              else if (scene.serial == m_audioOwner && iSelected == 3 && scene.requested == scene.active)
+              else if (scene.serial == m_audioOwner && iSelected == 3 && !Busy() && scene.requested == scene.active)
                 SaveDefault(scene.active);
               return true;
             }
@@ -703,9 +703,15 @@ void CGUIDialogSelect::RefreshPlaybackAudio()
     for (int id : {44802, 44803, 44804, 44806})
       m_vecList->Add(std::make_shared<CFileItem>(strings.Get(id)));
   }
+  const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
+      std::chrono::steady_clock::now().time_since_epoch()).count();
+  const bool busy = KODI::AUDIO::OMNIPHONY::Busy();
   if (first || scene.active != m_audioCurrent || preferred != m_audioDefault ||
-      scene.requested != scene.active || m_vecList->Get(3)->GetProperty("disabled").asBoolean())
+      scene.generation != m_audioGeneration || now >= m_audioRefresh || busy != m_audioBusy)
   {
+    m_audioGeneration = scene.generation;
+    m_audioRefresh = now + 500;
+    m_audioBusy = busy;
     const auto signal = GetSignal(m_audioOwner);
     SetProperty("CB1.SwitchInput", signal.input.empty() ? std::string{"—"} : signal.input);
     SetProperty("CB1.SwitchOutput", signal.output.empty() ? std::string{"—"} : signal.output);
@@ -715,11 +721,11 @@ void CGUIDialogSelect::RefreshPlaybackAudio()
     {
       const auto item = m_vecList->Get(row);
       const bool active = row == scene.active;
-      const bool disabled = row == 3 ? scene.requested != scene.active : !signal.switchable;
+      const bool disabled = busy || (row == 3 ? scene.requested != scene.active : !signal.switchable);
       item->Select(active);
       item->SetProperty("disabled", disabled);
       item->SetProperty("CB1.TextColor", disabled ? "FFBEC7CB" : active ? "CB1Accent" : "FFF2F5F6");
-      item->SetProperty("CB1.SwitchStatus", row == 3 ? strings.Get(44802 + preferred) :
+      item->SetProperty("CB1.SwitchStatus", row == 3 ? strings.Get(preferred == 0 ? 44802 : preferred == 1 ? 44813 : 44821) :
           disabled ? strings.Get(40851) : active ? strings.Get(40878) : std::string{});
       item->SetLabel2(strings.Get(!signal.switchable ? 44808 : !scene.reason.empty() ? 44809 :
                                   row == 3 ? 44801 : 44807));
