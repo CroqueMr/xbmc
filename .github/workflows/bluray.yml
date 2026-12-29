@@ -1,0 +1,19 @@
+name: Blu-ray playback
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/bluray.yml'
+      - 'tools/test_bluray*.py'
+      - 'xbmc/cores/VideoPlayer/DVDInputStreams/*Bluray*'
+      - 'xbmc/cores/VideoPlayer/DVDDemuxers/DVDDemuxFFmpeg.cpp'
+      - 'xbmc/cores/VideoPlayer/VideoPlayer.cpp'
+      - 'xbmc/filesystem/bluray/**'
+      - 'xbmc/filesystem/BlurayCallback.cpp'
+permissions:
+  contents: read
+jobs:
+  bluray:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m unittest discover -s tools -p 'test_bluray*.py' -v
