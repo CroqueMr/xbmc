@@ -608,7 +608,7 @@ body.editing #studio-shell #main{height:100%}
 #editor .editor-actions #save-profile::after{content:none}
 #editor .tabs{gap:clamp(28px,3vw,52px);padding-bottom:0}
 #editor .tabs button{padding-inline:0;border-bottom:2px solid transparent;min-height:54px;font-size:.97rem;flex:none}
-#editor .tabs button[aria-selected=true]{border-bottom-color:var(--green)}
+#editor .tabs button[aria-selected=true]{color:var(--nav-focus,var(--green));border-bottom-color:currentColor}
 #editor .editor-grid .editor-work{padding-top:0}
 #editor .editor-grid #graph-panel{margin:0;padding:0;gap:0}
 #editor #graph-panel .panel-heading{min-height:42px;padding:0;margin:0}
@@ -740,7 +740,7 @@ body.editing #studio-shell #main{height:100%}
   #editor .editor-grid #video-analyzer:not(.detached){max-height:58dvh;padding-inline:max(5vw,calc((100vw - 634px)/2))}
   #editor .scope-tabs{display:flex;justify-content:space-between;gap:6px}
   #editor .scope-tabs button{font-size:.8rem;border:0;background:transparent;color:var(--muted);padding:0;min-height:38px;border-radius:0}
-  #editor .scope-tabs button[aria-pressed=true]{color:var(--green);box-shadow:inset 0 -2px var(--green)}
+  #editor .scope-tabs button[aria-pressed=true]{color:var(--nav-focus,var(--green));box-shadow:inset 0 -2px currentColor}
   #editor #analyzer-body .analyzer-chart-list{display:block}
   #editor #analyzer-body .analyzer-chart header h3:not(:has(small)),
   #editor #analyzer-body .analyzer-chart header h3>span{display:none}
