@@ -120,13 +120,13 @@ void CB1::PanelMotion::Process(CGUIWindow& window, unsigned int now)
   }
 
   // Morph only the nine-slice surface. Text and analyzer stay at native scale.
-  const float progress = EaseOut(t);
+  const float progress = EaseOut(t * 2.f);
   const auto mix = [progress](float a, float b) { return a + (b - a) * progress; };
   m_surface->SetPosition(mix(m_origin.x1, target.x1), mix(m_origin.y1, target.y1));
   m_surface->SetWidth(mix(m_origin.Width(), target.Width()));
   m_surface->SetHeight(mix(m_origin.Height(), target.Height()));
-  m_alpha = EaseOut((t - 0.28f) / 0.72f);
-  m_surface->SetAlpha(static_cast<unsigned char>(255 * (1.f - m_alpha * m_alpha)));
+  // Reveal the content only once its opaque backing covers the destination.
+  m_alpha = EaseOut(t * 2.f - 1.f);
   m_surface->Process(now);
 }
 
@@ -140,7 +140,6 @@ void CB1::PanelMotion::Begin(bool drawSurface)
     m_surface->Render();
   auto& gfx = CServiceBroker::GetWinSystem()->GetGfxContext();
   gfx.AddTransform(TransformMatrix::CreateFader(m_alpha));
-  gfx.AddTransform(TransformMatrix::CreateTranslation(0, 7 * (1.f - m_alpha)));
 }
 
 void CB1::PanelMotion::End(CRect* region)
@@ -148,7 +147,6 @@ void CB1::PanelMotion::End(CRect* region)
   if (!m_surface)
     return;
   auto& gfx = CServiceBroker::GetWinSystem()->GetGfxContext();
-  gfx.RemoveTransform();
   gfx.RemoveTransform();
   if (region)
     region->Union(gfx.GenerateAABB(m_surface->GetRenderRect()));

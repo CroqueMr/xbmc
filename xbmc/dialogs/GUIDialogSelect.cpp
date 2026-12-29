@@ -25,6 +25,7 @@
 #include "GUIDialogTextViewer.h"
 #include "cores/VideoPlayer/DVDCodecs/Video/DVOutputSettings.h"
 #include "guilib/GUIComponent.h"
+#include "guilib/GUICoverage.h"
 #include "guilib/GUIWindowManager.h"
 #include "guilib/GUIFont.h"
 #include "guilib/GUIFontManager.h"
@@ -70,6 +71,12 @@ CGUIDialogSelect::~CGUIDialogSelect(void) = default;
 void CGUIDialogSelect::Process(unsigned int currentTime, CDirtyRegionList& dirtyregions)
 {
   m_motion.Process(*this, currentTime);
+  if (GetProperty("CB1.PlaybackModes").asBoolean())
+  {
+    // The help strip is outside the animated panel.
+    if (auto* footer = GetControl(9103))
+      footer->SetVisible(!m_motion.Active());
+  }
   m_motion.Begin(false);
   CGUIDialogBoxBase::Process(currentTime, dirtyregions);
   m_motion.End(&m_renderRegion);
@@ -77,6 +84,7 @@ void CGUIDialogSelect::Process(unsigned int currentTime, CDirtyRegionList& dirty
 
 void CGUIDialogSelect::Render()
 {
+  const CScopedGUICoverage coverage(GetProperty("CB1.PlaybackModes").asBoolean());
   m_motion.Begin(true);
   CGUIDialogBoxBase::Render();
   m_motion.End();

@@ -16,6 +16,7 @@
 #include "DVPlaybackModes.h"
 #include "GUIDialogSelect.h"
 #include "guilib/GUIComponent.h"
+#include "guilib/GUICoverage.h"
 #include "guilib/GUIWindowManager.h"
 #include "guilib/WindowIDs.h"
 #include "VideoAnalyzerPanel.h"
@@ -970,6 +971,7 @@ void CGUIDialogPlayerProcessInfo::TransitionToQuickSwitch()
 
 void CGUIDialogPlayerProcessInfo::Render()
 {
+  const CScopedGUICoverage coverage(GetProperty("DV.Enhanced").asBoolean());
   m_motion.Begin(true);
   CGUIDialog::Render();
   if (m_analyzer)

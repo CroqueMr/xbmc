@@ -16,6 +16,7 @@ class PanelMotion
 public:
   void From(CGUIWindow& source);
   void Reset();
+  bool Active() const { return m_surface != nullptr; }
   void Process(CGUIWindow& window, unsigned int now);
   void OnOpen(CGUIWindow& window);
   void Begin(bool drawSurface);
