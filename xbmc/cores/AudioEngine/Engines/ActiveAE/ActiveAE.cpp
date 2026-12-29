@@ -291,11 +291,13 @@ bool CEngineStats::IsSuspended()
   return m_suspended;
 }
 
-void CEngineStats::SetCurrentSinkFormat(const AEAudioFormat& SinkFormat, AE::SinkMode mode)
+void CEngineStats::SetCurrentSinkFormat(const AEAudioFormat& SinkFormat, AE::SinkMode mode,
+                                        const std::string& device)
 {
   std::unique_lock lock(m_lock);
   m_sinkFormat = SinkFormat;
   m_sinkMode = mode;
+  m_sinkDevice = device;
 }
 
 AEAudioFormat CEngineStats::GetCurrentSinkFormat()
@@ -307,7 +309,7 @@ AEAudioFormat CEngineStats::GetCurrentSinkFormat()
 AE::SinkInfo CEngineStats::GetCurrentSinkInfo()
 {
   std::unique_lock lock(m_lock);
-  return {m_sinkFormat, m_sinkMode};
+  return {m_sinkFormat, m_sinkMode, m_sinkDevice};
 }
 
 void CEngineStats::InvalidateCurrentSinkInfo()
@@ -2060,7 +2062,8 @@ bool CActiveAE::InitSink()
       m_stats.SetSinkLatency(data->latency);
       m_stats.SetCurrentSinkFormat(m_sinkFormat,
           m_mode == MODE_RAW ? AE::SinkMode::Passthrough :
-          m_mode == MODE_TRANSCODE ? AE::SinkMode::Transcoded : AE::SinkMode::PCM);
+          m_mode == MODE_TRANSCODE ? AE::SinkMode::Transcoded : AE::SinkMode::PCM,
+          data->device ? *data->device : std::string{});
       m_stats.SetSinkNeedIec(m_sink.NeedIecPack());
     }
     reply->Release();

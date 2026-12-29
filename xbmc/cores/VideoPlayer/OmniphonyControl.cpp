@@ -67,21 +67,22 @@ std::string SpeakerDevice(int channels)
   if (!((layout == AE_CH_LAYOUT_5_1 && channels == 6) ||
         (layout == AE_CH_LAYOUT_7_1 && channels == 8)))
     return {};
-  const auto device = settings->GetString(CSettings::SETTING_AUDIOOUTPUT_AUDIODEVICE);
   auto* engine = CServiceBroker::GetActiveAE();
   AE::SinkInfo sink;
-  if (device.empty() || device == "Default" || !engine || !engine->GetCurrentSinkInfo(sink) ||
-      sink.mode != AE::SinkMode::PCM)
+  if (!engine || !engine->GetCurrentSinkInfo(sink) || sink.mode != AE::SinkMode::PCM ||
+      sink.device.empty() || sink.device == "Default")
     return {};
   const auto& map = sink.format.m_channelLayout;
   if (map.Count() != static_cast<unsigned>(channels))
     return {};
-  for (auto channel : {AE_CH_FL, AE_CH_FR, AE_CH_FC, AE_CH_LFE, AE_CH_SL, AE_CH_SR})
+  for (auto channel : {AE_CH_FL, AE_CH_FR, AE_CH_FC, AE_CH_LFE})
     if (!map.HasChannel(channel))
       return {};
-  if (channels == 8 && (!map.HasChannel(AE_CH_BL) || !map.HasChannel(AE_CH_BR)))
+  const bool side = map.HasChannel(AE_CH_SL) && map.HasChannel(AE_CH_SR);
+  const bool rear = map.HasChannel(AE_CH_BL) && map.HasChannel(AE_CH_BR);
+  if (channels == 6 ? !(side || rear) : !(side && rear))
     return {};
-  return device;
+  return sink.device;
 }
 
 int DefaultMode()

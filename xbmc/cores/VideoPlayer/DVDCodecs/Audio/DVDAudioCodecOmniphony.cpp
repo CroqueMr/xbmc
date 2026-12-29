@@ -86,11 +86,10 @@ bool CDVDAudioCodecOmniphony::Open(CDVDStreamInfo& hints, CDVDCodecOptions&)
     const auto profile = CSpecialProtocol::TranslatePath("special://profile/");
     if (!ROOM::Decode(ROOM::Load(profile,m_renderer.Channels()), m_renderer.Channels(),bank))
       CLog::Log(LOGWARNING, "CB1 Omniphony: invalid room correction, playing uncorrected");
-    else if (!bank.fir.empty() &&
-             (bank.device.empty() || bank.device != SpeakerDevice(m_renderer.Channels())))
-      CLog::Log(LOGINFO, "CB1 Omniphony: correction skipped, PCM sink or channel layout changed");
-    else if (!bank.fir.empty())
+    else if (!bank.fir.empty() && !bank.device.empty())
     {
+      // The bank is prepared here but cannot be used until ActiveAE negotiates
+      // this stream. The previous sink can still be stereo or passthrough.
       if (!m_renderer.Prepare(bank.rate,bank.fir))
       {
         CLog::Log(LOGWARNING, "CB1 Omniphony: correction failed, reopening without filters");
@@ -100,9 +99,12 @@ bool CDVDAudioCodecOmniphony::Open(CDVDStreamInfo& hints, CDVDCodecOptions&)
       }
       else
       {
-        m_live.correction = bank.revision;
-        CLog::Log(LOGINFO, "CB1 Omniphony: room correction revision={} layout={} source rate={}",
-                  bank.revision, m_renderer.Channels(), bank.rate);
+        m_roomRevision = bank.revision;
+        m_roomDevice = std::move(bank.device);
+        m_codec = codec;
+        m_config = config;
+        m_bridge = bridge;
+        m_speakers = speakers;
       }
     }
   }
@@ -117,7 +119,19 @@ bool CDVDAudioCodecOmniphony::Open(CDVDStreamInfo& hints, CDVDCodecOptions&)
   m_format.m_sampleRate = m_renderer.Rate();
   m_format.m_frameSize = sizeof(float) * m_renderer.Channels();
   for (uint32_t i = 0; i < m_renderer.Channels(); ++i)
-    m_format.m_channelLayout += LABELS[m_renderer.Label(i)];
+  {
+    auto channel = LABELS[m_renderer.Label(i)];
+    // ActiveAE's canonical six-channel stream carries the only surround
+    // pair as back left/right. Seven-channel layouts retain both pairs.
+    if (m_renderer.Channels() == 6)
+    {
+      if (channel == AE_CH_SL)
+        channel = AE_CH_BL;
+      if (channel == AE_CH_SR)
+        channel = AE_CH_BR;
+    }
+    m_format.m_channelLayout += channel;
+  }
   m_live.channels = m_renderer.Channels();
   m_live.rate = m_renderer.Rate();
   for (uint32_t i = 0; i < m_live.channels; ++i)
@@ -133,6 +147,33 @@ void CDVDAudioCodecOmniphony::Installed()
   Publish(m_track, m_live);
 }
 
+void CDVDAudioCodecOmniphony::CheckOutput(bool ready)
+{
+  if (!HasCorrection())
+    return;
+  if (ready && SpeakerDevice(m_renderer.Channels()) == m_roomDevice)
+  {
+    if (!m_live.correction)
+    {
+      m_live.correction = m_roomRevision;
+      Publish(m_track, m_live);
+      CLog::Log(LOGINFO, "CB1 Omniphony: room correction revision={} layout={} rate={}",
+                m_roomRevision, m_renderer.Channels(), m_renderer.Rate());
+    }
+    return;
+  }
+
+  // Never send filters to a fallback sink. Disarm once, before consuming
+  // the packet, and wait for a new stream before trying to arm again.
+  CLog::Log(LOGINFO, "CB1 Omniphony: PCM output changed, disabling speaker correction");
+  m_roomDevice.clear();
+  m_live.correction = 0;
+  Reset();
+  m_renderer.Discard();
+  if (!m_renderer.Open(m_codec, m_live.rate, m_config, m_speakers, m_bridge, false))
+    Revert("room-device");
+}
+
 void CDVDAudioCodecOmniphony::Dispose()
 {
   if (m_native)
@@ -142,7 +183,8 @@ void CDVDAudioCodecOmniphony::Dispose()
 void CDVDAudioCodecOmniphony::Reset()
 {
   m_native->Reset();
-  m_renderer.Reset();
+  if (!m_bypass)
+    m_renderer.Reset();
   m_ending = m_ready = m_proved = false;
   m_probe.clear();
   m_pendingBytes = 0;

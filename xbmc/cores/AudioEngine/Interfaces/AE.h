@@ -82,6 +82,7 @@ struct SinkInfo
 {
   AEAudioFormat format;
   SinkMode mode{SinkMode::Unknown};
+  std::string device;
 };
 }
 

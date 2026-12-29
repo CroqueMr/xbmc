@@ -18,6 +18,8 @@ public:
   void Dispose() override;
   void Reset() override;
   void Installed();
+  bool HasCorrection() const { return !m_bypass && !m_roomDevice.empty(); }
+  void CheckOutput(bool ready);
   void Remember(const std::shared_ptr<CDVDMsgDemuxerPacket>& message);
   bool AddData(const DemuxPacket& packet) override;
   void GetData(DVDAudioFrame& frame) override;
@@ -36,6 +38,9 @@ private:
   std::unique_ptr<CDVDAudioCodec> m_native;
   AEAudioFormat m_format;
   std::vector<float> m_pcm;
+  std::string m_roomDevice, m_config, m_speakers, m_bridge;
+  const char* m_codec{};
+  uint64_t m_roomRevision{};
   std::deque<std::shared_ptr<CDVDMsgDemuxerPacket>> m_probe;
   size_t m_pendingBytes{}, m_slice{};
   uint64_t m_flacLayout{};

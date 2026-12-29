@@ -202,7 +202,8 @@ public:
   float GetWaterLevel();
   void SetSuspended(bool state);
   void SetCurrentSinkFormat(const AEAudioFormat& SinkFormat,
-                            AE::SinkMode mode = AE::SinkMode::Unknown);
+                            AE::SinkMode mode = AE::SinkMode::Unknown,
+                            const std::string& device = {});
   AE::SinkInfo GetCurrentSinkInfo();
   void InvalidateCurrentSinkInfo();
   void SetSinkCacheTotal(float time) { m_sinkCacheTotal = time; }
@@ -219,6 +220,7 @@ protected:
   bool m_suspended;
   AEAudioFormat m_sinkFormat;
   AE::SinkMode m_sinkMode{AE::SinkMode::Unknown};
+  std::string m_sinkDevice;
   bool m_pcmOutput;
   bool m_sinkNeedIecPack{false};
   CCriticalSection m_lock;

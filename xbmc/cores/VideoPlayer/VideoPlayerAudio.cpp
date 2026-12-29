@@ -512,6 +512,26 @@ void CVideoPlayerAudio::Process()
       {
         if (discontinuity)
           omni->Reset();
+        if (omni->HasCorrection())
+        {
+          DVDAudioFrame output{};
+          output.format = omni->GetFormat();
+          output.bits_per_sample = 32;
+          output.passthrough = false;
+          if (!m_audioSink.IsValidFormat(output))
+          {
+            if (m_speed)
+              m_audioSink.Drain();
+            m_audioSink.Destroy(false);
+            if (m_audioSink.Create(output, m_streaminfo.codec, m_synctype == SYNC_RESAMPLE))
+            {
+              m_prevsynctype = -1;
+              if (m_syncState == IDVDStreamPlayer::SYNC_INSYNC)
+                m_audioSink.Resume();
+            }
+          }
+          omni->CheckOutput(m_audioSink.IsValidFormat(output));
+        }
         omni->Remember(std::static_pointer_cast<CDVDMsgDemuxerPacket>(pMsg));
       }
       discontinuity = false;

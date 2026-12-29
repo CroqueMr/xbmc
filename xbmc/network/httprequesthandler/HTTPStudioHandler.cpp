@@ -786,7 +786,8 @@ Json Dispatch(const Json& request)
       const auto& bank = request.at("bank");
       const auto device = KODI::AUDIO::OMNIPHONY::SpeakerDevice(channels);
       if (!bank.contains("filters") || !bank.contains("device") ||
-          (!bank.at("filters").empty() && (device.empty() || device != bank.at("device"))) ||
+          (!bank.at("filters").empty() && (device.empty() || !bank.at("device").is_string() ||
+                                         device != bank.at("device").get<std::string>())) ||
           !room::Store(base, channels, bank))
         return Error("invalid-or-stale-room");
     }
