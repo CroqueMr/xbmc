@@ -1100,9 +1100,11 @@ void Panel::Audio(const KODI::AUDIO::OMNIPHONY::Snapshot& scene,
   LabelAt(objRight, head, Text(44815) + " · dBFS", muted, XBFONT_RIGHT);
   const int gap = dense ? (columns > 3 ? 5 : 14) : 0;
   const int colWidth = (objRight - objX + gap) / columns;
-  const int lines = dense ? 10 : std::clamp(count, 8, 10);
+  const int lines = (count + columns - 1) / columns;
   const int first = big ? (dense ? 173 : 177) : (dense ? 101 : 104);
   const int last = big ? (dense ? 369 : 365) : (dense ? 258 : 254);
+  const int step = std::min(big ? 36 : 28, (last - first) / std::max(1, lines - 1));
+  const int half = std::min(big ? 7 : 6, std::max(3, (step - 9) / 2));
   if (!count)
     LabelAt(objX, (base + upper) / 2, Text(scene.count ? 44819 : 44820));
   int slot = 0;
@@ -1111,13 +1113,14 @@ void Panel::Audio(const KODI::AUDIO::OMNIPHONY::Snapshot& scene,
     const auto& o = scene.objects[i];
     if (!Audible(o))
       continue;
-    const int x = objX + (slot / lines) * colWidth;
-    const int y = first + (slot % lines) * (last - first) / (lines - 1);
+    const int column = slot % columns;
+    const int rowsHere = (count + columns - 1 - column) / columns;
+    const int x = objX + column * colWidth;
+    const int y = (first + last + (2 * (slot / columns) + 1 - rowsHere) * step) / 2;
     ++slot;
-    const int right = x + colWidth - gap;
+    const int right = column + 1 == columns ? objRight : x + colWidth - gap;
     const int start = x + (dense ? (columns > 6 ? 8 : 11) : 26);
     const int end = right - (dense ? (columns > 3 ? 0 : 49) : 67);
-    const int half = dense ? 2 : big ? 4 : 3;
     room.Dot({float(x + (dense ? 3 : 6)), float(y), 0}, dense ? 3 : big ? 5 : 4,
              colours[o.id % colours.size()]);
     const float mark = bar(history.trails[i].peak.value);
