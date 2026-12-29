@@ -427,6 +427,31 @@ test('Remote keeps the compact strip and the native context action in idle and p
   await done;
   if (screens) await page.screenshot({path:path.join(screens,'v28-390-idle.png')});
 });
+test('Remote keeps the poster and icon controls when Omniphony is available', async t => {
+  const {page,player} = await fixture(t);
+  player.audio = [{index: 0, name: 'English'}];
+  await page.route(studio+'remote/api', route => {
+    const {op,command} = route.request().postDataJSON();
+    const reply = data => route.fulfill({json: {ok: true, version: 1, ...data}});
+    if (op === 'remoteState')
+      return reply({player, volume: 40, muted: false, omniphony: true});
+    if (command === 'poster')
+      return reply({poster: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIW2P4//8/AwAI/AL+KDvqeAAAAABJRU5ErkJggg=='});
+    return route.fallback();
+  });
+  await page.setViewportSize({width: 390, height: 844});
+  await page.goto(studio+'remote/');
+  await page.waitForSelector('main .art img:not(.wash)');
+  assert.equal(await page.locator('main .tools button:visible').count(), 4);
+  assert.equal(await page.locator('main .tools button span, main nav button span:visible').count(), 0);
+  assert.ok(await page.isVisible('main [data-do=tracks] [data-icon=dialogue]'));
+  assert.ok(await page.locator('main .art img:not(.wash)').evaluate(image => image.clientWidth >= innerWidth * .9));
+  await page.setViewportSize({width: 844, height: 390});
+  assert.ok(await page.locator('main .art img:not(.wash)').evaluate(image => image.clientWidth < innerWidth / 2));
+  await page.click('main [data-do=tracks]');
+  assert.ok(await page.isVisible('[data-do=tracksTab-render]'));
+});
+
 test('Remote keeps the selected track panel open when changing or resetting delay', async t => {
   const {page,player} = await fixture(t);
   player.audio=[{index:0,name:'English'}];

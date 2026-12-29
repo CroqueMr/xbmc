@@ -33,8 +33,6 @@ const paths = {
   fwd10: 'M21.4 3.2v5h-5M21.1 8A9.85 9.85 0 1 0 20.9 16.8',
   power: 'M12 2v9M6 5a9 9 0 1 0 12 0',
   search: 'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15.2 15.2L21 21',
-  info: 'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M12 11v5m0-9v.5',
-  swap: 'M3 7h18l-5-5M21 17H3l5 5',
   infoTV: 'M4 3h16q2 0 2 2v11q0 2-2 2H4q-2 0-2-2V5q0-2 2-2M9 21h6M12 10v4M12 7h.01',
   dialogue: 'M5 3.5h14A2.5 2.5 0 0 1 21.5 6v9a2.5 2.5 0 0 1-2.5 2.5h-8L6 21v-3.5H5A2.5 2.5 0 0 1 2.5 15V6A2.5 2.5 0 0 1 5 3.5ZM7 8.5h10M7 12.5h6',
   library: 'M7 2.5h10M4.5 5.5h15M4.5 8.5h15A2.5 2.5 0 0 1 22 11v7.5a2.5 2.5 0 0 1-2.5 2.5h-15A2.5 2.5 0 0 1 2 18.5V11a2.5 2.5 0 0 1 2.5-2.5ZM10 12.25v5l4.5-2.5Z',
@@ -61,7 +59,7 @@ function icon(key) {
 }
 function button(action, key, label, caption = false, extra = '') {
   return `<button type="button" data-do="${action}" title="${safe(label)}" aria-label="${safe(label)}" ${extra}>${
-    key ? icon(key) : ''}${caption || !key ? '<span>'+safe(typeof caption === 'string' ? caption : label)+'</span>' : ''}</button>`;
+    key ? icon(key) : ''}${caption || !key ? '<span>'+safe(label)+'</span>' : ''}</button>`;
 }
 const fmt = seconds => {
   const s = Math.max(0, Math.floor(seconds || 0));
@@ -196,16 +194,15 @@ const labels = {
   quick:'Quick Switch', analyzer:t('Signal Analyzer','Analyseur de signal'), omniphony:'Omniphony', close:t('Close','Fermer')
 };
 const hasRenderer = () => state.omniphony && !!player.audio?.length;
-const tools = () => `<div class="tools">${button('info',hasRenderer() ? 'info' : 'infoTV',labels.info,true)}${
-  button('quick','swap',labels.quick,true)}${button('analyzer','analyzer',labels.analyzer,t('Analyzer','Analyseur'))}${
-  button('omniphony','omniphony',labels.omniphony,true)}</div>`;
+const tools = () => `<div class="tools">${button('info','infoTV',labels.info)}${
+  button('quick','quick',labels.quick)}${button('analyzer','analyzer',labels.analyzer)}${button('omniphony','omniphony',labels.omniphony)}</div>`;
 const wheel = () => `<div class="wheel" role="group" aria-label="Kodi">
   ${['up','right','down','left'].map((key,i) => button(key,key,t(
     ['Up','Right','Down','Left'][i],['Haut','Droite','Bas','Gauche'][i]))).join('')}
   ${button('ok','','OK')}</div>`;
 const transport = () => `<div class="transport">
-  ${button('minus10','back10','−10 s',true)}${button('stop','stop',t('Stop','Arrêter'))}
-  ${button('toggle','pause','Pause')}${button('plus10','fwd10','+10 s',true)}</div>`;
+  ${button('minus10','back10','−10 s')}${button('stop','stop',t('Stop','Arrêter'))}
+  ${button('toggle','pause','Pause')}${button('plus10','fwd10','+10 s')}</div>`;
 const navigation = (context = true) => button('back','back',labels.back,true)+
   button('home','home',labels.home,true)+(context ? button('context','more',t('Menu','Menu'),true) : '');
 const volumeBar = () => `<div class="volume">
@@ -219,7 +216,7 @@ function render() {
     <button class="brand" data-do="spaces"><span>CB1</span> Remote ${icon('chev')}</button>
     ${button('keyboard','kbd',labels.keyboard)}${button('settings','settings',labels.settings)}
     ${button('power','power',labels.tv,false,'hidden')}</header>
-    <article class="${player.playing ? 'movie' : 'idle'}${hasRenderer() ? ' with-audio' : ''}">
+    <article class="${player.playing ? 'movie' : 'idle'}">
     ${player.playing ? `<div class="art"><div>${icon('film')}</div></div>
       <div class="title"><h1></h1>${tools()}</div>
       <div class="timeline"><div class="line"><input type="range" min="0" step="1" aria-label="${t('Seek','Position')}"><div></div></div>
@@ -229,8 +226,7 @@ function render() {
     </article>
     ${volumeBar()}
     <nav>${libraryKey()}${player.playing ? button('pad','remote',labels.pad,true)+
-      (hasRenderer() ? button('tracks','adjust',t('Tracks and audio rendering','Pistes et rendu audio'),true) :
-        button('tracks','dialogue',labels.tracks,true)) : navigation(false)}
+      button('tracks','dialogue',labels.tracks,true) : navigation(false)}
     ${button('tv','screen',labels.tv,true,'hidden')}</nav>`;
   if (player.playing) {
     $('.title h1').textContent = player.title || 'Kodi';
@@ -946,7 +942,7 @@ async function poll() {
         getComputedStyle(document.documentElement).getPropertyValue('--bar').trim() || '#14171c';
     }
     player = state.player;
-    const key = JSON.stringify([player.playing,player.serial,player.title,player.chapters?.length,hasRenderer()]);
+    const key = JSON.stringify([player.playing,player.serial,player.title,player.chapters?.length]);
     if (key !== titleKey) {
       if (['pad','chapters','item'].some(page => screen === page || trail.includes(page)) ||
           (screen === 'tracks' && (!player.playing || player.serial !== old.serial))) closeSheet();
