@@ -687,3 +687,34 @@ test('Base values fit before the rail, and expansion uses percentages end to end
   await page.waitForFunction(()=>document.querySelector('#dynamic-expansion-range-start').value==='100');
   assert.ok(await page.locator('[data-base-control="dynamic-expansion-start"][data-base-step="1"]').isDisabled());
 });
+
+test('Remote keeps the slider anchored when switching LG and Kodi volume', async t => {
+  const {page, player} = await fixture(t);
+  await page.route(studio + 'remote/api', async route => {
+    const {op, command} = route.request().postDataJSON();
+    if (op === 'remoteState')
+      return route.fulfill({json: {ok: true, player, volume: 100, muted: false, passthrough: false}});
+    if (op === 'remoteService' && ['config', 'status'].includes(command))
+      return route.fulfill({json: {ok: true, enabled: true, paired: true, online: true, volume: 7, muted: false}});
+    return route.fallback();
+  });
+  await page.goto(studio + 'remote/');
+  const bar = page.locator('main > .volume');
+  const source = bar.locator('[data-do=speaker]');
+  await bar.locator('output:text-is("7")').waitFor();
+  for (const [width, height] of [[320, 640], [390, 844], [844, 390]]) {
+    await page.setViewportSize({width, height});
+    const layout = () => bar.evaluate(el => [...el.children].map(c => {
+      const {x, width} = c.getBoundingClientRect();
+      return [x, width];
+    }));
+    const tv = await layout();
+    assert.ok(tv.at(-1)[0] + tv.at(-1)[1] <= width);
+    await source.click();
+    assert.equal(await bar.locator('output').innerText(), '100');
+    assert.deepEqual(await layout(), tv);
+    await source.click();
+    assert.equal(await bar.locator('output').innerText(), '7');
+    assert.deepEqual(await layout(), tv);
+  }
+});

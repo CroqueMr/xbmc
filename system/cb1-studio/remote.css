@@ -81,8 +81,9 @@ time{color:var(--muted)}
 .transport svg[data-icon=play]{fill:currentColor;width:clamp(40px,6.35dvh,54px);height:clamp(40px,6.35dvh,54px);stroke-width:1}
 .transport svg:is([data-icon=pause],[data-icon=stop]){fill:currentColor;width:clamp(30px,4.7dvh,39px);height:clamp(30px,4.7dvh,39px);stroke-width:1.55}
 .volume{gap:1px;margin:0 -6px;min-height:46px;color:var(--text)}
-.volume output{min-width:29px;font-size:.94rem;text-align:center}
+.volume output{flex:0 0 max(3ch,29px);font-size:.94rem;text-align:center}
 .volume [data-do=speaker]{font-size:.8rem;color:var(--muted)}
+.volume:not(.blocked) [data-do=speaker]{flex:0 0 4.5em;padding-inline:2px;white-space:nowrap}
 .volume.blocked{justify-content:center}
 .volume.blocked :is(input,output,[data-do=downVol],[data-do=upVol]){display:none}
 .volume.blocked button,.volume [data-do=speaker]:disabled{opacity:1}
