@@ -786,7 +786,7 @@ void CVideoAnalyzerPanel::Render()
                       reinterpret_cast<const unsigned char*>(v.panel.pixels.data()), false);
     v.dirty = false;
   }
-  CGUITexture::DrawQuad(rect, 0xffffffff, v.texture.get(), nullptr, -1.f);
+  CGUITexture::DrawQuad(rect, gfx.MergeAlpha(0xffffffff), v.texture.get(), nullptr, -1.f);
   // The default font clip uses physical pixels, but labels use the panel's GUI coordinates.
   if (!gfx.SetClipRegion(left, top, width, height))
     return;

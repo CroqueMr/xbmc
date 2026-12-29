@@ -77,6 +77,9 @@ void CGUIDialogSeekBar::FrameMove()
   if (timeshiftProgress != m_lastTimeshiftProgress)
     CONTROL_SELECT_ITEM(POPUP_SEEK_TIMESHIFT_PROGRESS, m_lastTimeshiftProgress = timeshiftProgress);
 
+#ifdef HAVE_DVBRIDGE
+  m_seekCursor.Update(*this);
+#endif
   CGUIDialog::FrameMove();
 }
 

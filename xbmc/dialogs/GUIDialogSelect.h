@@ -12,6 +12,7 @@
 #include "view/GUIViewControl.h"
 
 #ifdef HAVE_DVBRIDGE
+#include "CB1PlaybackMotion.h"
 #include "DVPlaybackCurveMenu.h"
 #endif
 
@@ -54,6 +55,7 @@ public:
   void SetMultiSelection(bool multiSelection);
   void SetButtonFocus(bool buttonFocus);
 #ifdef HAVE_DVBRIDGE
+  void TransitionFrom(CGUIWindow& source) { m_motion.From(source); }
   void SetPlaybackUpscalers(const CFileItemList& items,
                             int selected,
                             const std::string& input,
@@ -104,6 +106,10 @@ private:
   bool m_focusToButton{};
 
 #ifdef HAVE_DVBRIDGE
+  CB1::PanelMotion m_motion;
+  bool m_continuingQuickSwitch{false};
+  void Process(unsigned int currentTime, CDirtyRegionList& dirtyregions) override;
+  void Render() override;
   bool NavigatePlaybackModes(int action);
   CB1::ToneCurves::QuickSwitchPage m_playbackPage{CB1::ToneCurves::QuickSwitchPage::None};
   int m_playbackFocus{-1};

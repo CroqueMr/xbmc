@@ -180,22 +180,33 @@ Json RemoteAction(const Json& request)
   }
   if (action == "info" || action == "analyzer" || action == "quick")
   {
-    if (auto* quick = ActiveQuickSwitch(windows))
-    {
-      quick->OnAction(CAction(ACTION_PLAYBACK_MODE_MENU));
-      if (action == "quick")
-        return accepted;
-    }
     auto* panel = windows.GetWindow<CGUIDialogPlayerProcessInfo>(WINDOW_DIALOG_PLAYER_PROCESS_INFO);
     if (!panel)
       return Failure("remote-unavailable");
+    if (auto* quick = ActiveQuickSwitch(windows))
+    {
+      if (action == "quick")
+      {
+        quick->OnAction(CAction(ACTION_PLAYBACK_MODE_MENU));
+        return accepted;
+      }
+      panel->TransitionFrom(*quick);
+      quick->Close(true);
+    }
     const bool analyzer = action == "analyzer";
     if (panel->IsActive() &&
         (action == "quick" || panel->GetProperty("DV.Analyzer").asBoolean() == analyzer))
     {
-      panel->Close(true);
-      if (action != "quick")
+      if (action == "quick")
+      {
+        panel->TransitionToQuickSwitch();
+        panel->Close(true);
+      }
+      else
+      {
+        panel->Close();
         return accepted;
+      }
     }
     if (action != "quick")
     {

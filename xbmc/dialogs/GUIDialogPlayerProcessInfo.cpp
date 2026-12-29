@@ -14,6 +14,10 @@
 #include "input/actions/ActionIDs.h"
 #ifdef HAVE_DVBRIDGE
 #include "DVPlaybackModes.h"
+#include "GUIDialogSelect.h"
+#include "guilib/GUIComponent.h"
+#include "guilib/GUIWindowManager.h"
+#include "guilib/WindowIDs.h"
 #include "VideoAnalyzerPanel.h"
 #include "LangInfo.h"
 #include "ServiceBroker.h"
@@ -229,6 +233,7 @@ void CGUIDialogPlayerProcessInfo::OnInitWindow()
 #ifdef HAVE_DVBRIDGE
   if (enhanced)
     UpdatePanelHeight();
+  m_motion.OnOpen(*this);
 #endif
 }
 
@@ -238,6 +243,7 @@ void CGUIDialogPlayerProcessInfo::OnDeinitWindow(int nextWindowID)
   if (DVBRIDGE::IsPlayerInfoTrace() && DVBRIDGE::OverlayDebugEnabled())
     CLog::Log(LOGDEBUG, "CB1 Player Info close: kind={} opened_ms={} now_ms={}",
               DVBRIDGE::overlayTrace.kind, DVBRIDGE::overlayTrace.openedMs, DVBRIDGE::DiagnosticNowMs());
+  m_motion.Reset();
   m_analyzer.reset();
   m_renderUsage.Reset();
 #endif
@@ -871,39 +877,46 @@ void CGUIDialogPlayerProcessInfo::Process(unsigned int currentTime, CDirtyRegion
 {
 #ifdef HAVE_DVBRIDGE
   const bool enhanced = DVBRIDGE::EnhancedInfoEnabled();
-  if (m_analyzer)
-  {
-    if (m_analyzer->Update(currentTime))
-      MarkDirtyRegion();
-    CGUIDialog::Process(currentTime, dirtyregions);
-    return;
-  }
-  const bool refresh = enhanced && currentTime >= m_nextRefresh;
+  if (m_analyzer && m_analyzer->Update(currentTime))
+    MarkDirtyRegion();
+  const bool refresh = !m_analyzer && enhanced && currentTime >= m_nextRefresh;
   if (refresh)
   {
     m_nextRefresh = currentTime + 500;
     RefreshInfo();
   }
-  else if (enhanced && CServiceBroker::GetDataCacheCore()
-                           .UpdateVideoProcessingProfileName(m_processingProfileName))
+  else if (!m_analyzer && enhanced &&
+           CServiceBroker::GetDataCacheCore().UpdateVideoProcessingProfileName(m_processingProfileName))
   {
     // A profile can change on a paused picture between the full info refreshes.
     SetProperty("DV.ToneCurve", m_processingProfileName);
   }
+  m_motion.Process(*this, currentTime);
+  m_motion.Begin(false);
 #endif
   CGUIDialog::Process(currentTime, dirtyregions);
 #ifdef HAVE_DVBRIDGE
+  m_motion.End(&m_renderRegion);
   if (refresh)
     UpdatePanelHeight();
 #endif
 }
 
 #ifdef HAVE_DVBRIDGE
+void CGUIDialogPlayerProcessInfo::TransitionToQuickSwitch()
+{
+  auto& windows = CServiceBroker::GetGUI()->GetWindowManager();
+  if (auto* quick = windows.GetWindow<CGUIDialogSelect>(WINDOW_DIALOG_SELECT))
+    quick->TransitionFrom(*this);
+}
+
 void CGUIDialogPlayerProcessInfo::Render()
 {
+  m_motion.Begin(true);
   CGUIDialog::Render();
   if (m_analyzer)
     m_analyzer->Render();
+  m_motion.End();
 }
 
 void CGUIDialogPlayerProcessInfo::UpdatePanelHeight()
@@ -942,6 +955,7 @@ bool CGUIDialogPlayerProcessInfo::OnAction(const CAction &action)
   if ((id == ACTION_SELECT_ITEM && GetProperty("DV.Enhanced").asBoolean()) ||
       (m_analyzer && (id == ACTION_NAV_BACK || id == ACTION_PREVIOUS_MENU)))
   {
+    m_motion.From(*this);
     if (m_analyzer)
       m_analyzer.reset();
     else
@@ -956,6 +970,8 @@ bool CGUIDialogPlayerProcessInfo::OnAction(const CAction &action)
   {
 #ifdef HAVE_DVBRIDGE
     const bool showMenu = CDVPlaybackModes::MenuEnabled();
+    if (showMenu)
+      TransitionToQuickSwitch();
     Close(showMenu);
     if (showMenu)
       CDVPlaybackModes::ShowMenu();

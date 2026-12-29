@@ -65,6 +65,21 @@ CGUIDialogSelect::CGUIDialogSelect(int windowId)
 CGUIDialogSelect::~CGUIDialogSelect(void) = default;
 
 #ifdef HAVE_DVBRIDGE
+void CGUIDialogSelect::Process(unsigned int currentTime, CDirtyRegionList& dirtyregions)
+{
+  m_motion.Process(*this, currentTime);
+  m_motion.Begin(false);
+  CGUIDialogBoxBase::Process(currentTime, dirtyregions);
+  m_motion.End(&m_renderRegion);
+}
+
+void CGUIDialogSelect::Render()
+{
+  m_motion.Begin(true);
+  CGUIDialogBoxBase::Render();
+  m_motion.End();
+}
+
 std::unique_ptr<TiXmlElement> CGUIDialogSelect::Prepare(
     const std::unique_ptr<TiXmlElement>& rootElement)
 {
@@ -92,7 +107,7 @@ bool CGUIDialogSelect::OnAction(const CAction& action)
     if (GetProperty("CB1.PlaybackModes").asBoolean())
     {
       m_bConfirmed = false;
-      Close(true);
+      Close(false);
     }
     // Neither shortcut should replace an unrelated selection dialog.
     return true;
@@ -697,6 +712,13 @@ void CGUIDialogSelect::OnInitWindow()
                     CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(222));
 
   CGUIDialogBoxBase::OnInitWindow();
+#ifdef HAVE_DVBRIDGE
+  // Profile selection reopens this dialog. Crossing tabs is not a new panel.
+  if (m_continuingQuickSwitch && GetProperty("CB1.PlaybackModes").asBoolean())
+    ResetAnimation(ANIM_TYPE_WINDOW_OPEN);
+  m_continuingQuickSwitch = false;
+  m_motion.OnOpen(*this);
+#endif
 
   // focus one of the buttons if explicitly requested
   // ATTENTION: this must be done after calling CGUIDialogBoxBase::OnInitWindow()
@@ -723,6 +745,11 @@ void CGUIDialogSelect::OnInitWindow()
 
 void CGUIDialogSelect::OnDeinitWindow(int nextWindowID)
 {
+#ifdef HAVE_DVBRIDGE
+  m_continuingQuickSwitch = GetProperty("CB1.PlaybackModes").asBoolean() &&
+                            m_playbackPage != CB1::ToneCurves::QuickSwitchPage::None;
+  m_motion.Reset();
+#endif
   m_viewControl.Clear();
   CGUIDialogBoxBase::OnDeinitWindow(nextWindowID);
 }

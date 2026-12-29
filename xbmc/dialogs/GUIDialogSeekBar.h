@@ -9,6 +9,9 @@
 #pragma once
 
 #include "guilib/GUIDialog.h"
+#ifdef HAVE_DVBRIDGE
+#include "dialogs/CB1PlaybackMotion.h"
+#endif
 
 class CGUIDialogSeekBar : public CGUIDialog
 {
@@ -25,4 +28,7 @@ private:
   int m_lastProgress = 0;
   int m_lastEpgEventProgress = 0;
   int m_lastTimeshiftProgress = 0;
+#ifdef HAVE_DVBRIDGE
+  CB1::SeekCursor m_seekCursor;
+#endif
 };
