@@ -21,7 +21,7 @@
 
 namespace CB1::ToneCurves
 {
-using NativePeakHistogram = std::array<uint32_t, PL_CB1_DYNAMIC_BINS>;
+using NativePeakHistogram = std::array<uint32_t, PL_CB1_DYNAMIC_WORDS>;
 
 struct NativePeakSignal
 {
@@ -97,6 +97,7 @@ inline float DecodeNativeStudioPeak(const KODI::RENDERING::CAPTURE::ReadbackBuff
   }
   float peak = 0.0f;
   NativePeakHistogram bins{};
+  uint64_t pqSum = 0;
   for (unsigned y = 0; y < pixels.height; ++y)
   {
     const auto* row = pixels.pixels.get() + size_t(y) * pixels.stride;
@@ -144,6 +145,10 @@ inline float DecodeNativeStudioPeak(const KODI::RENDERING::CAPTURE::ReadbackBuff
         }
         if (!scene && !histogram)
           continue;
+        const float sample = std::clamp(nits, 0.0f, 10000.0f);
+        pqSum += std::lround(pl_hdr_rescale(PL_HDR_NITS, PL_HDR_PQ, sample) * 65535.0f);
+        bins[PL_CB1_DYNAMIC_MAX] = std::max(bins[PL_CB1_DYNAMIC_MAX],
+            static_cast<uint32_t>(std::lround(sample * 65536.0f)));
         if (nits > .001f)
           ++bins[1 + static_cast<unsigned>(std::clamp(std::floor(8 * std::log2(nits)) +
               80.0f, 0.0f, float(PL_CB1_DYNAMIC_BINS - 2)))];
@@ -152,10 +157,12 @@ inline float DecodeNativeStudioPeak(const KODI::RENDERING::CAPTURE::ReadbackBuff
       }
     }
   }
+  bins[PL_CB1_DYNAMIC_SUM] = static_cast<uint32_t>(pqSum);
+  bins[PL_CB1_DYNAMIC_CARRY] = static_cast<uint32_t>(pqSum >> 32);
   if (histogram)
     *histogram = bins;
   if (scene)
-    return pl_cb1_update_scene_peak_with_speed(scene, bins.data(), adaptationSpeed);
+    return pl_cb1_update_scene_stats(scene, bins.data(), adaptationSpeed);
   if (signal.domain == NativeCurveDomain::Pq2020)
     return peak * 10000.0f;
   if (signal.domain == NativeCurveDomain::Hlg2020)
