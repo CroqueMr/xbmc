@@ -142,9 +142,11 @@ float CWinSystemGbmGLESContext::GetDisplayLatency()
   }
 #endif
   // Native policy changes commit synchronously without changing the configured queue depth.
-  const bool authored = CB1AsyncAvailable() && !m_hdrConversion && !m_dvBridge->Advanced() &&
-      (m_dvSelection.policy.mode == DVBRIDGE_MODE_STANDARD ||
-       dvbridge_mode_native_reference(m_dvSelection.policy.mode));
+  // An open GUI does the same to a picture converted to HDR10.
+  const auto mode = m_dvSelection.policy.mode;
+  const bool authored = CB1AsyncAvailable() && !m_dvBridge->Advanced() &&
+      (m_hdrConversion ? mode == DVBRIDGE_MODE_HDR10_BASIC
+                       : mode == DVBRIDGE_MODE_STANDARD || dvbridge_mode_native_reference(mode));
   const auto context = authored ? m_dvBridge->GetContext() : nullptr;
   if (CB1AsyncPlayback() || (context && context->AsyncPreparationConfigured()))
   {
