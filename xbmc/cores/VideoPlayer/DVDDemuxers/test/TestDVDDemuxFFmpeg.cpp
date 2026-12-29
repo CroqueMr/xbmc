@@ -11,6 +11,7 @@
 #include "cores/VideoPlayer/DVDInputStreams/DVDFactoryInputStream.h"
 #include "cores/VideoPlayer/DVDInputStreams/DVDInputStream.h"
 #include "cores/VideoPlayer/DVDInputStreams/DVDInputStreamFile.h"
+#include "cores/VideoPlayer/Interface/TimingConstants.h"
 #include "utils/URIUtils.h"
 
 #include <memory>
@@ -77,4 +78,25 @@ TEST(TestDVDDemuxFFmpeg, AnMp4OpenedToPlayOrAnotherFormatProbedKeepsItsPath)
 
   const std::string mkv{PathWithProtocol("h264_8bit_320x240.mkv")};
   EXPECT_EQ(mkv, UrlGivenToFFmpeg(mkv, true));
+}
+
+TEST(TestDVDDemuxFFmpeg, MillisecondTicksMatchTheAccurateSeekBoundary)
+{
+  class TestDemuxer : public CDVDDemuxFFmpeg
+  {
+  public:
+    using CDVDDemuxFFmpeg::ConvertTimestamp;
+  };
+
+  const CFileItem item{PathWithProtocol("h264_8bit_320x240.mkv"), false};
+  auto input = CDVDFactoryInputStream::CreateInputStream(nullptr, item);
+  ASSERT_TRUE(input && input->Open());
+  TestDemuxer demuxer;
+  ASSERT_TRUE(demuxer.Open(input, false));
+  ASSERT_NE(nullptr, demuxer.m_pFormatContext);
+  demuxer.m_pFormatContext->start_time = 0;
+
+  EXPECT_EQ(DVD_MSEC_TO_TIME(8017), demuxer.ConvertTimestamp(8017, 1000, 1));
+  EXPECT_LT(demuxer.ConvertTimestamp(8016, 1000, 1), DVD_MSEC_TO_TIME(8017));
+  EXPECT_EQ(1.0 / 90000 * DVD_TIME_BASE, demuxer.ConvertTimestamp(1, 90000, 1));
 }

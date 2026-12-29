@@ -559,8 +559,9 @@ void CVideoPlayerVideo::Process()
     }
     else if (pMsg->IsType(CDVDMsg::DEMUXER_PACKET))
     {
-      DemuxPacket* pPacket = std::static_pointer_cast<CDVDMsgDemuxerPacket>(pMsg)->GetPacket();
-      bool bPacketDrop = std::static_pointer_cast<CDVDMsgDemuxerPacket>(pMsg)->GetPacketDrop();
+      auto& packet = static_cast<CDVDMsgDemuxerPacket&>(*pMsg);
+      DemuxPacket* pPacket = packet.GetPacket();
+      const bool bPacketDrop = packet.GetPacketDrop();
 
       // After a flush, VideoPlayer drops the packets before the target of an accurate seek.
       // Decoders apply the drop flag to the pictures they output rather than to the packets
@@ -570,6 +571,7 @@ void CVideoPlayerVideo::Process()
         if (bPacketDrop)
         {
           m_seekDropping = true;
+          m_seekDropBeforePts = packet.m_seekTarget;
         }
         else
         {
@@ -577,7 +579,11 @@ void CVideoPlayerVideo::Process()
           if (m_seekDropping)
           {
             m_seekDropping = false;
-            m_seekDropBeforePts = pPacket->dts != DVD_NOPTS_VALUE ? pPacket->dts : pPacket->pts;
+            // The first retained packet can be a future reference picture with no DTS.
+            const double kept = pPacket->dts != DVD_NOPTS_VALUE ? pPacket->dts : pPacket->pts;
+            if (m_seekDropBeforePts == DVD_NOPTS_VALUE ||
+                (kept != DVD_NOPTS_VALUE && kept < m_seekDropBeforePts))
+              m_seekDropBeforePts = kept;
           }
         }
       }

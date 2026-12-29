@@ -631,12 +631,13 @@ bool CDVDVideoCodecFFmpeg::AddData(const DemuxPacket &packet)
   AVPacket* const avpkt = m_packet;
   avpkt->data = packet.pData;
   avpkt->size = packet.iSize;
+  constexpr double toAvTime = static_cast<double>(AV_TIME_BASE) / DVD_TIME_BASE;
   avpkt->dts = (packet.dts == DVD_NOPTS_VALUE)
                    ? AV_NOPTS_VALUE
-                   : static_cast<int64_t>(packet.dts / DVD_TIME_BASE * AV_TIME_BASE);
+                   : static_cast<int64_t>(packet.dts * toAvTime);
   avpkt->pts = (packet.pts == DVD_NOPTS_VALUE)
                    ? AV_NOPTS_VALUE
-                   : static_cast<int64_t>(packet.pts / DVD_TIME_BASE * AV_TIME_BASE);
+                   : static_cast<int64_t>(packet.pts * toAvTime);
 
   // FFmpeg doesn't export the AV1 RPU, so keep it for the frame with the same pts
   if (m_exportDoviRpu && m_hints.codec == AV_CODEC_ID_AV1 && avpkt->pts != AV_NOPTS_VALUE)
