@@ -1322,6 +1322,9 @@ CGUIControl* CGUIControlFactory::Create(int parentID,
       static_cast<CGUIControlGroup*>(control)->SetDefaultControl(defaultControl, defaultAlways);
       static_cast<CGUIControlGroup*>(control)->SetRenderFocusedLast(renderFocusedLast);
       static_cast<CGUIControlGroupList*>(control)->SetMinSize(minWidth, minHeight);
+      bool measureButtons = false;
+      if (XMLUtils::GetBoolean(pControlNode, "measurebuttons", measureButtons))
+        static_cast<CGUIControlGroupList*>(control)->SetMeasureButtons(measureButtons);
 
       break;
     }

@@ -48,6 +48,7 @@ CGUIControlGroupList::CGUIControlGroupList(const CGUIControlGroupList& other)
     m_focusedPosition(other.m_focusedPosition),
     m_totalSize(other.m_totalSize),
     m_scroller(other.m_scroller),
+    m_measureButtons(other.m_measureButtons),
     m_useControlPositions(other.m_useControlPositions),
     m_orientation(other.m_orientation),
     m_alignment(other.m_alignment),
@@ -72,6 +73,13 @@ void CGUIControlGroupList::Process(unsigned int currentTime, CDirtyRegionList &d
     GUIPROFILER_VISIBILITY_BEGIN(control);
     control->UpdateVisibility(nullptr);
     GUIPROFILER_VISIBILITY_END(control);
+    // Size both the text and shadow rows before their first centring pass.
+    if (m_measureButtons && control->IsVisible())
+    {
+      if (auto* button = dynamic_cast<CGUIButtonControl*>(control); button && button->m_minWidth &&
+          !button->m_label.GetTextWidth())
+        button->m_label.SetText(button->m_info.GetLabel(button->GetParentID()));
+    }
   }
 
   // visibility status of some of the list items may have changed. Thus, the group list size
@@ -864,13 +872,6 @@ void CGUITabStrip::OnTabClick(const CGUIControl& tab) const
 
 void CGUITabStrip::Process(unsigned int currentTime, CDirtyRegionList& dirtyregions)
 {
-  // Resolve auto widths before centring the row, including its first frame.
-  for (auto* child : m_children)
-  {
-    if (auto* button = dynamic_cast<CGUIButtonControl*>(child); button && button->m_minWidth &&
-        !button->m_label.GetTextWidth())
-      button->m_label.SetText(button->m_info.GetLabel(button->GetParentID()));
-  }
   CGUIControlGroupList::Process(currentTime, dirtyregions);
   // Focus moves the outline only. The filled indicator follows the
   // open page, even while the user is browsing other tabs.
@@ -920,7 +921,9 @@ void CGUITabStrip::Process(unsigned int currentTime, CDirtyRegionList& dirtyregi
 
 void CGUITabStrip::Render()
 {
-  if (!m_hasIndicator)
+  // Preserve the skin's regular focus outline. Only take over painting
+  // while the white background actually crosses the labels.
+  if (!m_hasIndicator || m_current == m_target)
     return CGUIControlGroupList::Render();
 
   auto& gfx = CServiceBroker::GetWinSystem()->GetGfxContext();
@@ -937,12 +940,9 @@ void CGUITabStrip::Render()
     auto* button = dynamic_cast<CGUIButtonControl*>(child);
     const float end = pos + child->GetWidth();
     gfx.SetOrigin(m_posX + pos, m_posY);
-    if (button)
+    if (button && (!button->HasFocus() || button->GetID() == m_active))
     {
-      const bool cursor = button->HasFocus() && button->GetID() != m_active;
-      if (cursor)
-        button->m_imgFocus->Render(-1);
-      const auto ink = cursor ? CGUILabel::COLOR_FOCUSED : CGUILabel::COLOR_DISABLED;
+      const auto ink = CGUILabel::COLOR_DISABLED;
       // Split only the glyphs crossed by the moving edge so contrast is
       // correct throughout the transition, not just at its endpoints.
       auto paint = [&](float left, float right, CGUILabel::COLOR color)

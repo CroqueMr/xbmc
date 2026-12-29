@@ -66,6 +66,7 @@ public:
 
   // based on grouplist orientation pick one value as minSize;
   void SetMinSize(float minWidth, float minHeight);
+  void SetMeasureButtons(bool enabled) { m_measureButtons = enabled; }
   // shut up warning about hiding an overloaded virtual function
   using CGUIControlGroup::GetFirstFocusableControl;
 
@@ -138,6 +139,7 @@ protected:
   std::optional<int> m_lastPageControlSize;
   std::optional<int> m_lastPageControlTotalSize;
 
+  bool m_measureButtons{false};
   bool m_useControlPositions;
   ORIENTATION m_orientation;
   uint32_t m_alignment;
