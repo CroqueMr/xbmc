@@ -998,7 +998,10 @@ void CGUIDialogPlayerProcessInfo::UpdatePanelHeight()
     const float height = 108.0f + content + 16.0f;
     panel->SetHeight(height);
     panel->SetPosition(panel->GetXPosition(), GetCoordsRes().iHeight - 24.0f - height);
-    surface->SetHeight(height + 40.0f);
+    surface->SetHeight(height);
+    for (int divider = 0; divider < 2; ++divider)
+      if (auto* rule = GetControl(9640 + layout * 2 + divider))
+        rule->SetHeight(std::max(0.0f, height - 148.0f));
   }
 }
 #endif
@@ -1009,8 +1012,7 @@ bool CGUIDialogPlayerProcessInfo::OnAction(const CAction &action)
   const auto id = action.GetID();
   if (m_analyzer && (id == ACTION_MOVE_LEFT || id == ACTION_MOVE_RIGHT))
   {
-    if (!ExpandedScope())
-      m_analyzer->Move(id == ACTION_MOVE_RIGHT ? 1 : -1);
+    m_analyzer->Move(id == ACTION_MOVE_RIGHT ? 1 : -1);
     return true;
   }
   if (id == ACTION_PLAYBACK_MODE_MENU && CDVPlaybackModes::MenuEnabled())
@@ -1020,9 +1022,9 @@ bool CGUIDialogPlayerProcessInfo::OnAction(const CAction &action)
     return CDVPlaybackModes::ShowMenu();
   }
   const bool back = id == ACTION_NAV_BACK || id == ACTION_PREVIOUS_MENU;
-  if (ExpandedScope() && (back || id == ACTION_SELECT_ITEM))
+  if (ExpandedScope() && (back || id == ACTION_SELECT_ITEM || id == ACTION_MOVE_DOWN))
     return ShowScope(true, true);
-  if (AudioScope() && id == ACTION_SELECT_ITEM)
+  if (AudioScope() && (id == ACTION_SELECT_ITEM || (!ExpandedScope() && id == ACTION_MOVE_UP)))
     return ShowScope(true, true, true);
   if ((id == ACTION_SELECT_ITEM && GetProperty("DV.Enhanced").asBoolean()) || (m_analyzer && back))
     return ShowScope(!m_analyzer);

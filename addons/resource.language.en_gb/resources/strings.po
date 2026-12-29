@@ -29730,3 +29730,7 @@ msgstr ""
 msgctxt "#44838"
 msgid "R"
 msgstr ""
+
+msgctxt "#44839"
+msgid "Speaker layout"
+msgstr ""

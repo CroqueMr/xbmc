@@ -1533,6 +1533,10 @@ bool CDVPlaybackModes::ShowMenu(bool settingsMenu)
 #endif
     dialog->SetUseDetails(true);
     const auto pendingReason = strings.Get(41142);
+    CB1::ToneCurves::Snapshot menuProfiles;
+    const bool profilesEnabled = !settingsMenu && settings->GetBool("dvbridge.studio") &&
+        DVBRIDGE::ProcessingTweaksEnabled() &&
+        CB1::ToneCurves::Library(CB1::ToneCurves::ProfileFile()).Read(menuProfiles);
     const auto makeRow = [&](const IntegerSettingOption& option,
                              const VideoProcessingInfo& presented) {
       const auto& choice = choices[option.value];
@@ -1544,7 +1548,8 @@ bool CDVPlaybackModes::ShowMenu(bool settingsMenu)
       item.SetLabel2(option.label2);
       for(const auto& [name,value] : option.properties) item.SetProperty(name,value);
       const auto circuit = MenuCurve(choice);
-      const bool curveAvailable = circuit && (CurveCircuitAvailable(*circuit) || adaptiveAvailable(*circuit));
+      const bool customAvailable = circuit && CurveCircuitAvailable(*circuit);
+      const bool curveAvailable = customAvailable || (circuit && adaptiveAvailable(*circuit));
       const bool managedAvailable = !circuit || !ManagedOnly(*circuit) || curveAvailable;
       const bool disabled = item.GetProperty("disabled").asBoolean() || !managedAvailable;
       if (!managedAvailable)
@@ -1565,7 +1570,17 @@ bool CDVPlaybackModes::ShowMenu(bool settingsMenu)
               (active ? presented.output.target : 0) : CurveTarget(*circuit, preferences);
           const bool known = CB1::ToneCurves::ValidTarget(
               CB1::ToneCurves::Describe(*circuit)->route, target);
-          item.SetProperty("CB1.HasCurves", known);
+          bool hasProfile = false;
+          if (known && profilesEnabled && customAvailable && !PresetOnly(*circuit))
+          {
+            const auto output = ReadCurveTarget(*circuit, preferences, active);
+            hasProfile = std::ranges::any_of(menuProfiles.curves, [&](const auto& curve) {
+              return curve.route == CB1::ToneCurves::Describe(*circuit)->route &&
+                     CB1::ToneCurves::SupportsProcessing(*circuit, curve) &&
+                     FitsMenuProfile(*circuit, curve, output);
+            });
+          }
+          item.SetProperty("CB1.HasCurves", hasProfile);
           if (!known)
             item.SetLabel2(strings.Get(42634));
         }

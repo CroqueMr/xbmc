@@ -62,7 +62,7 @@ struct History
     uint32_t id{};
     unsigned sampled{};
     Peak peak;
-    std::array<Position, 11> path{};
+    std::array<Position, 48> path{};
     size_t size{};
 
     void Update(unsigned time, const OrenderObject& object)
@@ -79,7 +79,7 @@ struct History
         size = 0;
       }
       peak.Update(time, object.peak);
-      if (!size || time - sampled >= 225)
+      if (!size || time - sampled >= 70)
       {
         if (size == path.size())
         {

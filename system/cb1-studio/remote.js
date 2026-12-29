@@ -170,6 +170,7 @@ async function studioAudio(payload) {
 // Kodi accepts one GUI request at a time, including the periodic player read.
 let ownerTail = Promise.resolve();
 function api(op, args = {}) {
+  if (op === 'playback') nextFullState = 0;
   const request = {version:1,op,...args};
   if (op === 'remoteService') return post(request);
   const next = ownerTail.then(() => {
@@ -196,7 +197,7 @@ const labels = {
 };
 const hasRenderer = () => state.omniphony && !!player.audio?.length;
 const tools = () => `<div class="tools">${button('info',hasRenderer() ? 'info' : 'infoTV',labels.info,true)}${
-  button('quick',hasRenderer() ? 'swap' : 'quick',labels.quick,true)}${button('analyzer','analyzer',labels.analyzer,t('Analyzer','Analyseur'))}${
+  button('quick','swap',labels.quick,true)}${button('analyzer','analyzer',labels.analyzer,t('Analyzer','Analyseur'))}${
   button('omniphony','omniphony',labels.omniphony,true)}</div>`;
 const wheel = () => `<div class="wheel" role="group" aria-label="Kodi">
   ${['up','right','down','left'].map((key,i) => button(key,key,t(
@@ -836,9 +837,8 @@ async function action(key) {
   else if (type === 'audio' || type === 'subs') await playback(type === 'audio' ? 'audio' : 'subtitle',+index);
   else if (key === 'subOff') await playback('subtitleEnabled',false);
   else if (['info','analyzer','omniphony','quick'].includes(key) && state.omniphony) {
-    const target = state.overlay === key ? 'closed' : key;
+    const target = (state.overlay === key || (state.overlay === 'compact' && key === 'analyzer')) ? 'closed' : key;
     await native('overlay',target);
-    state.overlay = target === 'closed' ? '' : target;
   } else await native(key);
   schedule(120);
 }
@@ -917,6 +917,7 @@ $('dialog header').addEventListener('pointerup', event => {
   drag = null;
 });
 
+let nextFullState = 0;
 function schedule(delay) {
   clearTimeout(timer);
   if (!active || document.hidden) return;
@@ -928,9 +929,14 @@ async function poll() {
   updating = true;
   queuedDelay = undefined;
   try {
-    const data = await api('remoteState');
+    const transport = player.playing && !screen && performance.now()<nextFullState;
+    const data = await api('remoteState',transport ? {serial:player.serial,transportOnly:true} : {});
     if (!active || document.hidden || !data) return;
     sampledAt = performance.now();
+    if (data.player.transportOnly) {
+      if (data.player.serial !== player.serial) { nextFullState = 0; return; }
+      data.player = {...player,...data.player};
+    } else nextFullState = sampledAt+3000;
     const old = player, hadRenderer = hasRenderer();
     state = data;
     const palette = ['Vert', 'Ink', 'Altair', 'Frost', 'Boreal'][data.palette] || 'Ink';
@@ -976,11 +982,12 @@ async function poll() {
   } finally {
     updating = false;
     const interactive = tv.pending || screen === 'keyboard' || screen === 'tracks' || performance.now()<openingUntil;
-    const delay = !player.playing ? 5000 : player.paused ? 4000 : 3000;
+    const delay = player.playing ? 320 : 1500;
     schedule(queuedDelay ?? (main.inert ? 3000 : interactive ? 1000 : delay));
   }
 }
 function start() {
+  nextFullState = 0;
   nextTV = 0;
   schedule(0);
 }

@@ -1204,3 +1204,23 @@ for (const locale of ['fr_fr','fr_ca']) {
   for (const [label, translated] of Object.entries(omniFrench))
     studioTranslations[locale][label] ??= translated;
 }
+
+for (const [locale, text] of Object.entries({
+  "de_de": "Bild, Audioverarbeitung und Raumkorrektur anpassen.",
+  "fr_fr": "Ajustez l’image, le traitement audio et la correction acoustique de la pièce.",
+  "es_es": "Ajusta la imagen, el procesamiento de audio y la corrección acústica de la sala.",
+  "it_it": "Regola immagine, elaborazione audio e correzione acustica della stanza.",
+  "ja_jp": "映像、音声処理、室内音響補正を調整できます。",
+  "ko_kr": "화질, 오디오 처리 및 실내 음향 보정을 조정하세요.",
+  "nl_nl": "Stel beeld, audioverwerking en ruimtecorrectie in.",
+  "pl_pl": "Dostosuj obraz, przetwarzanie dźwięku i korekcję akustyki pomieszczenia.",
+  "pt_br": "Ajuste a imagem, o processamento de áudio e a correção acústica da sala.",
+  "pt_pt": "Ajuste a imagem, o processamento de áudio e a correção acústica da sala.",
+  "ru_ru": "Настройте изображение, обработку звука и коррекцию акустики помещения.",
+  "tr_tr": "Görüntüyü, ses işlemeyi ve oda düzeltmesini ayarlayın.",
+  "hu_hu": "A kép, a hangfeldolgozás és a szobakorrekció beállítása.",
+  "zh_cn": "调整画面、音频处理和房间声学校正。",
+  "zh_tw": "調整畫面、音訊處理與空間聲學校正。",
+  "fr_ca": "Ajustez l’image, le traitement audio et la correction acoustique de la pièce."
+}))
+  studioTranslations[locale]["Fine-tune your picture, audio processing and room correction."] = text;

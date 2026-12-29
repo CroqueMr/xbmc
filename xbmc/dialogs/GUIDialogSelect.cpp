@@ -184,6 +184,9 @@ void CGUIDialogSelect::FrameMove()
   if (m_audioCircuits)
   {
     RefreshPlaybackAudio();
+    const bool profiles = CanSwitchPlaybackProfiles();
+    if (GetProperty("CB1.SwitchProfiles").asBoolean() != profiles)
+      SetProperty("CB1.SwitchProfiles", profiles);
     return;
   }
   if (!m_cb1ShowingUpscalers && m_playbackRefresh && m_playbackRefresh(*m_vecList))

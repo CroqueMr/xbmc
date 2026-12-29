@@ -89,7 +89,8 @@ struct Panel
 #ifdef CB1_HAS_OMNIPHONY
   void Audio(const KODI::AUDIO::OMNIPHONY::Snapshot& scene,
              const KODI::AUDIO::OMNIPHONY::History& history,
-             const KODI::AUDIO::OMNIPHONY::Signal& signal);
+             const KODI::AUDIO::OMNIPHONY::Signal& signal,
+             bool layoutView);
 #endif
   std::vector<uint32_t> pixels = std::vector<uint32_t>(width * height);
   std::vector<uint16_t> exposure;
@@ -831,6 +832,67 @@ struct Room
     Face({v[4], v[5], v[6], v[7]}, edge, edge, 1);
   }
 
+  void Layout(const KODI::AUDIO::OMNIPHONY::Snapshot& scene, float center) const
+  {
+    using namespace KODI::AUDIO::OMNIPHONY;
+    const auto at = [center](float x, float y) { return Position{center + x, 388 + y, 0}; };
+    const auto ellipse = [&](float rx, float ry, float opacity, bool dashed)
+    {
+      Position last = at(rx, 0);
+      for (int i = 1; i <= 192; ++i)
+      {
+        const float angle = i * std::numbers::pi_v<float> / 96;
+        const auto next = at(rx * std::cos(angle), ry * std::sin(angle));
+        if (!dashed || i % 2)
+          Stroke(last, next, 0x98c2e3, opacity);
+        last = next;
+      }
+    };
+    ellipse(248, 154, .36f, false);
+    ellipse(164, 105, .33f, true);
+    ellipse(86, 57, .25f, false);
+    Stroke(at(-301, 0), at(301, 0), 0x98c2e3, .45f, 3);
+    Stroke(at(0, -180), at(0, 185), 0x98c2e3, .45f, 3);
+    for (int i = 0; i < 3; ++i)
+      Stroke(at(-96, -205 + i), at(96, -205 + i), muted, .9f);
+    struct Speaker { uint8_t label; float x; float y; };
+    constexpr std::array<Speaker, 8> layout{{
+        {0, -170, -136}, {2, 0, -154}, {1, 170, -136}, {3, 267, -136},
+        {4, -246, 32}, {5, 246, 32}, {14, -139, 141}, {15, 139, 141}}};
+    for (const auto& speaker : layout)
+    {
+      const auto end = scene.labels.begin() + scene.channels;
+      const auto found = std::find(scene.labels.begin(), end, speaker.label);
+      // The headphone meters are stereo, not per-virtual-speaker measurements.
+      const bool virtualBus = scene.active == BINAURAL;
+      if (!virtualBus && found == end)
+        continue;
+      const float level = virtualBus ? 0.f :
+          1.f + Level(scene.levels[found - scene.labels.begin()]) / 60.f;
+      const auto p = at(speaker.x, speaker.y);
+      if (speaker.label != 3)
+        Stroke(at(0, 0), p, accent, .35f + .5f * level, 4);
+      Dot(p, 32 + 28 * level, accent, .58f * level, true);
+      Dot(p, 25 + 4 * level, virtualBus ? muted : accent, .58f + .4f * level);
+      Dot(p, 23 + 4 * level, Mix(0x102034, accent, .35f * level));
+      panel.LabelAt(p.x, p.y, channels[speaker.label], white, XBFONT_CENTER_X, "CB1.InfoCaption");
+    }
+    Dot(at(0, 0), 43, accent, .55f);
+    Dot(at(0, 0), 41.5f, 0x112235);
+    Dot(at(0, -9), 10.5f, white);
+    Dot(at(0, -9), 7.5f, 0x112235);
+    for (int x = -18; x < 18; ++x)
+    {
+      const auto shoulder = [&](float dx) {
+        return at(dx, 18.f - 12.f * std::sqrt(1.f - dx * dx / 324.f));
+      };
+      Dot(shoulder(x), 1.65f, white);
+      Stroke(shoulder(x), shoulder(x + 1), white, 1.f);
+    }
+    Stroke(at(-18, 18), at(18, 18), white, .9f);
+    Face({at(0, -51), at(7, -41), at(0, -42), at(-7, -41)}, accent, accent, 1);
+  }
+
   void Draw(const KODI::AUDIO::OMNIPHONY::Snapshot& scene,
             const KODI::AUDIO::OMNIPHONY::History& history) const
   {
@@ -873,7 +935,17 @@ struct Room
       {
         const auto a = Object(trail.path[j]);
         const auto b = j + 1 == trail.size ? point : Object(trail.path[j + 1]);
-        Stroke(a, b, c, .63f * (j + 1) / trail.path.size());
+        const auto dx = b.x - a.x, dy = b.y - a.y;
+        if (dx * dx + dy * dy < .25f)
+          continue;
+        const float strength = float(j + 1) / trail.size;
+        const Position edge = std::abs(dx) > std::abs(dy) ? Position{0, 1, 0} : Position{1, 0, 0};
+        for (int k = big ? -2 : -1; k <= (big ? 2 : 1); ++k)
+        {
+          const float alpha = k == 0 ? .98f : std::abs(k) == 1 ? .45f : .14f;
+          Stroke({a.x + k * edge.x, a.y + k * edge.y, 0},
+                 {b.x + k * edge.x, b.y + k * edge.y, 0}, c, strength * alpha);
+        }
       }
       *last++ = {point, Actor::OBJECT, i};
     }
@@ -888,7 +960,7 @@ struct Room
       else
       {
         const auto& o = scene.objects[it->index];
-        const float radius = big ? std::max(3.7f, 9.26f + .14f * Level(o.peak))
+        const float radius = big ? std::max(5.1f, 10.1f + .115f * Level(o.peak))
                                  : std::max(2.35f, 4.41f + Level(o.peak) / 24);
         Ball(it->point, radius, colours[o.id % colours.size()]);
       }
@@ -898,7 +970,8 @@ struct Room
 
 void Panel::Audio(const KODI::AUDIO::OMNIPHONY::Snapshot& scene,
                   const KODI::AUDIO::OMNIPHONY::History& history,
-                  const KODI::AUDIO::OMNIPHONY::Signal& signal)
+                  const KODI::AUDIO::OMNIPHONY::Signal& signal,
+                  bool layoutView)
 {
   using namespace KODI::AUDIO::OMNIPHONY;
   const bool big = rows != height;
@@ -911,6 +984,23 @@ void Panel::Audio(const KODI::AUDIO::OMNIPHONY::Snapshot& scene,
     heading.Update("");
     LabelAt(91, 46, "Omniphony", white, 0, "CB1.InfoHero");
     Line(40, 91, width - 40, 91, grid);
+    if (scene.active)
+    {
+      constexpr std::array<unsigned, 2> views{44810, 44839};
+      const int span = std::max({200, TextWidth(Text(views[0]), "CB1.AnalyzerTab") + 48,
+                                 TextWidth(Text(views[1]), "CB1.AnalyzerTab") + 48});
+      Title(width / 2 - span - 8, 45, "‹", muted, XBFONT_RIGHT);
+      for (int i = 0; i < 2; ++i)
+      {
+        const int x = width / 2 + (i - 1) * span;
+        const bool selected = i == int(layoutView);
+        LabelAt(x + span / 2, 46, Text(views[i]), selected ? accent : muted, XBFONT_CENTER_X,
+                "CB1.AnalyzerTab");
+        if (selected)
+          for (int y = 89; y <= 91; ++y)
+            Line(x + 10, y, x + span - 10, y, accent);
+      }
+    }
     Line(298, 30, 298, 60, grid);
     Title(325, 46, Text(!scene.active ? 44802 : headphones ? 44821 : 44813), muted);
     Title(width-40, 46, signal.output, accent, XBFONT_RIGHT);
@@ -952,7 +1042,11 @@ void Panel::Audio(const KODI::AUDIO::OMNIPHONY::Snapshot& scene,
   const int margin = big ? 35 : 27;
   Line(objX - margin, head - 22, objX - margin, bottom, grid);
   Line(speakerX - margin, head - 22, speakerX - margin, big ? 380 : bottom, grid);
-  section(big ? 40 : 393, head, Text(big && headphones ? 44835 : 44810));
+  if (big && layoutView)
+    section(40, head, headphones ? Text(44835) + " 7.1" :
+        Text(44813) + (scene.channels == 8 ? " 7.1" : " 5.1"));
+  else
+    section(big ? 40 : 393, head, Text(big && headphones ? 44835 : 44810));
   const auto& objectsLabel = Text(count == 1 ? 44834 : 44811);
   if (big)
     LabelAt(objX - 69, head, std::to_string(count) + " " + objectsLabel, accent, XBFONT_RIGHT,
@@ -963,7 +1057,10 @@ void Panel::Audio(const KODI::AUDIO::OMNIPHONY::Snapshot& scene,
     LabelAt(393, 195, objectsLabel);
   }
   const Room room{*this, big, dense ? 33 : 0, accent};
-  room.Draw(scene, history);
+  if (big && layoutView)
+    room.Layout(scene, (40 + objX - 70) / 2);
+  else
+    room.Draw(scene, history);
 
   const auto value = [](float v)
   {
@@ -1260,6 +1357,7 @@ struct CVideoAnalyzerPanel::View
   unsigned next{};
   Tab tab{Overview};
   bool expanded{};
+  bool layoutView{};
 #ifdef CB1_HAS_OMNIPHONY
   KODI::AUDIO::OMNIPHONY::History audioHistory;
   KODI::AUDIO::OMNIPHONY::Signal signal;
@@ -1276,6 +1374,12 @@ CVideoAnalyzerPanel::~CVideoAnalyzerPanel() = default;
 
 void CVideoAnalyzerPanel::Move(int step)
 {
+  if (m_view->expanded)
+  {
+    m_view->layoutView = !m_view->layoutView;
+    m_view->next = 0;
+    return;
+  }
   const int count = TabCount();
   m_view->tab = static_cast<Tab>((m_view->tab + count + step) % count);
   m_view->next = 0;
@@ -1294,6 +1398,7 @@ void CVideoAnalyzerPanel::Select(bool audio, bool expanded)
   if (expanded != v.expanded)
   {
     v.expanded = expanded;
+    v.layoutView = false;
     v.texture.reset();
     v.panel.Resize(expanded ? 634 : height);
   }
@@ -1317,7 +1422,7 @@ bool CVideoAnalyzerPanel::Update(unsigned int time)
     v.audioHistory.Update(scene, time);
     // A 50 ms gate skips every other update at film rates.
     v.next = time + (scene.active ? 32 : 50);
-    v.panel.Audio(scene, v.audioHistory, v.signal);
+    v.panel.Audio(scene, v.audioHistory, v.signal, v.layoutView);
     v.dirty = true;
     return true;
   }

@@ -219,12 +219,21 @@ Json Capture(bool framePeak, bool fastPreview)
     response["dynamicPeakNits"] = result.dynamicPeak;
   return response;
 }
-Json PlayerState(bool remote = false)
+Json PlayerState(bool remote = false, uint64_t transportSerial = 0)
 {
   const auto player=CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
   if(!player || !player->IsPlayingVideo() || player->GetCurrentPlayer()!="VideoPlayer" || player->CurvePreviewToken())
     return {{"playing",false}};
   const auto serial=player->PlaybackOpenSerial();
+  if (remote && transportSerial && transportSerial == serial)
+  {
+    // A transport refresh does not need to enumerate tracks and chapters again.
+    const bool menu = player->IsInMenu();
+    return {{"playing",true},{"serial",serial},{"transportOnly",true},
+            {"paused",player->IsPausedPlayback()},{"time",player->GetTime()/1000.0},
+            {"duration",player->GetTotalTime()/1000.0},{"canPause",!menu && player->CanPause()},
+            {"canSeek",!menu && player->CanSeek()}};
+  }
   Json audio=Json::array(),subs=Json::array();
   for(int i=0;i<std::min(64,player->GetAudioStreamCount());++i)
   {
@@ -762,8 +771,9 @@ Json Dispatch(const Json& request)
 {
   const auto op=request.value("op",std::string{});
   if (op == "remoteState")
-    return OnNativeOwner([] {
-      auto state = CB1::Studio::RemoteState(PlayerState(true));
+    return OnNativeOwner([serial = request.value("transportOnly", false) ?
+                                       request.value("serial", uint64_t{}) : uint64_t{}] {
+      auto state = CB1::Studio::RemoteState(PlayerState(true, serial));
       state["palette"] = StudioPalette();
       return state;
     });
