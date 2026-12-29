@@ -18,7 +18,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: CroqueMr/libplacebo
-          ref: 720907397655558eb414a03d8d5f2ea887fc38b8
+          ref: 809ed7be4618a3d64962ff930cf8c2916c7db1d8
           path: placebo
           persist-credentials: false
       - run: |

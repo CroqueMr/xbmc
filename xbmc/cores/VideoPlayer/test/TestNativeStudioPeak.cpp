@@ -85,3 +85,30 @@ TEST(TestNativeStudioPeak, MissingPixelsAreNotBlack)
 {
   EXPECT_LT(DecodeNativeStudioPeak({}, {NativeCurveDomain::Pq2020, true, 0, 1}), 0);
 }
+
+TEST(TestNativeStudioPeak, AdaptiveAdvancesBetweenSamplesAndFreezesOnRedraw)
+{
+  NativeAdaptiveTransition transition;
+  pl_cb1_hdr_mapping base{};
+  base.mode = PL_CB1_BASE_DYNAMIC_ADAPTIVE_HDR;
+  base.target_peak = 2000;
+  base.dynamic.fallback_peak = 1000;
+  base.dynamic.strength = 1;
+  transition.Advance(base, 0);
+  EXPECT_EQ(transition.Curve(), nullptr);
+  base.source_peak = 1000;
+  transition.Advance(base, 1.0 / 24);
+  ASSERT_NE(transition.Curve(), nullptr);
+  const auto first = pl_cb1_adaptive_sample(transition.Curve(), 500);
+  const auto revision = transition.Revision();
+  transition.Advance(base, 1.0 / 24);
+  EXPECT_EQ(transition.Revision(), revision);
+  EXPECT_FLOAT_EQ(pl_cb1_adaptive_sample(transition.Curve(), 500), first);
+  transition.Advance(base, 2.0 / 24);
+  EXPECT_NE(transition.Revision(), revision);
+  EXPECT_GT(pl_cb1_adaptive_sample(transition.Curve(), 500), first);
+  transition.Reset();
+  transition.Advance(base, 10);
+  EXPECT_EQ(transition.Revision(), 0u);
+  EXPECT_EQ(transition.Curve(), nullptr);
+}

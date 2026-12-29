@@ -379,6 +379,7 @@ void NativeDynamicPeak::Reset()
     glDeleteBuffers(1, &m_buffer);
   m_fence = nullptr;
   m_buffer = 0;
+  m_adaptive.Reset();
   m_scene = m_presentedScene = {};
   m_ready.clear();
   m_pending = m_current = {};

@@ -1536,7 +1536,7 @@ const pl_frame* CDVBridgeGLES::Context::CorrectHDR10AI(const Layer& base,
       State::AICurveSnapshot{base.binding,base.sourceInfo.informationGeneration,base.sourceSerial,base.pts} :
       *m_state->aiPresentedScene;
   const auto* corrected=cb1_hdr10_ai_curve_render_frame(&m_state->aiCurveScratch,
-      m_state->gl->gpu,&source,chroma,curve,&snapshot.scene,m_state->aiSceneEpoch,needsSample);
+      m_state->gl->gpu,&source,chroma,curve,&snapshot.scene,m_state->aiSceneEpoch,needsSample,base.pts);
   if (!corrected)
     return nullptr;
   if (needsSample)
