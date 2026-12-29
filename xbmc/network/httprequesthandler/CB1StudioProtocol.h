@@ -97,12 +97,12 @@ inline bool DecodeRequestIdentifiers(Json& request)
     if (!request.contains("action") || !request.at("action").is_string())
       return false;
     const auto& action=request.at("action");
-    if (action=="scan")
+    if (action=="scan" || action=="resume")
       return request.size()==3;
     if (!request.contains("job") || !request.at("job").is_string() ||
         request.at("job").get_ref<const std::string&>().size()>20)
       return false;
-    if (action=="poll" || action=="cancel")
+    if (action=="poll" || action=="cancel" || action=="done")
       return request.size()==4;
     if (action=="prepare")
       return request.size()==7 && request.contains("input") && request.at("input").is_string() &&

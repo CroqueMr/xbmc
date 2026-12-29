@@ -1126,7 +1126,8 @@ void CApplication::Render()
 bool CApplication::OnAction(const CAction &action)
 {
 #ifdef CB1_HAS_COMPANION
-  if (action.GetID() == ACTION_STOP && KODI::AUDIO::OMNIPHONY::Calibration::Cancel())
+  if (action.GetID() == ACTION_STOP && KODI::AUDIO::OMNIPHONY::Calibration::Cancel() &&
+      !GetComponent<CApplicationPlayer>()->IsPlaying())
     return true;
 #endif
   // special case for switching between GUI & fullscreen mode.

@@ -14,6 +14,8 @@
 #include "cores/AudioEngine/Utils/AEStreamData.h"
 #include "filesystem/SpecialProtocol.h"
 #include "utils/log.h"
+#include "settings/Settings.h"
+#include "settings/SettingsComponent.h"
 
 #include <fcntl.h>
 #include <poll.h>
@@ -177,13 +179,35 @@ bool Route(const Plan& plan)
          plan.epoch==AE::Measurement::epoch;
 }
 
-bool Ready(const Plan& plan)
+// ActiveAE may run the idle GUI in stereo. Bind consent to the actual
+// opened device, then check the full channel map on the dedicated stream.
+std::string IdleDevice(unsigned channels)
+{
+  const auto layout=CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(
+      CSettings::SETTING_AUDIOOUTPUT_CHANNELS);
+  if (!((layout==AE_CH_LAYOUT_5_1 && channels==6) || (layout==AE_CH_LAYOUT_7_1 && channels==8)))
+    return {};
+  AE::SinkInfo current;
+  auto* engine=CServiceBroker::GetActiveAE();
+  if (!engine || !engine->GetCurrentSinkInfo(current) || current.mode!=AE::SinkMode::PCM ||
+      current.device.empty() || current.device=="Default")
+    return {};
+  return current.device;
+}
+
+bool SameSetup(const Plan& plan)
 {
   const auto player=CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
+  return player && !player->IsPlaying() && !plan.device.empty() && !plan.base.empty() &&
+         plan.base==CSpecialProtocol::TranslatePath("special://profile/") &&
+         IdleDevice(plan.count)==plan.device;
+}
+
+bool Ready(const Plan& plan)
+{
   auto* engine=CServiceBroker::GetActiveAE();
-  return engine && !engine->IsMuted() && plan.volume>0 && engine->GetVolume()==plan.volume &&
-         player && !player->IsPlaying() && !plan.device.empty() && !plan.base.empty() &&
-         plan.base==CSpecialProtocol::TranslatePath("special://profile/") && Route(plan);
+  return SameSetup(plan) && engine && !engine->IsMuted() && plan.volume>0 &&
+         engine->GetVolume()==plan.volume && plan.epoch==AE::Measurement::epoch;
 }
 
 bool Revisions(const Plan& plan)
@@ -350,7 +374,7 @@ bool Run(const Plan& plan,Json& state,Json& bank)
     return false;
 
   AE::Measurement::Lease lease;
-  if (!lease.held || !Watch(plan) || !Route(plan) || !Revisions(plan))
+  if (!lease.held || !Watch(plan) || !Revisions(plan))
     return false;
   auto* engine=CServiceBroker::GetActiveAE();
   AEAudioFormat format;
@@ -366,7 +390,11 @@ bool Run(const Plan& plan,Json& state,Json& bank)
   Sink sink{engine->MakeStream(format,AESTREAM_MEASUREMENT)};
   if (!sink.stream || !engine->ConfirmSinkConfiguration() || !Watch(plan) || !Route(plan))
     return false;
-  AE::Measurement::running=true;
+  AE::SinkInfo confirmed;
+  if (!engine->GetCurrentSinkInfo(confirmed) || confirmed.device!=plan.device ||
+      confirmed.format.m_sampleRate!=48000 || confirmed.mode!=AE::SinkMode::PCM)
+    return false;
+  AE::Measurement::Arm(plan.device,confirmed.format,plan.epoch);
   std::vector<std::string> args{"host-alignment","--device",plan.mic,"--channel",
     std::to_string(plan.input),"--directory",take.string()};
   if (plan.calibrated)
@@ -402,10 +430,16 @@ bool Run(const Plan& plan,Json& state,Json& bank)
     if (now>=due)
     {
       if (now-due>100ms)
+      {
+        state={{"phase","refused"},{"reason","timing"}};
         return false;
+      }
       const double delay=sink.stream->GetDelay();
       if (!std::isfinite(delay) || delay>0.38 || delay< -0.02)
+      {
+        state={{"phase","refused"},{"reason","timing"}};
         return false;
+      }
       if (!pending && delay>0.18)
         due=now+4ms;
       else if (pending || sink.stream->GetSpace())
@@ -527,6 +561,8 @@ void Work(bool scan,Plan plan)
                            plan.epoch!=AE::Measurement::epoch ? "changed" : "failed"}};
   CLog::Log(LOGINFO,"CB1 Omniphony: calibration {} channels={} state={}",
             task.serial,plan.count,state.value("phase","unknown"));
+  if (!ok || task.stop)
+    task.previous={};
   task.info=std::move(state);
   task.bank=ok && !task.stop ? std::move(bank) : Json{};
   task.busy=false;
@@ -572,6 +608,8 @@ bool Cancel()
   if (!task.busy)
     return false;
   task.stop=true;
+  if (AE::Measurement::reserved)
+    AE::Measurement::Invalidate();
   return true;
 }
 
@@ -592,9 +630,27 @@ Json Request(const Json& request, const std::string& owner)
   const auto action=request.at("action").get<std::string>();
   if (owner.empty() || task.shutdown || !MeasurementSession::Supported())
     return Failure("audio-unavailable");
+  if (!task.busy && Clock::now()>task.expires)
+  {
+    task.bank={};
+    task.previous={};
+    task.owner.clear();
+    task.plan={};
+    task.info={};
+  }
+  if (action=="resume")
+  {
+    if (owner==task.owner && !task.busy && Clock::now()<task.expires &&
+        task.info.value("phase","")=="saved" &&
+        task.plan.base==CSpecialProtocol::TranslatePath("special://profile/"))
+      return Snapshot();
+    return {{"ok",true},{"phase","idle"},{"version",1}};
+  }
   if (action=="scan")
   {
-    if (task.busy || (!task.owner.empty() && owner!=task.owner && Clock::now()<task.expires))
+    if (task.busy || (!task.owner.empty() && Clock::now()<task.expires &&
+        (task.info.value("phase","")=="saved" || (owner!=task.owner &&
+        (task.info.value("phase","")=="armed" || task.info.value("phase","")=="review")))))
       return Failure("busy");
     task.owner=owner;
     task.bank={};
@@ -606,17 +662,32 @@ Json Request(const Json& request, const std::string& owner)
   }
   if (owner!=task.owner || request.at("job")!=std::to_string(task.serial))
     return Failure("stale");
-  if (action=="cancel")
+  if (action=="cancel" || action=="done")
   {
-    task.stop=true;
+    if (task.info.value("phase","")=="saved" && action!="done")
+      return Snapshot();
+    Cancel();
     task.bank={};
     task.owner.clear();
+    task.previous={};
     task.info={{"phase","cancelled"}};
     return Snapshot();
   }
   if (action=="poll" && task.busy)
   {
-    task.heartbeat=Now();
+    if (!task.plan.base.empty() &&
+        task.plan.base!=CSpecialProtocol::TranslatePath("special://profile/"))
+    {
+      Cancel();
+      return Failure("stale");
+    }
+    const auto now=Now();
+    if (now-task.heartbeat>=2500)
+    {
+      Cancel();
+      return Failure("expired");
+    }
+    task.heartbeat=now;
     return Snapshot();
   }
   if (task.busy || Clock::now()>task.expires)
@@ -632,7 +703,7 @@ Json Request(const Json& request, const std::string& owner)
     p.input=request.at("channel").get<unsigned>();
     p.count=request.at("channels").get<unsigned>();
     p.epoch=AE::Measurement::epoch;
-    p.device=SpeakerDevice(p.count);
+    p.device=IdleDevice(p.count);
     auto* engine=CServiceBroker::GetActiveAE();
     if (!engine || !task.info.at("devices").contains(p.mic) ||
         task.info.at("devices").at(p.mic)<p.input)
@@ -669,7 +740,7 @@ Json Request(const Json& request, const std::string& owner)
   if ((action=="apply" && phase=="review") || (action=="restore" && phase=="saved"))
   {
     auto& p=task.plan;
-    if (!Ready(p))
+    if (!SameSetup(p) || (action=="apply" && p.epoch!=AE::Measurement::epoch))
       return Failure("check-output");
     std::lock_guard fileLock(ROOM::writeLock);
     if (!Revisions(p))
@@ -679,7 +750,8 @@ Json Request(const Json& request, const std::string& owner)
     if (!ROOM::StoreLocked(p.base,p.count,next))
       return Failure("invalid-or-stale-room");
     ++p.existing;
-    task.info={{"phase",action=="apply" ? "saved" : "restored"}};
+    task.expires=Clock::now()+15min;
+    task.info={{"phase",action=="apply" ? "saved" : "restored"},{"channels",p.count}};
     task.bank={};
     return Snapshot();
   }

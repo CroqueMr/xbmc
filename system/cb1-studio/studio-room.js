@@ -137,23 +137,24 @@ window.CB1Correction=(()=>{
     guide.append(intro,pickMeasure,measurements);
     const session=node('div','','om-acoustic');
     const capture=button('Measure with microphone',()=>send('scan'));
-    const stop=button('Cancel',()=>endSession());
+    const stop=button('Cancel',()=>endSession('',false,screen==='saved'));
+    let previousCurves=null,previousChart=0;
     guide.append(capture,session);
-    let active=false,job='',sequence=0,clock=0,screen='',savedWarning='',visible=false;
+    let waiting=false,active=false,job='',sequence=0,clock=0,screen='',savedWarning='',visible=false;
     const restricted=()=>!!bank?.alignment;
     const activePage=()=>live&&visible&&!document.hidden&&el.isConnected&&el.getClientRects().length!==0;
-    function endSession(reason=''){
+    function endSession(reason='',keepUndo=false,done=false){
       ++sequence;
       clearTimeout(clock);
-      if(job)api('omniMeasure',{action:'cancel',job}).catch(()=>{});
-      if(screen==='review')companion={};
-      job='';active=false;screen='';
+      if(job&&!(keepUndo&&screen==='saved'))api('omniMeasure',{action:done?'done':'cancel',job}).catch(()=>{});
+      if(screen==='review'&&previousCurves){companion=previousCurves;chart=previousChart;previousCurves=null;}
+      job='';waiting=false;active=false;screen='';
       session.replaceChildren();
       if(reason)session.append(node('p',t(reason)));
       if(live)refresh();
     }
     function onHide(){
-      if(active&&!activePage())endSession('Measurement stopped.');
+      if(active&&!activePage()&&screen!=='saved'&&screen!=='review')endSession('Measurement stopped.');
     }
     const fail={
       'invalid-input':'Select an available microphone input.',
@@ -165,28 +166,42 @@ window.CB1Correction=(()=>{
     };
     document.addEventListener('visibilitychange',onHide);
     async function send(action,args={}){
-      if(!activePage()||busy||dirty)return;
+      if(!activePage()||busy||dirty||waiting)return;
+      if(action==='scan'&&active)return;
+      waiting=true;
       const key=++sequence;
       clearTimeout(clock);
       if(action==='scan'){
-        if(active)return;
-        active=true;controls();savedWarning='';
+        active=true;screen='scanning';controls();savedWarning='';
         session.replaceChildren(node('p',t('Looking for microphones…')),stop);
       }
       try{
         const data=await api('omniMeasure',{action,...job?{job}:{},...args});
-        if(key!==sequence||!activePage()){
-          if(data.job&&!job)api('omniMeasure',{action:'cancel',job:data.job}).catch(()=>{});
+        if(key!==sequence||(!activePage()&&!['saved','restored'].includes(data.phase))){
+          if(data.job&&!job&&data.phase!=='saved')api('omniMeasure',{action:'cancel',job:data.job}).catch(()=>{});
           return;
         }
-        job=data.job;
+        job=data.job;waiting=false;
         if(!job||!data.phase)throw Error();
         showStep(data);
         if(['scanning','starting','recording'].includes(data.phase))
           clock=setTimeout(()=>send('poll'),450);
       }catch(e){
-        if(key===sequence)endSession(fail[e.message]||'Measurement unavailable. Check Kodi and the audio output.');
-      }
+        if(key!==sequence)return;
+        waiting=false;
+        if(action==='apply'||action==='restore'){
+          try{
+            const last=await api('omniMeasure',{action:'resume'});
+            if(key!==sequence)return;
+            if(action==='apply'&&last.phase==='saved'&&last.job===job){showStep(last);return;}
+            if(action==='restore'&&last.phase==='idle'){endSession(t('Reloading the current correction.'));load(count);return;}
+          }catch{}
+        }
+        if(screen==='saved'){
+          session.querySelector('.om-undo-error')?.remove();
+          session.append(node('p',t(fail[e.message]||'Cannot restore the previous correction.'),'om-undo-error'));
+        }else endSession(fail[e.message]||'Measurement unavailable. Check Kodi and the audio output.');
+      }finally{if(key===sequence)waiting=false;}
     }
     function showStep(data){
       const phase=data.phase;
@@ -206,7 +221,7 @@ window.CB1Correction=(()=>{
         return;
       }
       if(phase==='scanning')return;
-      screen=phase;
+      screen=phase;controls();
       session.replaceChildren();stop.textContent=t('Cancel');
       if(phase==='devices'){
         const inputs=Object.keys(data.devices);
@@ -230,7 +245,7 @@ window.CB1Correction=(()=>{
         line(data.input+' · '+t('Channel')+' '+data.channel+'  →  '+data.device+
              ' · '+(count===6?'5.1':'7.1')+' · 48 kHz · Kodi '+data.volume+' %');
         line(t('Place the microphone at the listening position. Two passes, −36 dBFS. Check your amplifier volume before starting.'));
-        line(t('Keep this page open. Temporary recordings are deleted after analysis. Stop in Kodi to cancel.'));
+        line(t('Confirm within 60 seconds. Keep this page open. Stop in Kodi cancels the measurement. Temporary recordings are deleted after analysis.'));
         if(!data.calibrated)line(t('No microphone calibration file. The result includes the microphone response.'));
         if(data.replace)savedWarning=t('Applying the proposal replaces every previous filter, including filters for skipped speakers.');
         const go=button('Start measurement',()=>send('start',{confirmed:true}));
@@ -256,32 +271,39 @@ window.CB1Correction=(()=>{
           rows.append(item);
         }
         session.append(rows);
+        line(t('Review and apply within 15 minutes.'));
         if(savedWarning)line(savedWarning);
-        for(const warning of issues)line(t(warning));
+        const warnings=[...issues];
+        const shown=warnings.filter(w=>!(w.startsWith('No microphone calibration: the correction')&&warnings.some(v=>v.startsWith('No microphone calibration: the treble'))) &&
+            !(w.startsWith('Designed from one position:')&&warnings.some(v=>v.startsWith('Main seat only:'))));
+        for(const warning of shown)line(t(warning));
         const group=node('div','','om-tools');
         group.append(button('Apply correction',()=>send('apply',{confirmed:true})),stop);
         session.append(group);
-        companion={};
+        previousCurves=companion;previousChart=chart;companion={};
         for(const curve of data.curves){
           if(data.targets[curve.output_id])companion[curve.output_id]={
             points:curve.curves,headroom:data.outputs.find(o=>o.output_id===curve.output_id).headroom_db
           };
         }
-        selected=Object.keys(data.targets)[0]||selected;
+        selected=Object.keys(data.targets)[0]||selected;chart=0;
         refresh();
         return;
       }
       if(phase==='saved'||phase==='restored'){
+        previousCurves=null;
         line(t(phase==='saved'?'Saved for next playback.':'Previous correction restored.'));
         if(phase==='saved'){
+          line(t('You can restore the previous correction for 15 minutes. Stop playback first.'));
           const row=node('div','','om-tools');
           stop.textContent=t('Done');
           row.append(button('Restore previous correction',()=>send('restore',{confirmed:true})),stop);session.append(row);
         }else endSession('Previous correction restored.');
+        if(data.channels){count=data.channels;layout.value=String(count);}
         load(count);
         return;
       }
-      const why={space:'Not enough temporary storage.',changed:'Audio output or volume changed.',
+      const why={timing:'The audio clock was interrupted. No correction was applied.',space:'Not enough temporary storage.',changed:'Audio output or volume changed.',
         expired:'Measurement stopped.',cancelled:'Measurement stopped.',silence:'No microphone signal. Check the input and microphone power.',
         capture:'The microphone signal was interrupted. Check the input.',clipping:'Microphone clipping. Lower the input gain.',
         qualification:'Companion declined this measurement. No correction was applied.'};
@@ -310,6 +332,9 @@ window.CB1Correction=(()=>{
       const loaded=!!bank&&!busy;
       layout.disabled=active||busy||dirty;
       capture.hidden=active;
+      buttons.hidden=active;intro.hidden=active;pickMeasure.hidden=active;actions.hidden=active;
+      space.hidden=active&&screen!=='review';
+      tabs.hidden=screen==='review';state.hidden=active;
       capture.disabled=!loaded||dirty;
       exp.hidden=restricted();
       for(const b of [start,importWav,pickMeasure,exp])b.disabled=active||!loaded;
@@ -431,12 +456,13 @@ window.CB1Correction=(()=>{
       for(const ch of channels){
         const b=button(ch,()=>{selected=ch;refresh();},'om-room-channel');
         b.setAttribute('aria-pressed',selected===ch);
-        b.append(node('span',bank.filters[ch]?t('Filter'):t('Unfiltered')));
+        b.append(node('span',screen==='review'?(companion[ch]?t('Proposed'):t('No filter')):bank.filters[ch]?t('Filter'):t('Unfiltered')));
         if(sourceData[ch])b.append(node('i','●'));
         grid.append(b);
       }
-      const raw=bank.filters[selected]?unpack(bank.filters[selected]):null, ir=sourceData[selected];
-      subtitle.textContent=selected+'   ·   '+(raw?bank.rate+' Hz  ·  '+raw.length+' '+t('taps'):t('Unfiltered'));
+      const reviewing=screen==='review';
+      const raw=!reviewing&&bank.filters[selected]?unpack(bank.filters[selected]):null, ir=reviewing?null:sourceData[selected];
+      subtitle.textContent=selected+'   ·   '+(reviewing?(companion[selected]?t('Proposed correction'):t('No filter')):raw?bank.rate+' Hz  ·  '+raw.length+' '+t('taps'):t('Unfiltered'));
       series=[];
       function add(input,rate,name,colour){
         series.push({input,rate,name:t(name),colour,...response(input,rate)});
@@ -446,8 +472,9 @@ window.CB1Correction=(()=>{
       const aux=companion[selected],points=aux?.points;
       if(points){
         const extra=[['measured_db','Measured','#7ecbff'],['target_db','Target','#c2adff'],['predicted_db','Predicted','var(--green)']];
+        if(reviewing)extra.push(['filter_db','Filter','#ffcc7b']);
         for(const [key,name,colour] of extra)
-          series.push({db:points[key],freq:points.frequency_hz,rate:bank.rate,name:t(name),colour});
+          series.push({db:points[key],freq:points.frequency_hz,rate:reviewing?48000:bank.rate,name:t(name),colour});
       }else if(ir&&raw){
         const a=series[0],h=series[1];
         const step=a.rate*h.n/(a.n*h.rate);
@@ -458,7 +485,7 @@ window.CB1Correction=(()=>{
         series.push({db:prediction,rate:a.rate,n:a.n,name:t('Predicted'),colour:'var(--green)'});
       }
       caption.textContent=raw?(channelNames[selected]||selected)+'   ·   '+t('Maximum gain')+' '+maxdb(series.find(s=>s.input===raw).db).toFixed(1)+' dB':'';
-      if(aux)caption.textContent+='   ·   Companion '+t('Required headroom')+' '+Math.max(0,aux.headroom).toFixed(1)+' dB';
+      if(aux)caption.textContent+=(caption.textContent?'   ·   ':'')+'Companion '+t('Required headroom')+' '+Math.max(0,aux.headroom).toFixed(1)+' dB';
       draw();
     }
     function draw(){
@@ -555,10 +582,17 @@ window.CB1Correction=(()=>{
     observer.observe(canvas);
     let begun=false;
     link={
-      dispose(){live=false;document.removeEventListener('visibilitychange',onHide);endSession();observer.disconnect();},
+      dispose(){live=false;document.removeEventListener('visibilitychange',onHide);endSession('',true);observer.disconnect();},
       update(s,show){
         visible=show;onHide();status=s;
-        if(!begun&&show){begun=true;count=status.roomChannels===8?8:6;layout.value=String(count);load(count);}
+        if(!begun&&show){begun=true;count=status.roomChannels===8?8:6;layout.value=String(count);load(count).then(async()=>{
+            const key=sequence;
+            try{
+              const last=await api('omniMeasure',{action:'resume'});
+              if(key!==sequence||!activePage()||active||dirty||last.phase!=='saved'||!last.job)return;
+              job=last.job;active=true;guide.hidden=false;showStep(last);
+            }catch{}
+          });}
         else inform();
       }
     };

@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #pragma once
 
+#include "AEAudioFormat.h"
+
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -29,6 +31,34 @@ inline bool YieldToPlayback()
     return true;
   std::unique_lock guard(lock);
   return available.wait_for(guard, std::chrono::seconds(2), [] { return !reserved; });
+}
+
+// Only the fully negotiated endpoint may receive measurement audio.
+// A sink can wake independently of the AudioEngine statistics snapshot.
+struct Endpoint
+{
+  std::string device;
+  AEAudioFormat format;
+  uint64_t generation{};
+};
+inline Endpoint bound;
+
+inline void Arm(const std::string& device,const AEAudioFormat& format,uint64_t generation)
+{
+  std::lock_guard guard(lock);
+  bound={device,format,generation};
+  running=true;
+}
+
+inline bool Accepts(const std::string& device,const AEAudioFormat& format)
+{
+  if (!running)
+    return true;
+  std::lock_guard guard(lock);
+  return !running || (bound.generation==epoch && device==bound.device &&
+                      format.m_sampleRate==bound.format.m_sampleRate &&
+                      format.m_dataFormat==bound.format.m_dataFormat &&
+                      format.m_channelLayout==bound.format.m_channelLayout);
 }
 
 struct Lease
