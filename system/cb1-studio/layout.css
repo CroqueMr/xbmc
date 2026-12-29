@@ -370,7 +370,8 @@ body.editing #studio-shell #main{height:100%}
   #editor .tabs{gap:4px}
   #editor .tabs button{padding-inline:0}
 }
-#editor .tabs button{border-radius:0;font-weight:550;background:transparent}
+#editor :is(.tabs,.scope-tabs) button{font-weight:600}
+#editor .tabs button{border-radius:0;background:transparent}
 #editor .tabs button:is(:hover,:focus,:active,[aria-selected=true]){background:transparent;box-shadow:none}
 #editor .panel-heading h2{font-weight:610;font-size:1.12rem}
 #editor #graph-panel .panel-heading{border:0}
@@ -604,7 +605,7 @@ body.editing #studio-shell #main{height:100%}
 #editor .editor-actions #save-profile::before{content:"";width:14px;height:8px;border:solid currentColor;border-width:0 0 2px 2px;transform:translateY(-2px) rotate(-45deg)}
 #editor .editor-actions #save-profile::after{content:none}
 #editor .tabs{gap:clamp(28px,3vw,52px);padding-bottom:0}
-#editor .tabs button{padding-inline:0;border-bottom:2px solid transparent;min-height:54px;font-size:.97rem;font-weight:520;flex:none}
+#editor .tabs button{padding-inline:0;border-bottom:2px solid transparent;min-height:54px;font-size:.97rem;flex:none}
 #editor .tabs button[aria-selected=true]{border-bottom-color:var(--green)}
 #editor .editor-grid .editor-work{padding-top:0}
 #editor .editor-grid #graph-panel{margin:0;padding:0;gap:0}

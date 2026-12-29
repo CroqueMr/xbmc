@@ -8,6 +8,8 @@
 
 #include "GUIDialogSelect.h"
 
+#include "CB1TabFont.h"
+
 #include "FileItem.h"
 #include "FileItemList.h"
 #include "ServiceBroker.h"
@@ -232,6 +234,7 @@ bool CGUIDialogSelect::OnMessage(CGUIMessage& message)
                             0xfff2f5f6, 0, 21, 0, false, 1.0f, 1.0f, &resolution);
         g_fontManager.LoadTTF("CB1.SwitchTitle", "special://xbmc/media/Fonts/arial.ttf",
                             0xfff2f5f6, 0, 26, FONT_STYLE_BOLD, false, 1.0f, 1.0f, &resolution);
+        CB1::LoadTabFont("CB1.SwitchTab", 18, "special://xbmc/media/Fonts/arial.ttf", resolution);
         g_fontManager.LoadTTF("CB1.SwitchHelp", "special://xbmc/media/Fonts/arial.ttf",
                             0xffc2cccf, 0, 18, 0, false, 1.0f, 1.0f, &resolution);
         g_fontManager.LoadTTF("CB1.SwitchBodyCompact", "special://xbmc/media/Fonts/arial.ttf",

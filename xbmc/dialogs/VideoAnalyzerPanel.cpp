@@ -147,7 +147,7 @@ struct Panel
     const int margin = headingX + static_cast<int>(std::ceil(heading.GetTextWidth())) + 44;
     for (int i = 0; i < Count; ++i)
     {
-      sizes[i] = std::max(130, TextWidth(Text(tabs[i]), "CB1.InfoLead") + 54);
+      sizes[i] = std::max(130, TextWidth(Text(tabs[i]), "CB1.AnalyzerTab") + 54);
       total += sizes[i];
     }
     const int trim = std::clamp((total + 2 * margin - width + Count - 1) / Count, 0, 40);
@@ -158,7 +158,8 @@ struct Panel
     Title(x - 14, 26, "‹", muted, XBFONT_RIGHT);
     for (int i = 0; i < Count; ++i)
     {
-      Title(x + sizes[i] / 2, 27, Text(tabs[i]), i == tab ? accent : white, XBFONT_CENTER_X);
+      LabelAt(x + sizes[i] / 2, 27, Text(tabs[i]), i == tab ? accent : muted, XBFONT_CENTER_X,
+              "CB1.AnalyzerTab");
       if (i == tab)
         for (int y = 52; y < 55; ++y)
           Line(x + 9, y, x + sizes[i] - 9, y, accent);

@@ -8,6 +8,8 @@
 
 #include "GUIDialogPlayerProcessInfo.h"
 
+#include "CB1TabFont.h"
+
 #include "input/actions/Action.h"
 #include "input/actions/ActionIDs.h"
 #ifdef HAVE_DVBRIDGE
@@ -157,6 +159,7 @@ void CGUIDialogPlayerProcessInfo::AllocResources(bool forceLoad)
                           1.0f, 1.0f, &resolution);
     g_fontManager.LoadTTF("CB1.InfoLead", face, 0xfff4f6f6, 0, 22, FONT_STYLE_NORMAL, false,
                           1.0f, 1.0f, &resolution);
+    CB1::LoadTabFont("CB1.AnalyzerTab", 21, face, resolution);
     g_fontManager.LoadTTF("CB1.AnalyzerTitle", face, 0xfff4f6f6, 0, 24, FONT_STYLE_BOLD, false,
                           1.0f, 1.0f, &resolution);
     g_fontManager.LoadTTF("CB1.InfoMetric", face, 0xfff4f6f6, 0, 26, FONT_STYLE_BOLD, false,
