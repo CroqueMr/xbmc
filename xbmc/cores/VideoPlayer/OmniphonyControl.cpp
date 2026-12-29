@@ -1,0 +1,217 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+#include "OmniphonyControl.h"
+#ifdef CB1_HAS_OMNIPHONY
+#include "ServiceBroker.h"
+#include "cores/AudioEngine/Interfaces/AE.h"
+#include "cores/AudioEngine/Utils/AEAudioSourceInfo.h"
+#include "cores/AudioEngine/Utils/AEUtil.h"
+#include "cores/VideoPlayer/Interface/StreamInfo.h"
+#include "application/ApplicationComponents.h"
+#include "application/ApplicationPlayer.h"
+#include "settings/Settings.h"
+#include "settings/SettingsComponent.h"
+#include "utils/log.h"
+
+namespace KODI::AUDIO::OMNIPHONY
+{
+namespace
+{
+std::mutex g_mutex;
+Snapshot g_state;
+uint64_t g_track{};
+std::atomic<int> g_pending{-1};
+std::atomic<int64_t> g_monitorUntil{0};
+int64_t Now()
+{
+  using namespace std::chrono;
+  return duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
+}
+}
+
+Signal GetSignal(uint64_t serial)
+{
+  Signal signal;
+  const auto player = CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
+  if (!player || !serial || player->PlaybackOpenSerial() != serial || !player->HasAudio())
+    return {};
+  const int track = player->GetAudioStream();
+  if (track < 0)
+    return {};
+  AudioStreamInfo info;
+  player->GetAudioStreamInfo(track, info);
+  signal.input = info.codecName;
+  signal.switchable = player->IsPlayingVideo() && !player->IsInMenu() && player->CanSeek();
+  AE::SinkInfo sink;
+  auto* engine = CServiceBroker::GetActiveAE();
+  if (engine && engine->GetCurrentSinkInfo(sink) &&
+      player->IsPassthrough() == (sink.mode == AE::SinkMode::Passthrough))
+  {
+    const auto& format = sink.format;
+    if (sink.mode == AE::SinkMode::PCM)
+      signal.output = "PCM " + AE::FormatChannels(CAEUtil::GetAVChannelLayout(format.m_channelLayout),
+                                                  format.m_channelLayout.Count());
+    else
+      signal.output = AE::SinkCodec(format);
+  }
+  if (player->PlaybackOpenSerial() != serial || player->GetAudioStream() != track)
+    return {};
+  return signal;
+}
+
+int DefaultMode()
+{
+  return std::clamp(CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(SETTING), 0, 2);
+}
+
+bool SaveDefault(int mode)
+{
+  if (mode < 0 || mode > 2 || (mode != 0 && !Library().Compatible()))
+    return false;
+  auto s = CServiceBroker::GetSettingsComponent()->GetSettings();
+  const int old = s->GetInt(SETTING);
+  if (!s->SetInt(SETTING, mode))
+    return false;
+  if (!s->Save())
+  {
+    s->SetInt(SETTING, old);
+    CLog::Log(LOGERROR, "CB1 Omniphony: failed to save audio default");
+    return false;
+  }
+  CLog::Log(LOGINFO, "CB1 Omniphony: saved audio default {}", mode);
+  return true;
+}
+
+bool Choose(int mode, uint64_t serial)
+{
+  const auto app = CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
+  if (mode < 0 || mode > 2 || !app || !serial || app->PlaybackOpenSerial() != serial ||
+      !app->IsPlayingVideo() || !app->HasAudio() || app->IsInMenu() || !app->CanSeek() ||
+      (mode != 0 && !Library().Compatible()))
+    return false;
+  std::lock_guard lock(g_mutex);
+  if (serial != g_state.serial)
+    return false;
+  g_pending.store(mode);
+  return true;
+}
+
+void Begin(uint64_t serial)
+{
+  const int selected = DefaultMode();
+  std::lock_guard lock(g_mutex);
+  if (serial && g_state.serial == serial)
+    return;
+  ++g_track;
+  g_state = {};
+  g_state.serial = serial;
+  g_state.requested = selected;
+  g_pending.store(-1);
+}
+
+void End(uint64_t serial)
+{
+  std::lock_guard lock(g_mutex);
+  if (g_state.serial == serial)
+  {
+    ++g_track;
+    g_state = {};
+    g_pending.store(-1);
+    g_monitorUntil.store(0);
+  }
+}
+
+bool HasChange()
+{
+  return g_pending.load() >= 0;
+}
+
+int PeekChange(uint64_t serial)
+{
+  std::lock_guard lock(g_mutex);
+  if (!serial || serial != g_state.serial)
+    return -1;
+  const int mode = g_pending.load();
+  if (mode == g_state.requested && mode == g_state.active)
+    g_pending.store(-1);
+  return g_pending.load();
+}
+
+int TakeChange(uint64_t serial)
+{
+  if (g_pending.load() < 0)
+    return -1;
+  std::lock_guard lock(g_mutex);
+  if (!serial || serial != g_state.serial)
+    return -1;
+  const int mode = g_pending.exchange(-1);
+  return mode == g_state.requested && mode == g_state.active ? -1 : mode;
+}
+
+bool ApplyChange(uint64_t serial, int mode)
+{
+  std::lock_guard lock(g_mutex);
+  if (!serial || serial != g_state.serial || mode < KODI_AUDIO || mode > BINAURAL)
+    return false;
+  g_state.requested = mode;
+  return true;
+}
+
+int Requested()
+{
+  std::lock_guard lock(g_mutex);
+  return g_state.requested;
+}
+
+Snapshot Read(bool monitor)
+{
+  if (monitor)
+    g_monitorUntil.store(Now() + 1500);
+  std::lock_guard lock(g_mutex);
+  return g_state;
+}
+
+bool Monitoring()
+{
+  return Now() < g_monitorUntil.load();
+}
+
+uint64_t OpenTrack(int mode, std::string reason)
+{
+  std::lock_guard lock(g_mutex);
+  const uint64_t serial = g_state.serial;
+  const int requested = g_state.requested;
+  g_state = {};
+  g_state.serial = serial;
+  g_state.requested = requested;
+  g_state.active = mode;
+  g_state.reason = std::move(reason);
+  return ++g_track;
+}
+
+void Fallback(uint64_t track, std::string reason)
+{
+  std::lock_guard lock(g_mutex);
+  if (track != g_track)
+    return;
+  const auto serial = g_state.serial;
+  const int requested = g_state.requested;
+  g_state = {};
+  g_state.serial = serial;
+  g_state.requested = requested;
+  g_state.reason = std::move(reason);
+}
+
+void Publish(uint64_t track, const Snapshot& frame)
+{
+  std::unique_lock lock(g_mutex, std::try_to_lock);
+  if (!lock || track != g_track)
+    return;
+  const auto serial = g_state.serial;
+  const auto requested = g_state.requested;
+  g_state = frame;
+  g_state.generation = track;
+  g_state.serial = serial;
+  g_state.requested = requested;
+}
+}
+#endif

@@ -76,6 +76,7 @@ protected:
   void Process() override;
 
   bool ProcessDecoderOutput(DVDAudioFrame &audioframe);
+  void SignalStarted(const DVDAudioFrame& audioframe);
   void PublishDialnorm(const AE::DialnormReport& report);
   void UpdatePlayerInfo();
   void OpenStream(CDVDStreamInfo& hints, std::unique_ptr<CDVDAudioCodec> codec);

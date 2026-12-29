@@ -72,6 +72,7 @@ protected:
 
   float m_volume;
   int m_audioStream;
+  uint64_t m_audioOwner{};
   bool m_passthrough = false;
 
   std::vector<IPlayerAudioCaps> m_audioCaps;

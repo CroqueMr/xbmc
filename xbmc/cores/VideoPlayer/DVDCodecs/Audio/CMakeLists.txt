@@ -1,4 +1,5 @@
 set(SOURCES DVDAudioCodecFFmpeg.cpp
+            DVDAudioCodecOmniphony.cpp
             DVDAudioCodecPassthrough.cpp)
 
 set(HEADERS DVDAudioCodec.h

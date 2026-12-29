@@ -65,7 +65,8 @@ public:
 
     // subtitle related messages
     SUBTITLE_CLUTCHANGE,
-    SUBTITLE_ADDFILE
+    SUBTITLE_ADDFILE,
+    AUDIO_DRAIN_DECODER
   };
   // clang-format on
 

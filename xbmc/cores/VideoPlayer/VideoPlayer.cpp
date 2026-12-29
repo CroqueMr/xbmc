@@ -7,6 +7,7 @@
  */
 
 #include "VideoPlayer.h"
+#include "OmniphonyControl.h"
 #ifdef HAVE_DVBRIDGE
 #include "CB1ToneCurveCapture.h"
 #include "CB1ToneCurveRuntime.h"
@@ -1787,6 +1788,10 @@ void CVideoPlayer::Prepare()
   m_dvStartupPlaybackPending = true;
   const auto appPlayer = CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
   m_dvPlaybackOpen = appPlayer ? appPlayer->PlaybackOpenSerial() : 0;
+#ifdef CB1_HAS_OMNIPHONY
+  m_audioEndDeadline.reset();
+  KODI::AUDIO::OMNIPHONY::Begin(m_dvPlaybackOpen);
+#endif
   SelectDVStartupOutput(dynamic_cast<KODI::WINDOWING::GBM::CWinSystemGbmDVContext*>(
       CServiceBroker::GetWinSystem()));
 #endif
@@ -2364,6 +2369,17 @@ void CVideoPlayer::Process()
         m_VideoPlayerVideo->SendMessage(std::make_shared<CDVDMsg>(CDVDMsg::VIDEO_DRAIN));
       }
 
+#ifdef CB1_HAS_OMNIPHONY
+      if (m_CurrentAudio.inited && KODI::AUDIO::OMNIPHONY::Requested() != 0)
+      {
+        // Queue ownership covers the in-flight drain even after its bytes
+        // no longer contribute to HasData(). A seek discards the message.
+        auto end = std::make_shared<CDVDMsg>(CDVDMsg::AUDIO_DRAIN_DECODER);
+        m_audioEnd = end;
+        m_audioEndDeadline = std::chrono::steady_clock::time_point::max();
+        m_VideoPlayerAudio->SendMessage(std::move(end));
+      }
+#endif
       m_CurrentAudio.inited = false;
       m_CurrentVideo.inited = false;
       m_CurrentSubtitle.inited = false;
@@ -2390,6 +2406,21 @@ void CVideoPlayer::Process()
       // if we are caching, start playing it again
       SetCaching(CACHESTATE_DONE);
 
+#ifdef CB1_HAS_OMNIPHONY
+      if (m_audioEndDeadline && !m_bAbortRequest && !m_VideoPlayerAudio->HasData())
+      {
+        const auto now = std::chrono::steady_clock::now();
+        if (*m_audioEndDeadline == std::chrono::steady_clock::time_point::max())
+          m_audioEndDeadline = now + 2s;
+        if (now < *m_audioEndDeadline &&
+            (!m_audioEnd.expired() || m_CurrentAudio.syncState != IDVDStreamPlayer::SYNC_INSYNC))
+        {
+          CThread::Sleep(10ms);
+          continue;
+        }
+        m_audioEndDeadline.reset();
+      }
+#endif
       // The last picture can still be queued after both decoders reach EOF.
       // Keep servicing playback commands until it has reached presentation.
       if (m_VideoPlayerAudio->HasData() || m_VideoPlayerVideo->HasData() ||
@@ -3690,6 +3721,9 @@ void CVideoPlayer::SendPlayerMessage(std::shared_ptr<CDVDMsg> pMsg, unsigned int
 
 void CVideoPlayer::OnExit()
 {
+#ifdef CB1_HAS_OMNIPHONY
+  KODI::AUDIO::OMNIPHONY::End(m_dvPlaybackOpen);
+#endif
   CLog::Log(LOGINFO, "CVideoPlayer::OnExit()");
 
   // set event to inform openfile something went wrong in case openfile is still waiting for this event
@@ -3842,6 +3876,33 @@ void CVideoPlayer::OnExit()
 
 void CVideoPlayer::HandleMessages()
 {
+#ifdef CB1_HAS_OMNIPHONY
+  std::shared_ptr<CDVDMsgPlayerSeek> audioSeek;
+  int audioMode = -1;
+  const uint64_t audioOwner = m_dvPlaybackOpen;
+  auto canSwitchAudio = [this, audioOwner]() {
+    const auto player = CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
+    return !m_bStop && !m_bAbortRequest && m_activeOpen == m_requestedOpen.load() &&
+           player && audioOwner == m_dvPlaybackOpen && player->PlaybackOpenSerial() == audioOwner &&
+           m_CurrentAudio.id >= 0 && m_pDemuxer && m_State.canseek && !IsInMenu() &&
+           (m_playSpeed == DVD_PLAYSPEED_NORMAL || m_playSpeed == DVD_PLAYSPEED_PAUSE);
+  };
+  if (KODI::AUDIO::OMNIPHONY::HasChange() && canSwitchAudio() &&
+      !m_messenger.GetPacketCount(CDVDMsg::PLAYER_SEEK) &&
+      !m_messenger.GetPacketCount(CDVDMsg::PLAYER_SEEK_CHAPTER))
+  {
+    audioMode = KODI::AUDIO::OMNIPHONY::PeekChange(audioOwner);
+    if (audioMode >= 0 && canSwitchAudio())
+    {
+      CDVDMsgPlayerSeek::CMode mode;
+      mode.time = GetUpdatedTime();
+      mode.backward = true;
+      mode.trickplay = true;
+      audioSeek = std::make_shared<CDVDMsgPlayerSeek>(mode);
+      m_messenger.Put(audioSeek);
+    }
+  }
+#endif
   std::shared_ptr<CDVDMsg> pMsg = nullptr;
 #ifdef HAVE_DVBRIDGE
   std::shared_ptr<CDVDMsgPlayerSeek> enhancementSeek;
@@ -3940,6 +4001,10 @@ void CVideoPlayer::HandleMessages()
       CDVDMsgPlayerSeek& msg(*std::static_pointer_cast<CDVDMsgPlayerSeek>(pMsg));
 
 #ifdef HAVE_DVBRIDGE
+#ifdef CB1_HAS_OMNIPHONY
+      if (pMsg == audioSeek && !canSwitchAudio())
+        continue;
+#endif
       if (pMsg == enhancementSeek)
       {
         const auto player = CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
@@ -4053,9 +4118,31 @@ void CVideoPlayer::HandleMessages()
         // A shared layer key is a decoding entry point. Resume at the requested time.
         const bool keepTarget = accurate || (!msg.GetTrickPlay() && m_pDemuxer->HasSeekPreroll());
         FlushBuffers(start, keepTarget, msg.GetSync());
+#ifdef CB1_HAS_OMNIPHONY
+        if (pMsg == audioSeek && canSwitchAudio())
+        {
+          // Reuse the open demux stream. The worker replaces its decoder only
+          // after a successful seek and a successful new codec construction.
+          audioMode = KODI::AUDIO::OMNIPHONY::TakeChange(audioOwner);
+          const int previous = KODI::AUDIO::OMNIPHONY::Requested();
+          if (KODI::AUDIO::OMNIPHONY::ApplyChange(audioOwner, audioMode) &&
+              !m_VideoPlayerAudio->OpenStream(m_CurrentAudio.hint))
+          {
+            KODI::AUDIO::OMNIPHONY::ApplyChange(audioOwner, previous);
+            CLog::Log(LOGWARNING, "CB1 Omniphony: retained previous audio decoder");
+          }
+        }
+#endif
       }
       else if (m_pDemuxer)
       {
+#ifdef CB1_HAS_OMNIPHONY
+        if (pMsg == audioSeek)
+        {
+          KODI::AUDIO::OMNIPHONY::TakeChange(audioOwner);
+          CLog::Log(LOGWARNING, "CB1 Omniphony: seek failed, kept current audio");
+        }
+#endif
         CLog::Log(LOGDEBUG, "VideoPlayer: seek failed or hit end of stream");
 #ifdef HAVE_DVBRIDGE
         DVBRIDGE::RefuseDVEnhancementReprime(
@@ -6057,6 +6144,9 @@ void CVideoPlayer::FlushBuffers(double pts, bool accurate, bool sync)
   m_CurrentAudioID3.packets = 0;
 
   m_offsetMetadata.Flush();
+#ifdef CB1_HAS_OMNIPHONY
+  m_audioEndDeadline.reset();
+#endif
   m_VideoPlayerAudio->Flush(sync);
   m_VideoPlayerVideo->Flush(sync);
   m_VideoPlayerSubtitle->Flush();

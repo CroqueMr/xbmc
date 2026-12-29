@@ -7,6 +7,8 @@
  */
 
 #include "SettingConditions.h"
+#include "cores/VideoPlayer/OmniphonyControl.h"
+
 
 #include "GUIPassword.h"
 #include "LockMode.h"
@@ -381,6 +383,10 @@ void CSettingConditions::Initialize()
 #endif
 #ifdef HAVE_DVBRIDGE
   m_simpleConditions.emplace("have_dvbridge");
+#ifdef CB1_HAS_OMNIPHONY
+  if (KODI::AUDIO::OMNIPHONY::Library().Compatible())
+    m_simpleConditions.emplace("have_omniphony");
+#endif
 #endif
 #ifdef CB1_HAS_HDR10_AI
   m_simpleConditions.emplace("have_cb1_hdr10_ai");

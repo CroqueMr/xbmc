@@ -1,0 +1,189 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+#pragma once
+
+#include "OmniphonyRuntime.h"
+#ifdef CB1_HAS_OMNIPHONY
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <vector>
+#include <string_view>
+
+namespace KODI::AUDIO::OMNIPHONY
+{
+// A session is owned by VideoPlayer's audio thread. No sound device is opened.
+class Session
+{
+public:
+  Session() = default;
+  Session(const Session&) = delete;
+  Session& operator=(const Session&) = delete;
+  ~Session()
+  {
+    if (m_handle)
+      m_api.destroy(m_handle);
+  }
+
+  bool Open(const char* codec, uint32_t rate, const std::string& config,
+            const std::string& layout, const std::string& bridges, bool binaural)
+  {
+    if (m_handle || !m_api.Compatible() || rate < 8000 || rate > 192000)
+      return false;
+    OrenderConfig cfg{};
+    cfg.sample_rate = rate;
+    cfg.config_yaml_path = config.c_str();
+    cfg.speaker_layout_path = layout.c_str();
+    cfg.bridge_path = bridges.c_str();
+    cfg.codec = codec;
+    m_handle = m_api.create(&cfg);
+    if (!m_handle || m_api.set_option(m_handle, "decode_thread", "off") != 0)
+      return false;
+
+    if (codec && std::string_view(codec) == "eac3" &&
+        m_api.set_option(m_handle, "align_joc", "on") != 0)
+      return false;
+    m_api.set_channel_mode(m_handle, 1);
+    m_api.set_channel_mapping(m_handle, 1);
+    m_count = m_api.channel_layout(m_handle, m_layout.data(), m_layout.size());
+    if (binaural ? (m_count != 2 || m_layout[0] != 0 || m_layout[1] != 1)
+                 : (m_count != 6 && m_count != 8))
+      return false;
+    uint32_t mask = 0;
+    for (uint32_t i = 0; i < m_count; ++i)
+    {
+      const auto channel = m_layout[i];
+      if (channel > 15 || (mask & (1u << channel)))
+        return false;
+      mask |= 1u << channel;
+    }
+    if (mask != (binaural ? 3u : (m_count == 6 ? 0x3fu : 0xc03fu)))
+      return false;
+    m_rate = rate;
+    m_samples.resize(16384 * m_count);
+    return true;
+  }
+
+  void Reset()
+  {
+    m_api.reset(m_handle);
+    m_primed = m_drained = false;
+    m_skip = m_delay = m_frames = m_offset = 0;
+    m_position = 0;
+  }
+  bool Packet(const uint8_t* data, size_t size, int64_t pts)
+  {
+    return data && size && !m_drained && Decode(data, size, pts);
+  }
+
+  bool PCM(const float* pcm, uint32_t frames, const uint8_t* labels, unsigned channels)
+  {
+    if (!pcm || !labels || !channels || frames == 0 || m_drained)
+      return false;
+    return m_api.render_pcm(m_handle, pcm, frames, labels, channels, m_samples.data(),
+                            m_samples.size()) == static_cast<int>(frames) &&
+           Expose(frames, m_count);
+  }
+
+  // Repeated calls yield all queued decoder frames, then precisely the
+  // delayed DSP samples. Discarding priming on the front keeps the duration
+  // unchanged. A seek calls Reset, never Finish.
+  bool Finish()
+  {
+    m_frames = 0;
+    if (m_drained)
+      return true;
+    static constexpr uint8_t end{0};
+    for (int attempt = 0; attempt < 64; ++attempt)
+    {
+      if (!Decode(nullptr, 0, 0))
+        return false;
+      if (m_frames)
+        return true;
+      if (m_decoded)
+        continue;
+      if (!Decode(&end, 0, 0))
+        return false;
+      if (m_frames)
+        return true;
+      if (m_decoded)
+        continue;
+      m_drained = true;
+      if (!m_delay)
+        return true;
+      return m_api.render_pcm(m_handle, nullptr, m_delay, nullptr, 0, m_samples.data(),
+                              m_samples.size()) == static_cast<int>(m_delay) &&
+             Expose(m_delay, m_count);
+    }
+    return false;
+  }
+
+  uint32_t Channels() const { return m_count; }
+  uint8_t Label(size_t i) const { return m_layout[i]; }
+  uint32_t Rate() const { return m_rate; }
+  uint64_t Consumed() const { return m_position + (m_delay - m_skip); }
+  uint64_t Position() const { return m_position - m_frames; }
+  size_t Frames() const { return m_frames; }
+  float* Data() { return m_samples.data() + m_offset * m_count; }
+  uint32_t Latency() const { return m_delay; }
+  uint32_t Objects(OrenderObject* values, uint32_t capacity)
+  {
+    return m_api.read_objects(m_handle, values, capacity);
+  }
+
+private:
+  bool Decode(const uint8_t* data, size_t len, int64_t pts)
+  {
+    size_t frames{};
+    uint32_t channels{};
+    int64_t decoded{};
+    for (;;)
+    {
+      const int status =
+          data ? m_api.process(m_handle, data, len, pts, m_samples.data(), m_samples.size(),
+                               &frames, &channels, &decoded)
+               : m_api.drain(m_handle, m_samples.data(), m_samples.size(), &frames, &channels,
+                             &decoded);
+      if (status <= 0)
+        return status == 0 && Expose(frames, channels);
+      if (m_samples.size() >= 262144 * m_count)
+        return false;
+      m_samples.resize(m_samples.size() * 2);
+    }
+  }
+
+  bool Expose(size_t frames, uint32_t channels)
+  {
+    m_frames = 0;
+    m_decoded = frames > 0;
+    if (!frames)
+      return true;
+    if (channels != m_count || frames > m_samples.size() / m_count ||
+        m_api.render_rate(m_handle) != m_rate)
+      return false;
+    if (!m_primed)
+    {
+      const uint64_t latency = m_api.output_latency_samples(m_handle);
+      if (latency > 16384)
+        return false;
+      m_skip = m_delay = static_cast<uint32_t>(latency);
+      m_primed = true;
+    }
+    m_offset = std::min<size_t>(m_skip, frames);
+    m_skip -= m_offset;
+    m_frames = frames - m_offset;
+    m_position += m_frames;
+    return true;
+  }
+
+  const Runtime& m_api{Library()};
+  OrenderRenderer* m_handle{};
+  std::array<uint8_t, 8> m_layout{};
+  std::vector<float> m_samples;
+  uint32_t m_rate{}, m_count{}, m_skip{}, m_delay{};
+  size_t m_frames{}, m_offset{};
+  uint64_t m_position{};
+  bool m_primed{}, m_drained{}, m_decoded{};
+};
+} // namespace KODI::AUDIO::OMNIPHONY
+#endif

@@ -1,0 +1,351 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+#include "DVDAudioCodecOmniphony.h"
+#ifdef CB1_HAS_OMNIPHONY
+#include "ServiceBroker.h"
+#include "cores/AudioEngine/Utils/AEUtil.h"
+#include "cores/VideoPlayer/DVDCodecs/DVDCodecs.h"
+#include "cores/VideoPlayer/DVDClock.h"
+#include "cores/VideoPlayer/DVDCodecs/DVDFactoryCodec.h"
+#include "cores/VideoPlayer/DVDStreamInfo.h"
+#include "settings/Settings.h"
+#include "settings/SettingsComponent.h"
+#include "utils/log.h"
+#include <cstring>
+#include <filesystem>
+
+using namespace KODI::AUDIO::OMNIPHONY;
+
+namespace
+{
+constexpr AEChannel LABELS[] = {
+    AE_CH_FL, AE_CH_FR, AE_CH_FC, AE_CH_LFE, AE_CH_SL, AE_CH_SR, AE_CH_TFL, AE_CH_TFR,
+    AE_CH_NULL, AE_CH_NULL, AE_CH_TBL, AE_CH_TBR, AE_CH_FLOC, AE_CH_FROC, AE_CH_BL, AE_CH_BR,
+    AE_CH_BC, AE_CH_TC, AE_CH_NULL, AE_CH_NULL, AE_CH_NULL, AE_CH_NULL, AE_CH_TFC};
+
+template<class T>
+T Sample(const uint8_t* src, size_t index)
+{
+  T v;
+  std::memcpy(&v, src + index * sizeof(T), sizeof(T));
+  return v;
+}
+}
+
+std::unique_ptr<CDVDAudioCodec> CDVDAudioCodecOmniphony::Create(CDVDStreamInfo& hints,
+                                                              CProcessInfo& info)
+{
+  const int mode = Requested();
+  if (mode == KODI_AUDIO)
+  {
+    OpenTrack(KODI_AUDIO);
+    return {};
+  }
+  auto codec = std::make_unique<CDVDAudioCodecOmniphony>(info);
+  codec->m_live.active = mode;
+  CDVDCodecOptions options;
+  CDVDStreamInfo copy(hints);
+  if (!info.IsRealtimeStream() && codec->Open(copy, options))
+    return codec;
+  CLog::Log(LOGWARNING, "CB1 Omniphony: Kodi fallback on open, codec={} rate={} mode={}",
+            hints.codec, hints.samplerate, mode);
+  OpenTrack(KODI_AUDIO, info.IsRealtimeStream() ? "realtime" : "unavailable");
+  return {};
+}
+
+bool CDVDAudioCodecOmniphony::Open(CDVDStreamInfo& hints, CDVDCodecOptions&)
+{
+  if (!Library().Compatible() || hints.samplerate <= 0)
+    return false;
+  const char* codec = nullptr;
+  switch (hints.codec)
+  {
+    case AV_CODEC_ID_AC3: codec = "ac3"; break;
+    case AV_CODEC_ID_EAC3: codec = "eac3"; break;
+    case AV_CODEC_ID_TRUEHD: codec = "truehd"; break;
+    case AV_CODEC_ID_DTS: codec = "dts"; break;
+    default: break;
+  }
+  m_raw = codec != nullptr;
+  const int layout = CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(
+      CSettings::SETTING_AUDIOOUTPUT_CHANNELS);
+  const bool headphones = m_live.active == BINAURAL;
+  const std::string directory{"/usr/share/omniphony/config/"};
+  const std::string config = directory + (headphones ? "headphones.yaml" : "speakers.yaml");
+  const std::string speakers = directory + (headphones || layout >= AE_CH_LAYOUT_7_0 ? "7.1.yaml" : "5.1.yaml");
+  const std::string bridge = std::string("/usr/lib/omniphony/") +
+      (hints.codec == AV_CODEC_ID_DTS ? "libharletty_dts_bridge.so" :
+       m_raw ? "libharletty_dolby_bridge.so" : "libreference_bridge.so");
+  std::error_code ec;
+  if (!std::filesystem::is_regular_file(config, ec) || !std::filesystem::is_regular_file(speakers, ec) ||
+      !std::filesystem::is_regular_file(bridge, ec) ||
+      !m_renderer.Open(codec, hints.samplerate, config, speakers, bridge, headphones))
+    return false;
+  m_profile = hints.profile;
+  if (hints.codec == AV_CODEC_ID_FLAC)
+    m_flacLayout = hints.channellayout;
+  m_native = CDVDFactoryCodec::CreateAudioCodec(hints, m_processInfo, false,
+      m_processInfo.AllowDTSHDDecode(), CAEStreamInfo::STREAM_TYPE_NULL);
+  if (!m_native || m_native->NeedPassthrough())
+    return false;
+  m_format.m_dataFormat = AE_FMT_FLOAT;
+  m_format.m_sampleRate = m_renderer.Rate();
+  m_format.m_frameSize = sizeof(float) * m_renderer.Channels();
+  for (uint32_t i = 0; i < m_renderer.Channels(); ++i)
+    m_format.m_channelLayout += LABELS[m_renderer.Label(i)];
+  m_live.channels = m_renderer.Channels();
+  m_live.rate = m_renderer.Rate();
+  for (uint32_t i = 0; i < m_live.channels; ++i)
+    m_live.labels[i] = m_renderer.Label(i);
+  CLog::Log(LOGINFO, "CB1 Omniphony {}: renderer={} source={} rate={} channels={}",
+            Version(), m_live.active, codec ? codec : "Kodi PCM", m_live.rate, m_live.channels);
+  return true;
+}
+
+void CDVDAudioCodecOmniphony::Installed()
+{
+  m_track = OpenTrack(m_live.active);
+  Publish(m_track, m_live);
+}
+
+void CDVDAudioCodecOmniphony::Dispose()
+{
+  if (m_native)
+    m_native->Dispose();
+}
+
+void CDVDAudioCodecOmniphony::Reset()
+{
+  m_native->Reset();
+  m_renderer.Reset();
+  m_timed = m_ending = m_ready = m_proved = false;
+  m_probe.clear();
+  m_pendingBytes = 0;
+  m_untimedDuration = 0;
+  m_knownDuration = true;
+  m_live.rms = 0;
+  ++m_live.sequence;
+  m_live.count = m_live.audible = 0;
+  m_live.levels.fill(0);
+  if (!m_bypass)
+    Publish(m_track, m_live);
+  CLog::Log(LOGDEBUG, "CB1 Omniphony: reset renderer and audio clock");
+}
+
+void CDVDAudioCodecOmniphony::Revert(const char* reason)
+{
+  m_bypass = true;
+  m_ready = false;
+  Fallback(m_track, reason);
+  CLog::Log(LOGWARNING, "CB1 Omniphony: falling back to Kodi PCM ({})", reason);
+}
+
+// Keep Kodi's original packets (including side data) until a bridge has
+// actually produced samples. A false-positive codec probe can then be replayed.
+void CDVDAudioCodecOmniphony::Remember(const std::shared_ptr<CDVDMsgDemuxerPacket>& message)
+{
+  if (m_bypass || !m_raw || m_proved)
+    return;
+  const auto* packet = message->GetPacket();
+  if (packet->iSize > 0)
+  {
+    m_probe.emplace_back(message);
+    m_pendingBytes += packet->iSize;
+  }
+}
+
+void CDVDAudioCodecOmniphony::NativeData(DVDAudioFrame& frame)
+{
+  for (;;)
+  {
+    m_native->GetData(frame);
+    if (frame.nb_frames || m_probe.empty())
+      return;
+    if (!m_native->AddData(*m_probe.front()->GetPacket()))
+      return;
+    m_probe.pop_front();
+  }
+}
+
+bool CDVDAudioCodecOmniphony::AddData(const DemuxPacket& packet)
+{
+  if (m_bypass || !m_raw)
+    return m_probe.empty() && m_native->AddData(packet);
+  if (!packet.pData || packet.iSize <= 0)
+    return true;
+  const double pts = packet.pts != DVD_NOPTS_VALUE ? packet.pts : packet.dts;
+  if (!m_timed && pts != DVD_NOPTS_VALUE)
+  {
+    const double elapsed = m_knownDuration ? m_untimedDuration :
+        m_renderer.Consumed() * static_cast<double>(DVD_TIME_BASE) / m_renderer.Rate();
+    m_anchor = pts - elapsed;
+    m_timed = true;
+  }
+  else if (!m_timed)
+  {
+    m_knownDuration &= packet.duration > 0;
+    m_untimedDuration += packet.duration;
+  }
+  if (!m_renderer.Packet(packet.pData, packet.iSize, static_cast<int64_t>(pts)))
+  {
+    Revert("packet");
+    return !m_probe.empty() || m_native->AddData(packet);
+  }
+  m_ready = m_renderer.Frames() != 0;
+  if (m_ready && !m_proved)
+  {
+    m_proved = true;
+    m_probe.clear();
+  }
+  else if (!m_proved && (m_probe.size() >= 128 || m_pendingBytes >= 1024 * 1024))
+    Revert("probe");
+  return true;
+}
+
+bool CDVDAudioCodecOmniphony::RenderPCM(const DVDAudioFrame& frame)
+{
+  const auto channels = frame.format.m_channelLayout.Count();
+  if (!channels || channels > 16 || frame.nb_frames > 16384 ||
+      frame.format.m_sampleRate != m_renderer.Rate() || frame.passthrough)
+    return false;
+  const auto format = frame.format.m_dataFormat;
+  const bool planar = AE_IS_PLANAR(format);
+  m_pcm.resize(frame.nb_frames * channels);
+  std::array<uint8_t,16> labels;
+  for (unsigned ch = 0; ch < channels; ++ch)
+  {
+    const auto name = frame.format.m_channelLayout[ch];
+    auto it = std::find(std::begin(LABELS), std::end(LABELS), name);
+    if (it == std::end(LABELS) || name == AE_CH_NULL)
+      return false;
+    labels[ch] = it - LABELS;
+    const auto src = frame.data[planar ? ch : 0];
+    if (!src)
+      return false;
+    for (unsigned n = 0; n < frame.nb_frames; ++n)
+    {
+      const auto i = n * channels + ch;
+      const auto offset = planar ? n : i;
+      switch (format)
+      {
+        case AE_FMT_FLOATP: case AE_FMT_FLOAT: m_pcm[i] = Sample<float>(src, offset); break;
+        case AE_FMT_DOUBLEP: case AE_FMT_DOUBLE: m_pcm[i] = Sample<double>(src, offset); break;
+        case AE_FMT_S16NEP: case AE_FMT_S16NE: m_pcm[i] = Sample<int16_t>(src, offset) / 32768.f; break;
+        case AE_FMT_S32NEP: case AE_FMT_S32NE: m_pcm[i] = Sample<int32_t>(src, offset) / 2147483648.f; break;
+        case AE_FMT_U8P: case AE_FMT_U8: m_pcm[i] = (src[offset] - 128) / 128.f; break;
+        default: return false;
+      }
+    }
+  }
+  return m_renderer.PCM(m_pcm.data(), frame.nb_frames, labels.data(), channels);
+}
+
+void CDVDAudioCodecOmniphony::GetData(DVDAudioFrame& frame)
+{
+  if (m_bypass)
+    return NativeData(frame);
+  frame.nb_frames = frame.framesOut = 0;
+  if (m_ending)
+  {
+    if (!m_renderer.Finish() || (!m_proved && !m_probe.empty() && !m_renderer.Frames()))
+    {
+      Revert("drain");
+      return NativeData(frame);
+    }
+    if (m_renderer.Frames())
+    {
+      m_proved = true;
+      m_probe.clear();
+    }
+  }
+  else if (!m_raw)
+  {
+    m_native->GetData(frame);
+    if (!frame.nb_frames)
+      return;
+    if (!m_timed && frame.pts != DVD_NOPTS_VALUE)
+    {
+      m_anchor = frame.pts - m_renderer.Consumed() * static_cast<double>(DVD_TIME_BASE) / m_renderer.Rate();
+      m_timed = true;
+    }
+    if (m_flacLayout)
+    {
+      auto layout = CAEUtil::GetAEChannelLayout(m_flacLayout);
+      if (layout.Count() == frame.format.m_channelLayout.Count())
+        frame.format.m_channelLayout = layout;
+    }
+    if (!RenderPCM(frame))
+    {
+      Revert("layout");
+      return;
+    }
+  }
+  else if (!m_ready)
+    return;
+  m_ready = false;
+  frame.nb_frames = m_renderer.Frames();
+  if (!frame.nb_frames)
+    return;
+  frame.data[0] = reinterpret_cast<uint8_t*>(m_renderer.Data());
+  frame.planes = 1;
+  frame.format = m_format;
+  frame.passthrough = false;
+  frame.bits_per_sample = 32;
+  frame.framesize = m_format.m_frameSize;
+  frame.profile = GetProfile();
+  frame.audio_service_type = GetAudioServiceType();
+  frame.matrix_encoding = AV_MATRIX_ENCODING_NONE;
+  frame.hasDownmix = false;
+  frame.duration = frame.nb_frames * static_cast<double>(DVD_TIME_BASE) / m_renderer.Rate();
+  frame.pts = m_timed ? m_anchor + m_renderer.Position() * static_cast<double>(DVD_TIME_BASE) /
+                                      m_renderer.Rate() : DVD_NOPTS_VALUE;
+  Monitor();
+}
+
+void CDVDAudioCodecOmniphony::Monitor()
+{
+  const bool enabled = Monitoring();
+  const bool changed = m_live.latency != m_renderer.Latency() || m_listening != enabled;
+  m_live.latency = m_renderer.Latency();
+  if (!enabled && !changed)
+    return;
+  m_listening = enabled;
+  m_live.levels.fill(0);
+  m_live.count = m_renderer.Objects(m_live.objects.data(), enabled ? m_live.objects.size() : 0);
+  m_live.audible = 0;
+  for (uint32_t i = 0; i < m_live.count; ++i)
+  {
+    const auto& object = m_live.objects[i];
+    if (!object.muted && object.peak > .00001f && object.gain_db > -128.f)
+      ++m_live.audible;
+  }
+  if (enabled)
+  {
+    double energy = 0;
+    for (size_t f = 0; f < m_renderer.Frames(); ++f)
+      for (uint32_t i = 0; i < m_live.channels; ++i)
+      {
+        const float sample = m_renderer.Data()[f * m_live.channels + i];
+        energy += sample * sample;
+        m_live.levels[i] = std::max(m_live.levels[i], std::abs(sample));
+      }
+    m_live.rms = static_cast<float>(std::sqrt(energy / (m_renderer.Frames() * m_live.channels)));
+    ++m_live.sequence;
+  }
+  Publish(m_track, m_live);
+}
+
+std::string CDVDAudioCodecOmniphony::GetName()
+{
+  return m_bypass ? m_native->GetName() : "Omniphony";
+}
+
+int CDVDAudioCodecOmniphony::GetProfile()
+{
+  return m_raw && !m_bypass ? m_profile : m_native->GetProfile();
+}
+
+AEAudioFormat CDVDAudioCodecOmniphony::GetFormat()
+{
+  return m_bypass ? m_native->GetFormat() : m_format;
+}
+#endif

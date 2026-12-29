@@ -634,6 +634,8 @@ protected:
   uint64_t m_activeOpen{};
   bool m_dvStartupPlaybackPending{false};
   uint64_t m_dvPlaybackOpen{};
+  std::weak_ptr<CDVDMsg> m_audioEnd;
+  std::optional<std::chrono::steady_clock::time_point> m_audioEndDeadline;
 #endif
   std::atomic<bool> m_bAbortRequest{false};
   bool m_error;

@@ -7,6 +7,8 @@
  */
 
 #include "GUIDialogAudioSettings.h"
+#include "cores/VideoPlayer/OmniphonyControl.h"
+
 
 #include "GUIPassword.h"
 #include "ServiceBroker.h"
@@ -146,6 +148,13 @@ void CGUIDialogAudioSettings::OnSettingChanged(const std::shared_ptr<const CSett
       appPlayer->SetAudioStream(m_audioStream); // Set the audio stream to the one selected
     }
   }
+#ifdef CB1_HAS_OMNIPHONY
+  else if (settingId == "audio.omniphony")
+  {
+    KODI::AUDIO::OMNIPHONY::Choose(std::static_pointer_cast<const CSettingInt>(setting)->GetValue(),
+                                  m_audioOwner);
+  }
+#endif
   else if (settingId == SETTING_AUDIO_PASSTHROUGH)
   {
     m_passthrough = std::static_pointer_cast<const CSettingBool>(setting)->GetValue();
@@ -161,6 +170,15 @@ void CGUIDialogAudioSettings::OnSettingAction(const std::shared_ptr<const CSetti
   CGUIDialogSettingsManualBase::OnSettingAction(setting);
 
   const std::string &settingId = setting->GetId();
+#ifdef CB1_HAS_OMNIPHONY
+  if (settingId == "audio.omniphonydefault")
+  {
+    auto scene = KODI::AUDIO::OMNIPHONY::Read();
+    if (m_audioOwner && m_audioOwner == scene.serial && scene.active == scene.requested)
+      KODI::AUDIO::OMNIPHONY::SaveDefault(scene.active);
+    return;
+  }
+#endif
   if (settingId == SETTING_AUDIO_MAKE_DEFAULT)
     Save();
 }
@@ -301,6 +319,17 @@ void CGUIDialogAudioSettings::InitializeSettings()
   // audio stream setting
   if (SupportsAudioFeature(IPlayerAudioCaps::SELECT_STREAM))
     AddAudioStreams(groupAudio, SETTING_AUDIO_STREAM);
+
+#ifdef CB1_HAS_OMNIPHONY
+  if (KODI::AUDIO::OMNIPHONY::Library().Compatible())
+  {
+    const auto scene = KODI::AUDIO::OMNIPHONY::Read();
+    m_audioOwner = scene.serial;
+    AddList(groupAudio, "audio.omniphony", 44805, SettingLevel::Basic, scene.active,
+            TranslatableIntegerSettingOptions{{44802, 0}, {44803, 1}, {44804, 2}}, 44805);
+    AddButton(groupAudio, "audio.omniphonydefault", 44806, SettingLevel::Basic);
+  }
+#endif
 
   // audio digital/analog setting
   if (SupportsAudioFeature(IPlayerAudioCaps::SELECT_OUTPUT))
