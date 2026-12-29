@@ -10,6 +10,64 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class NativeHDR10(unittest.TestCase):
+    def test_native_curve_and_linked_shader_keys(self):
+        renderer = ROOT / "xbmc/cores/VideoPlayer/VideoRenderers"
+        header = (renderer / "LinuxRendererGLES.h").read_text()
+        source = (renderer / "LinuxRendererGLES.cpp").read_text()
+        keys = header[header.index("  using NativeCurveKey"):header.index("  uint64_t m_scaledCurveRevision")]
+        reset = source[source.index("  m_nativeCurveKey = m_acceptedNativeCurveKey ="):
+                       source.index("  m_scaledCurveRevision = m_scaledRedrawRevision =")]
+        prepare = source[source.index("  const NativeCurveKey key{circuit,"):]
+        select = source[source.index("bool CLinuxRendererGLES::SelectNativeCurveShader"):]
+        program = r"""
+#include <cassert>
+#include <cstdint>
+#include <tuple>
+namespace CB1::ToneCurves { enum class CurveCircuit { HDR }; }
+int main()
+{
+  using CB1::ToneCurves::CurveCircuit;
+  const auto circuit = CurveCircuit::HDR;
+  struct Profile { uint64_t profile_id, profile_revision, revision; } profile{1,2,3};
+  auto* resolved = &profile;
+  struct Peak {
+    uint64_t revision;
+    Peak& Adaptive() { return *this; }
+    uint64_t Revision() const { return revision; }
+  } peak{4};
+  auto* m_nativeDynamicPeak = &peak;
+  uint64_t peakKey = 5;
+  struct Draw {
+    CurveCircuit circuit;
+    uint64_t curveId, profileRevision, configRevision, resourceRevision;
+  } draw{circuit,1,2,3,6};
+""" + keys + """
+  auto curve = [&] {
+""" + prepare[:prepare.index(";") + 1] + """
+    return key;
+  };
+  auto shader = [&] {
+""" + select[select.index("  const Native"):select.index("  const unsigned program")] + """
+    return key;
+  };
+  m_nativeCurveKey = curve();
+  m_linkedNativeCurveKey = shader();
+  ++peak.revision;
+  assert(curve() != m_nativeCurveKey && shader() == m_linkedNativeCurveKey);
+  m_nativeCurveKey = curve();
+  ++draw.resourceRevision;
+  assert(curve() == m_nativeCurveKey && shader() != m_linkedNativeCurveKey);
+  m_linkedNativeCurveKey = shader();
+""" + reset + """
+  assert(curve() != m_nativeCurveKey && shader() != m_linkedNativeCurveKey);
+}
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            binary = Path(tmp) / "native-keys"
+            subprocess.run(["g++", "-std=c++20", "-x", "c++", "-", "-o", binary],
+                           input=program, text=True, check=True)
+            subprocess.run([binary], check=True)
+
     def test_gui_composite_shader_pairs(self):
         shaders = ROOT / "system/shaders"
         with tempfile.TemporaryDirectory() as tmp:

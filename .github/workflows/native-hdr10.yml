@@ -42,6 +42,7 @@ on:
       - 'xbmc/cores/VideoPlayer/VideoRenderers/RenderManager.cpp'
       - 'xbmc/cores/VideoPlayer/VideoRenderers/LinuxRendererGL.cpp'
       - 'xbmc/cores/VideoPlayer/VideoRenderers/LinuxRendererGLES.cpp'
+      - 'xbmc/cores/VideoPlayer/VideoRenderers/LinuxRendererGLES.h'
       - 'xbmc/dialogs/DVPlaybackModes.cpp'
       - 'xbmc/network/httprequesthandler/HTTPStudioHandler.cpp'
       - 'xbmc/rendering/capture/StudioReferenceCarrier.h'

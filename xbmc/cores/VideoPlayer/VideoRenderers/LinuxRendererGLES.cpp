@@ -1651,7 +1651,8 @@ void CLinuxRendererGLES::UnInit()
   m_nativeDynamicPeak.reset();
   m_nativeDtmGpuTrace.reset();
   m_acceptedNativeToneCurve.reset();
-  m_nativeCurveKey = m_acceptedNativeCurveKey = m_linkedNativeCurveKey = {};
+  m_nativeCurveKey = m_acceptedNativeCurveKey = {};
+  m_linkedNativeCurveKey = {};
   m_scaledCurveKey = {};
   m_scaledCurveRevision = m_scaledRedrawRevision = 0;
   m_shaderUpscaler = {};
@@ -3163,8 +3164,8 @@ bool CLinuxRendererGLES::SelectNativeCurveShader(
   if (!draw.pixelsChanged)
     return true;
 
-  const NativeCurveKey key{draw.circuit, draw.curveId, draw.profileRevision,
-                           draw.configRevision, draw.resourceRevision};
+  const NativeShaderKey key{draw.circuit, draw.curveId, draw.profileRevision,
+                            draw.configRevision, draw.resourceRevision};
   const unsigned program = EnsureNativeCurveShader(m_nativeCurveDomain)
       ? m_nativeCurveShader->ProgramHandle() : 0;
   const int limitedBits = m_fullRange ? 0 : CServiceBroker::GetWinSystem()->GetOutputBitDepth();
