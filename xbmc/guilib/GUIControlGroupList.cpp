@@ -942,7 +942,8 @@ void CGUITabStrip::Render()
     gfx.SetOrigin(m_posX + pos, m_posY);
     if (button && (!button->HasFocus() || button->GetID() == m_active))
     {
-      const auto ink = CGUILabel::COLOR_DISABLED;
+      // A non-selectable active tab uses its disabled colour on the stationary pill.
+      const auto ink = button->IsDisabled() ? CGUILabel::COLOR_TEXT : CGUILabel::COLOR_DISABLED;
       // Split only the glyphs crossed by the moving edge so contrast is
       // correct throughout the transition, not just at its endpoints.
       auto paint = [&](float left, float right, CGUILabel::COLOR color)
