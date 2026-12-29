@@ -220,6 +220,7 @@ void CDVDAudioCodecOmniphony::Reset()
   m_slice = 0;
   m_inputSamples = m_outputSamples = 0;
   m_loggedDrain = false;
+  m_meters.Clear();
   m_live.rms = 0;
   ++m_live.generation;
   m_live.sequence = 0;
@@ -428,6 +429,7 @@ void CDVDAudioCodecOmniphony::Monitor(size_t offset, size_t frames)
     return;
   if (enabled != m_listening)
   {
+    m_meters.Clear();
     ++m_live.generation;
     m_live.sequence = 0;
     m_live.rms = 0;
@@ -455,7 +457,17 @@ void CDVDAudioCodecOmniphony::Monitor(size_t offset, size_t frames)
     m_live.rms = static_cast<float>(std::sqrt(energy / (frames * m_live.channels)));
     ++m_live.sequence;
   }
-  Publish(m_track, m_live);
+  else
+    Publish(m_track, m_live);
+}
+
+void CDVDAudioCodecOmniphony::Submitted(uint32_t samples, double queuedSeconds)
+{
+  if (m_listening && !m_bypass)
+  {
+    if (const auto* due = m_meters.Submit(m_live, samples, m_live.rate, queuedSeconds))
+      Publish(m_track, *due);
+  }
 }
 
 std::string CDVDAudioCodecOmniphony::GetName()

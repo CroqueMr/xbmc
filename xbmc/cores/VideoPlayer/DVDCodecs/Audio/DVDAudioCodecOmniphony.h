@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #pragma once
 #include "OmniphonySession.h"
+#include "OmniphonyMeterQueue.h"
 #include "OmniphonyTimeline.h"
 
 #ifdef CB1_HAS_OMNIPHONY
@@ -18,6 +19,7 @@ public:
   void Dispose() override;
   void Reset() override;
   void Installed();
+  void Submitted(uint32_t samples, double queuedSeconds);
   bool HasCorrection() const { return !m_bypass && !m_roomDevice.empty(); }
   void CheckOutput(bool ready);
   void Remember(const std::shared_ptr<CDVDMsgDemuxerPacket>& message);
@@ -35,6 +37,7 @@ private:
   void Revert(const char* reason);
   KODI::AUDIO::OMNIPHONY::Session m_renderer;
   KODI::AUDIO::OMNIPHONY::Snapshot m_live;
+  KODI::AUDIO::OMNIPHONY::MeterQueue<KODI::AUDIO::OMNIPHONY::Snapshot> m_meters;
   std::unique_ptr<CDVDAudioCodec> m_native;
   AEAudioFormat m_format;
   std::vector<float> m_pcm;

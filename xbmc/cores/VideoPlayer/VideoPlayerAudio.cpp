@@ -705,8 +705,17 @@ bool CVideoPlayerAudio::ProcessDecoderOutput(DVDAudioFrame &audioframe)
 
   audioframe.framesOut += framesOutput;
   if (framesOutput > 0 && audioframe.framesOut == audioframe.nb_frames)
+  {
     PublishDialnorm(audioframe.passthrough ? audioframe.format.m_streamInfo.m_dialnorm
                                            : AE::DialnormReport{});
+#ifdef CB1_HAS_OMNIPHONY
+    if (m_pAudioCodec->IsOmniphony() && KODI::AUDIO::OMNIPHONY::Monitoring())
+    {
+      if (auto* omni = dynamic_cast<CDVDAudioCodecOmniphony*>(m_pAudioCodec.get()))
+        omni->Submitted(audioframe.nb_frames, m_audioSink.GetDelay() / DVD_TIME_BASE);
+    }
+#endif
+  }
 
   // signal to our parent that we have initialized
   if (m_syncState == IDVDStreamPlayer::SYNC_STARTING)
