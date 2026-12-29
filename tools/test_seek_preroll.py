@@ -76,6 +76,44 @@ int main() {
 }
 """)
 
+    def test_poll_only_after_progress(self):
+        wrapper = body(VIDEO, 'const auto processDecoderOutput =')
+        timeout = body(VIDEO, 'if (onlyPrioMsgs || (drain ==')
+        execute("""
+#include <cassert>
+#include <chrono>
+using namespace std::chrono_literals;
+int main() {
+  constexpr int DVD_NOPTS_VALUE=-1, OUTPUT_DROPPED=1;
+  bool pollAfterPreroll=false, m_paused=false, progress=true;
+  int m_seekDroppedPictures=0, m_outputSate=OUTPUT_DROPPED, m_seekDropBeforePts=105;
+  int frametime=0, pts=0;
+  auto ProcessDecoderOutput=[&](int,int){if(progress) ++m_seekDroppedPictures; return true;};
+  auto output=[&]() """ + wrapper + """;
+  enum class DrainState { Idle, Draining };
+  auto drain=DrainState::Idle;
+  auto wait=[&](){
+    int iPriority=0;
+    auto timeout=100ms;
+    """ + timeout + """
+    assert(iPriority==1);
+    return timeout;
+  };
+  assert(output() && wait()==0ms);
+  m_paused=true;
+  assert(wait()==1ms);
+  m_paused=false;
+  drain=DrainState::Draining;
+  assert(wait()==1ms);
+  drain=DrainState::Idle;
+  progress=false;
+  assert(output() && wait()==1ms);
+  progress=true;
+  m_seekDropBeforePts=DVD_NOPTS_VALUE;
+  assert(output() && wait()==1ms);
+}
+""")
+
     def test_exact_millisecond_chapter_survives_both_timebase_conversions(self):
         demux = (VP / 'DVDDemuxers/DVDDemuxFFmpeg.cpp').read_text()
         codec = (VP / 'DVDCodecs/Video/DVDVideoCodecFFmpeg.cpp').read_text()

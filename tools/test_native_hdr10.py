@@ -393,6 +393,7 @@ int main()
   // GetMessage clears the priority flag when it delivers a display pause or resume.
   auto next = [&] {
     bool onlyPrioMsgs = false, m_stalled = false;
+    const bool pollAfterPreroll = false;
     const auto drain = DrainState::Idle;
     const int m_speed = 1000;
     const double frametime = 40000;
