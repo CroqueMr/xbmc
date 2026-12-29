@@ -68,6 +68,7 @@ const main = $('main'), sheet = $('dialog'), body = $('dialog section');
 let state = {}, player = {}, tv = {}, screen = '', trail = [];
 let pairAddress = '';
 let timer, messageTimer, active = true, updating = false, refreshingTV = false;
+let progressTimer, sampledAt = 0, openingUntil = 0, queuedDelay;
 let serviceReady = false, volumeTarget = '', titleKey, nextTV = 0;
 const paired = () => tv.enabled && tv.paired;
 const errors = {
@@ -115,6 +116,7 @@ function reconnecting(waiting) {
 function unavailable(message) {
   active = false;
   clearTimeout(timer);
+  clearTimeout(progressTimer);
   closeSheet();
   reconnecting(false);
   main.hidden = true;
@@ -152,6 +154,7 @@ function api(op, args = {}) {
   const request = {version:1,op,...args};
   if (op === 'remoteService') return post(request);
   const next = ownerTail.then(() => {
+    if (op === 'remoteState' && document.hidden) return;
     if (!active || (main.inert && op !== 'remoteState')) throw Error('disconnected');
     return post(request);
   });
@@ -216,7 +219,12 @@ function render() {
   }
   main.hidden = false;
 }
-const chapterIndex = () => (player.chapters || []).findLastIndex(c => c.time <= player.time+.05);
+// Only estimate the on-screen clock between Kodi samples. Commands still use the player serial.
+function position() {
+  if (!player.playing || player.paused || !player.duration) return player.time;
+  return Math.min(player.duration, player.time + (performance.now()-sampledAt)/1000);
+}
+const chapterIndex = (time = position()) => (player.chapters || []).findLastIndex(c => c.time <= time+.05);
 function fill(el) {
   el.style.setProperty('--level', ((+el.value-el.min)/(el.max-el.min)*100)+'%');
 }
@@ -244,7 +252,8 @@ function updateVolume() {
     for (const item of bar.querySelectorAll('button:not([data-do=speaker]),input')) item.disabled = !!blocked;
     const mute = bar.querySelector('[data-do=mute]');
     mute.disabled ||= typeof data.muted !== 'boolean';
-    mute.innerHTML = icon(data.muted || blocked ? 'mute' : 'volume');
+    const key = data.muted || blocked ? 'mute' : 'volume';
+    if (mute.firstElementChild.dataset.icon !== key) mute.innerHTML = icon(key);
     mute.setAttribute('aria-pressed',!!data.muted);
   });
 }
@@ -255,24 +264,8 @@ function refresh() {
   power.setAttribute('aria-pressed',!!tv.online);
   power.disabled = busyTV;
   updateVolume();
+  refreshProgress();
   if (!player.playing) return;
-  const seek = $('.timeline input');
-  if (!seek.dataset.busy) {
-    seek.disabled = !player.canSeek || !player.duration;
-    seek.max = Math.ceil(player.duration);
-    seek.value = player.time;
-    fill(seek);
-    $('.times time').textContent = fmt(player.time).padStart(8,'00:');
-  }
-  $('.times time:last-child').textContent = '−'+fmt(player.duration-player.time).padStart(8,'00:');
-  const i = chapterIndex();
-  $('.times div').hidden = !player.chapters?.length || !player.canSeek;
-  const jump = $('[data-do=chapters]');
-  jump.textContent = t('Chapter ','Chap. ')+ Math.max(i+1,1)+' / '+(player.chapters?.length||0);
-  jump.setAttribute('aria-label',jump.textContent);
-  jump.title = player.chapters?.[i]?.name || jump.textContent;
-  $('[data-do=previous]').disabled = i <= 0;
-  $('[data-do=next]').disabled = i >= (player.chapters?.length || 0)-1;
   each('[data-do=toggle]', b => {
     b.disabled = !player.canPause;
     const label = player.paused ? t('Play','Lecture') : 'Pause';
@@ -284,6 +277,30 @@ function refresh() {
   });
   each('[data-do=minus10],[data-do=plus10]', b => b.disabled = !player.canSeek);
   each('.tools button', b => b.setAttribute('aria-pressed',state.overlay === b.dataset.do));
+}
+function refreshProgress() {
+  clearTimeout(progressTimer);
+  if (!player.playing || !active || document.hidden || main.inert) return;
+  const time = position();
+  const seek = $('.timeline input');
+  if (!seek.dataset.busy) {
+    seek.disabled = !player.canSeek || !player.duration;
+    seek.max = Math.ceil(player.duration);
+    seek.value = time;
+    fill(seek);
+    $('.times time').textContent = fmt(time).padStart(8,'00:');
+  }
+  $('.times time:last-child').textContent = '−'+fmt(player.duration-time).padStart(8,'00:');
+  const i = chapterIndex(time);
+  $('.times div').hidden = !player.chapters?.length || !player.canSeek;
+  const jump = $('[data-do=chapters]');
+  jump.textContent = t('Chapter ','Chap. ')+ Math.max(i+1,1)+' / '+(player.chapters?.length||0);
+  jump.setAttribute('aria-label',jump.textContent);
+  jump.title = player.chapters?.[i]?.name || jump.textContent;
+  $('[data-do=previous]').disabled = i <= 0;
+  $('[data-do=next]').disabled = i >= (player.chapters?.length || 0)-1;
+  if (!player.paused && time < player.duration)
+    progressTimer = setTimeout(refreshProgress,1000);
 }
 
 let searchTimer, searchId = 0, kind = 'movie', results = [], query = '';
@@ -308,6 +325,7 @@ function openSheet(name, push = true) {
   showBody();
   if (!sheet.open) sheet.showModal();
   if (name === 'keyboard' && state.keyboard) $('#sendText').focus();
+  if (name === 'keyboard' || name === 'tracks') schedule(0);
   if (name === 'settings' && $('#devices')) discoverTVs();
 }
 let trackTab = 'audio';
@@ -565,18 +583,18 @@ function picture(fine) {
 
 let busyTV = false, configRevision = 0;
 async function syncTV() {
-  if (!active || refreshingTV || busyTV) return;
+  if (!active || document.hidden || refreshingTV || busyTV) return;
   const revision = configRevision, pending = tv.pending, online = tv.online;
   const wasReady = serviceReady, wasRevoked = tv.revoked, wasPaired = paired();
   refreshingTV = true;
   try {
     let data = await service(paired() || pending ? 'status' : 'config');
-    if (!active || revision !== configRevision) return;
+    if (!active || document.hidden || revision !== configRevision) return;
     serviceReady = true;
     if (data.enabled && data.paired && !data.pending && (!paired() || pending)) {
       tv = data;
       data = await service('status');
-      if (!active || revision !== configRevision) return;
+      if (!active || document.hidden || revision !== configRevision) return;
     }
     tv = data;
     if (tv.pending) nextTV = Date.now()+900;
@@ -623,6 +641,7 @@ async function changeTV(command, args) {
       pairAddress = '';
     }
     nextTV = Date.now()+1000;
+    if (tv.pending) schedule(1000);
     if (command === 'configure' && data.enabled && data.paired && !previous.enabled) nextTV = 0;
   } catch (error) {
     if (['picture-changed','not-confirmed'].includes(error.message)) {
@@ -695,6 +714,8 @@ async function action(key) {
     try {
       await service('open',{kind,item:results[index].item,resume:type === 'resume'});
       if (choices[0].isConnected) closeSheet();
+      openingUntil = performance.now()+5000;
+      schedule(120);
     } finally { choices.forEach(b => b.disabled = false); }
   } else if (['previous','next','ch'].includes(type)) {
     const target = type === 'ch' ? +index : chapterIndex()+(type === 'previous' ? -1 : 1);
@@ -718,11 +739,11 @@ document.addEventListener('pointerdown', event => {
   if (!btn || !event.isPrimary) return;
   btn.setPointerCapture(event.pointerId);
   const step = async () => {
-    if (!btn.hasPointerCapture(event.pointerId) || !btn.isConnected) return;
+    if (document.hidden || !btn.hasPointerCapture(event.pointerId) || !btn.isConnected) return;
     held = true;
     try {
       await native(btn.dataset.do === 'ok' ? 'context' : btn.dataset.do);
-      if (btn.dataset.do !== 'ok' && btn.hasPointerCapture(event.pointerId)) repeat = setTimeout(step,125);
+      if (!document.hidden && btn.dataset.do !== 'ok' && btn.hasPointerCapture(event.pointerId)) repeat = setTimeout(step,125);
     } catch (error) { report(error); }
   };
   repeat = setTimeout(step,btn.dataset.do === 'ok' ? 550 : 340);
@@ -785,14 +806,18 @@ $('dialog header').addEventListener('pointerup', event => {
 
 function schedule(delay) {
   clearTimeout(timer);
-  if (active && !document.hidden) timer = setTimeout(poll,delay);
+  if (!active || document.hidden) return;
+  if (updating) queuedDelay = delay;
+  else timer = setTimeout(poll,delay);
 }
 async function poll() {
   if (!active || document.hidden || updating) return;
   updating = true;
+  queuedDelay = undefined;
   try {
     const data = await api('remoteState');
-    if (!active) return;
+    if (!active || document.hidden || !data) return;
+    sampledAt = performance.now();
     const old = player;
     state = data;
     const palette = ['Vert', 'Ink', 'Altair', 'Frost', 'Boreal'][data.palette] || 'Ink';
@@ -807,6 +832,7 @@ async function poll() {
       if (['pad','chapters','item'].some(page => screen === page || trail.includes(page)) ||
           (screen === 'tracks' && (!player.playing || player.serial !== old.serial))) closeSheet();
       titleKey = key;
+      if (player.playing) openingUntil = 0;
       render();
       if (player.playing) service('poster').then(({poster:src}) => {
         if (titleKey !== key || !active || !src || !/^data:image\/(jpeg|png);base64,/.test(src)) return;
@@ -832,10 +858,12 @@ async function poll() {
     refresh();
     enableKeyboard();
   } catch (error) {
-    if (active && error.message !== 'stale-player') reconnecting(true);
+    if (active && !document.hidden && error.message !== 'stale-player') reconnecting(true);
   } finally {
     updating = false;
-    schedule(main.inert ? 3000 : player.playing || tv.pending ? 1000 : 1800);
+    const interactive = tv.pending || screen === 'keyboard' || screen === 'tracks' || performance.now()<openingUntil;
+    const delay = !player.playing ? 5000 : player.paused ? 4000 : 3000;
+    schedule(queuedDelay ?? (main.inert ? 3000 : interactive ? 1000 : delay));
   }
 }
 function start() {
@@ -844,8 +872,10 @@ function start() {
 }
 document.addEventListener('visibilitychange', () => {
   release();
-  if (document.hidden) clearTimeout(timer);
-  else start();
+  if (document.hidden) {
+    clearTimeout(timer);
+    clearTimeout(progressTimer);
+  } else start();
 });
 window.addEventListener('pageshow', event => { if (event.persisted) start(); });
 start();
