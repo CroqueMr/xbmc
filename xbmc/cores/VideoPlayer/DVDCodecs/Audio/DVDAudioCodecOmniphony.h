@@ -52,6 +52,7 @@ private:
   std::deque<std::shared_ptr<CDVDMsgDemuxerPacket>> m_probe;
   size_t m_pendingBytes{}, m_slice{};
   uint64_t m_flacLayout{};
+  bool m_trueHD{};
   bool m_proved{};
   void NativeData(DVDAudioFrame& frame);
   KODI::AUDIO::OMNIPHONY::Timeline m_timeline;

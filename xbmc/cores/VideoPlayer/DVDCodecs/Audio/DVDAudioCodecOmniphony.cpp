@@ -64,6 +64,7 @@ bool CDVDAudioCodecOmniphony::Open(CDVDStreamInfo& hints, CDVDCodecOptions&)
     default: break;
   }
   m_raw = codec != nullptr;
+  m_trueHD = hints.codec == AV_CODEC_ID_TRUEHD;
   const int layout = CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(
       CSettings::SETTING_AUDIOOUTPUT_CHANNELS);
   const bool headphones = m_live.active == BINAURAL;
@@ -303,21 +304,32 @@ bool CDVDAudioCodecOmniphony::AddData(const DemuxPacket& packet)
   if (!packet.pData || packet.iSize <= 0)
     return true;
   const double pts = packet.pts != DVD_NOPTS_VALUE ? packet.pts : packet.dts;
-  m_timeline.Observe(pts == DVD_NOPTS_VALUE ? std::nan("") : pts, packet.duration,
-                     m_renderer.Consumed() * static_cast<double>(DVD_TIME_BASE) / m_renderer.Rate());
+  const uint64_t before = m_renderer.Consumed();
   if (!m_renderer.Packet(packet.pData, packet.iSize, static_cast<int64_t>(pts)))
   {
     Revert("packet");
     return !m_probe.empty() || m_native->AddData(packet);
   }
+  // After a seek TrueHD discards access units until major sync. Start the
+  // clock at the first decoded unit, including samples held by the DSP.
+  if (!m_trueHD || before || m_renderer.Consumed())
+    m_timeline.Observe(pts == DVD_NOPTS_VALUE ? std::nan("") : pts, packet.duration,
+                       before * static_cast<double>(DVD_TIME_BASE) / m_renderer.Rate());
+
   m_ready = m_renderer.Frames() != 0;
   if (m_ready && !m_proved)
   {
     m_proved = true;
     m_probe.clear();
   }
-  else if (!m_proved && (m_probe.size() >= 128 || m_pendingBytes >= 1024 * 1024))
-    Revert("probe");
+  else if (!m_proved)
+  {
+    // A major sync can arrive on the 128th unit. Allow for whole units
+    // consumed by priming (at least 40 samples per TrueHD access unit).
+    const size_t priming = m_trueHD ? m_renderer.Latency() / 40 : 0;
+    if (m_probe.size() >= 128 + priming || m_pendingBytes >= 1024 * 1024)
+      Revert("probe");
+  }
   return true;
 }
 
