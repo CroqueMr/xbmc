@@ -1103,9 +1103,11 @@ body.editing #studio-shell #main{height:100%}
   #omniphony .om-footer button{flex:1;min-width:110px}
   #omniphony .om-footer span:empty{display:none}
 }
-#studio-shell #omniphony .om-tabs button,#studio-shell #omniphony button.om-meter{
+#studio-shell #omniphony .om-tabs button,
+#studio-shell #omniphony #audio-objects button.om-meter{
   border-radius:0;background:transparent}
-#studio-shell #omniphony button.om-meter:hover,#studio-shell #omniphony button.om-meter[aria-pressed=true]{
+#studio-shell #omniphony #audio-objects button.om-meter:hover,
+#studio-shell #omniphony #audio-objects button.om-meter[aria-pressed=true]{
   background:var(--highlight);border-radius:8px}
 #studio-shell #omniphony .om-tabs button[aria-pressed=true]{border-bottom:3px solid var(--green)}
 #studio-shell #omniphony .om-tabs{margin-bottom:4px}

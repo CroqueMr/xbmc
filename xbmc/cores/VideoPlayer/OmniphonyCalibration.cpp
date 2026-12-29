@@ -397,7 +397,7 @@ bool Run(const Plan& plan,Json& state,Json& bank)
     return false;
   // ActiveAE can keep the whole hardware ring full of silence. Leave
   // room to prime it with a block even on 200 ms ALSA configurations.
-  const double highWater=std::clamp(confirmed.bufferSeconds+0.010,0.18,0.26);
+  const double highWater=std::clamp(static_cast<double>(confirmed.bufferSeconds)+0.010,0.18,0.26);
   CLog::Log(LOGDEBUG,"CB1 Omniphony: calibration channels={} sink={:.0f} ms queue={:.0f} ms",
             plan.count,1000*confirmed.bufferSeconds,1000*highWater);
   AE::Measurement::Arm(plan.device,confirmed.format,plan.epoch);

@@ -73,7 +73,8 @@ window.CB1Audio = function mountAudio(root, api, t, notice) {
   function refreshLabels(){
     const a=info;
     text('why',caption());
-    text('route',a.input?[a.input,t(modes[a.active]),a.output].filter(Boolean).join('   ›   '):t('Nothing playing'));
+    text('route',a.input?[a.input,t(modes[a.active]),a.output].filter(Boolean).join('   ›   '):'');
+    show('route',!!a.input);
     select('omovie',a.input?a.active:-1);select('odefault',a.default);
     root.querySelectorAll('[data-omovie]').forEach(b=>b.disabled=pending||!a.switchable);
     root.querySelectorAll('[data-odefault]').forEach(b=>b.disabled=pending||!!a.busy);

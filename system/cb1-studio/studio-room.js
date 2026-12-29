@@ -210,8 +210,10 @@ window.CB1Correction=(()=>{
       if(['starting','recording'].includes(phase)){
         const labels={prepare:'Preparing',input:'Opening input',check:'Checking the microphone',
           sweep:'Measuring',tail:'Listening for decay',save:'Saving',analyse:'Analysing'};
-        const progress=t(labels[data.step]||'Preparing')+
-          (Number.isInteger(data.pass)?'   ·   '+t('Pass')+' '+(data.pass+1)+' / 2':'');
+        const channel=Number.isInteger(data.channel)&&['sweep','tail','analyse'].includes(data.step)
+          ?channels[data.channel]:null;
+        const progress=[t(labels[data.step]||'Preparing'),channel,
+          Number.isInteger(data.pass)?t('Pass')+' '+(data.pass+1)+' / 2':''].filter(Boolean).join(' · ');
         if(screen!=='recording'){
           screen='recording';
           const p=node('p',progress);
@@ -267,7 +269,7 @@ window.CB1Correction=(()=>{
             for(const warning of row.warnings)issues.add(warning);
           }else{
             item.append(node('span',t('No filter')));
-            issues.add(id+' · '+row.refusal);
+            issues.add(id+' · '+t(row.refusal));
           }
           rows.append(item);
         }
@@ -276,7 +278,7 @@ window.CB1Correction=(()=>{
         if(savedWarning)line(savedWarning);
         const warnings=[...issues];
         const shown=warnings.filter(w=>!(w.startsWith('No microphone calibration: the correction')&&warnings.some(v=>v.startsWith('No microphone calibration: the treble'))) &&
-            !(w.startsWith('Designed from one position:')&&warnings.some(v=>v.startsWith('Main seat only:'))));
+            !(/^Designed from one position(?: only)?:/.test(w)&&warnings.some(v=>v.startsWith('Main seat only:'))));
         for(const warning of shown)line(t(warning));
         const group=node('div','','om-tools');
         group.append(button('Apply correction',()=>send('apply',{confirmed:true})),stop);
