@@ -71,7 +71,7 @@ function graphAxis(max,pixelWidth=620,pixelHeight=0,outputMax=max,locale='en-US'
   return {max,width,height,left,top,plotWidth:width-left-right,plotHeight:height-top-bottom,labels,inputLabels};
 }
 function referenceSampleKey(profile,levels) {
-  return JSON.stringify([profile.route,profile.targetNits,levels.black,levels.white,levels.domain??profile.targetNits,levels.source,levels.circuit,levels.dynamicPeak]);
+  return JSON.stringify([profile.route,profile.targetNits,levels.black,levels.white,levels.domain??profile.targetNits,levels.source,levels.circuit,levels.dynamicPeak,levels.sceneSource]);
 }
 function stepFilterValue(key,value,direction) {
   const magnitude=Math.abs(value);
@@ -186,9 +186,17 @@ function retainPausedFrameMetrics(frame,previous,receipt) {
   const retained={...frame};
   for(const field of ['frameSourcePeakNits','frameInputPeakNits','frameOutputPeakNits'])
     if(!(frame[field]>=0)&&previous[field]>=0)retained[field]=previous[field];
-  if(!(frame.dynamicPeakNits?.[0]>0)&&previous.dynamicPeakNits?.[0]>0)
+  if((!frame.dynamicPeakNits||frame.dynamicPeakNits[0]===0&&frame.dynamicPeakNits[1]===previous.dynamicPeakNits?.[1])&&previous.dynamicPeakNits?.[0]>0)
     retained.dynamicPeakNits=previous.dynamicPeakNits;
   return retained;
+}
+// Changing the live draft can repaint the identical paused source picture
+// before DTM has another sample. Only its source statistics survive the edit.
+function pausedScene(frame,previous,receipt){
+  const scene=frame.dynamicPeakNits,last=previous?.dynamicPeakNits;
+  return scene?.[0]===0 && last?.[0]>0 && scene[1]===last[1] &&
+    matchesPausedReceipt(frame,receipt) && ['generation','stream','picture','id'].every(k=>equalId(frame[k],previous[k]))
+    ?last:scene;
 }
 function framePeakMarker(frame,receipt,max,field='frameInputPeakNits') {
   const peak=frame?.[field];
@@ -461,7 +469,7 @@ function releaseNotesHtml(notes, buildId) {
   return html;
 }
 
-if(typeof module==='object')module.exports={studioEntry,sliderReadout,retainPausedFrameMetrics,releaseNotesHtml,studioFormatSummary,studioSignalLabels,studioSignalOnly,playbackRoute,portable,onscreenCaptureInterval,captureMatches,framePeakMarker,measuredFramePeak,liveCompatibleOption,mergeLog,createApi,readStudioState,nextSequence,canAttachLive,compatibleReference,intentPresented,unavailableReference,referenceSampleKey,currentReferenceSample,graphAxis,curvePointAt,studioFramePeakPoint,stepFilterValue,letterboxCrop,stableLetterbox,playbackSettingValue,playbackDefaultLabel,playbackSettingLabel,studioOutputSummary,assignedProfileLabel,settingHelp,profileRulesPayload,ruleProfileIssue,ruleDraftChanged};
+if(typeof module==='object')module.exports={studioEntry,sliderReadout,retainPausedFrameMetrics,pausedScene,releaseNotesHtml,studioFormatSummary,studioSignalLabels,studioSignalOnly,playbackRoute,portable,onscreenCaptureInterval,captureMatches,framePeakMarker,measuredFramePeak,liveCompatibleOption,mergeLog,createApi,readStudioState,nextSequence,canAttachLive,compatibleReference,intentPresented,unavailableReference,referenceSampleKey,currentReferenceSample,graphAxis,curvePointAt,studioFramePeakPoint,stepFilterValue,letterboxCrop,stableLetterbox,playbackSettingValue,playbackDefaultLabel,playbackSettingLabel,studioOutputSummary,assignedProfileLabel,settingHelp,profileRulesPayload,ruleProfileIssue,ruleDraftChanged};
 if(typeof document!=='undefined')startStudio();
 
 function startStudio() {
@@ -1101,6 +1109,7 @@ function startStudio() {
     if(page==='editor'&&editCircuit===chosen){renderOutput();renderQuick();renderTweaks();renderLive();}
   }
   function markDirty(sample){
+    if(live)holdEditedPicture();
     draftVersion++;intentVersion++;dirty=JSON.stringify(draft)!==JSON.stringify(baseline);$('profile-name').textContent=draft.name;
     if(live){waitCapture('Pending','Waiting for the revised picture');queueUpdate();}
     queuePreview(false,sample);renderLive();
@@ -1150,7 +1159,7 @@ function startStudio() {
     const kind=({mastering:'Mastering peak','content-light':'MaxCLL',fallback:'Fallback',hlg:'HLG reference'})[target.fixedSourcePeakKind];
     return {locked,peak,kind:kind??'Video metadata',detached};
   }
-  function currentRef(profile=draft){
+  function currentRef(profile=draft,editing=false){
     const target=state.target;
     const native=!circuitSwitching&&state.player?.playing&&target?.circuit===editCircuit&&target.available&&
       presetFitsCircuit(profile,editCircuit)&&(profile.advanced?.conversionPreset||profile.advanced?.autoPeak||target.peak>=profile.targetNits)&&
@@ -1173,11 +1182,12 @@ function startStudio() {
     const black=profile.blackNits>=0?profile.blackNits:native?.black??0;
     const white=profile.advanced?.referenceWhiteNits||
       Math.min(native?.white??([1,3].includes(profile.route)?203:100),peak);
-    const dynamicPeak=profile===draft&&isDynamicBase(a?.baseCurve)&&native&&captureFresh&&
-      captureMatches(captureFrame,expectedFrame())&&Array.isArray(captureFrame.dynamicPeakNits)?
+    const dynamicPeak=(profile===draft||editing)&&isDynamicBase(a?.baseCurve)&&native&&captureFresh&&
+      captureMatches(captureFrame,displayedReceipt())&&Array.isArray(captureFrame.dynamicPeakNits)?
         captureFrame.dynamicPeakNits:undefined;
     const input=inputPeakFor(profile);
-    return {black,white,peak,domain,source:input.peak,input,circuit:native?.circuit,native,inheritedPeak,displayTarget,dynamicPeak};
+    const sceneSource=dynamicPeak?[captureSerial,captureFrame.generation,captureFrame.stream].join(':'):null;
+    return {black,white,peak,domain,source:input.peak,input,circuit:native?.circuit,native,inheritedPeak,displayTarget,dynamicPeak,sceneSource};
   }
   const compressionThresholdLimit=peak=>Math.max(0,Math.floor(nextNits(peak,-1)*100)/100);
   function nextNits(value,direction){
@@ -1522,10 +1532,12 @@ function startStudio() {
     edit(candidate);
     if(JSON.stringify(candidate)===JSON.stringify(draft)){renderOutput();return;}
     toneFeedback='';toneBusy=true;
-    all('#tonal-filters input, #tonal-filters select, #tonal-filters button').forEach(control=>{control.disabled=true;});
+    $('editor').classList.add('editing-picture');
+    const controls=$('tonal-filters');
+    if(controls)controls.inert=true;
     renderOutput();renderLive();
     try{
-      const levels=currentRef(candidate);
+      const levels=currentRef(candidate,true);
       const result=await sampleProfile(candidate,levels);
       if(page!=='editor'||draft!==origin)return;
       if(version!==draftVersion){toneFeedback='The draft changed before this edit was confirmed.';return;}
@@ -1536,7 +1548,11 @@ function startStudio() {
       if(baseChanged||previousPeak!==draft.targetNits)renderComparisonOptions();
       markDirty({result,levels});
     }catch(e){if(draft===origin&&version===draftVersion)toneFeedback='Change refused · '+e.message;}
-    finally{toneBusy=false;if(draft){renderOutput();renderQuick();renderLive();}}
+    finally{
+      toneBusy=false;
+      if(controls)controls.inert=false;
+      if(draft){renderOutput();renderQuick();renderLive();}
+    }
   }
   function paintRange(slider){
     const span=Number(slider.max)-Number(slider.min);
@@ -1973,6 +1989,7 @@ function startStudio() {
     const tonal=hasTonal();
     el.classList.toggle('has-tonal',tonal);
     if(tonal){
+      if(toneBusy)return;
       if(!$('tonal-filters')){
         el.innerHTML='<div class="tonal-panel"><div id="recipe-slot"></div><div id="tonal-filters"></div></div>';
         $('recipe-slot').append(output);
@@ -1981,8 +1998,33 @@ function startStudio() {
       const fields=$('tonal-filters');
       fields.setAttribute('role','group');
       fields.setAttribute('aria-label',t('Curve adjustments'));
+      // A level edit can change the bounds of neighbouring sliders. Synchronise
+      // their values without replacing focused controls or resetting folded rows.
+      const markup=tonalRows(locked);
+      const shape=JSON.stringify([languageTag,locked,toneFeedback,draft.advanced.tonalRanges.map(
+        ({type,name,enabled,shape})=>[type,name,enabled,shape])]);
+      if(fields.childElementCount&&fields.tonalShape===shape&&!toneFeedback){
+        const next=document.createElement('template');
+        next.innerHTML=markup;
+        const oldRows=fields.querySelectorAll('.tonal-row');
+        const newRows=next.content.querySelectorAll('.tonal-row');
+        if(oldRows.length===newRows.length&&Array.from(oldRows).every((item,i)=>
+          item.querySelector('.filter-dormant')?.textContent===newRows[i].querySelector('.filter-dormant')?.textContent)){
+          const updated=next.content.querySelectorAll('.tonal-slider input');
+          fields.querySelectorAll('.tonal-slider input').forEach((input,i)=>{
+            const fresh=updated[i];
+            for(const attr of fresh.attributes)
+              if(input.getAttribute(attr.name)!==attr.value)input.setAttribute(attr.name,attr.value);
+            input.disabled=fresh.disabled;
+            input.value=fresh.value;
+            if(input.type==='range')input.style.setProperty('--progress',input.valueAsNumber/10+'%');
+          });
+          return;
+        }
+      }
+      fields.tonalShape=shape;
       const folded=Array.from(fields.querySelectorAll('.fold-band'),b=>b.getAttribute('aria-expanded')==='false');
-      fields.innerHTML=tonalRows(locked);
+      fields.innerHTML=markup;
       fields.querySelectorAll('.fold-band').forEach((b,i)=>{
         if(folded[i]??true)b.setAttribute('aria-expanded','false');
       });
@@ -2273,7 +2315,7 @@ function startStudio() {
     baseOptions=Array.isArray(r.bases)?r.bases:[];
     previewPoints=r.points;
     previewContext={version,inputStage:r.scope==='source-to-output-luminance'?'source':'post',basePoints:r.basePoints,resolvedPeak:r.resolvedPeakNits,
-      sourcePeak:r.sourcePeakNits,baseKey:draft.advanced?.baseCurve,scene:ref.dynamicPeak,
+      sourcePeak:r.sourcePeakNits,baseKey:draft.advanced?.baseCurve,scene:ref.dynamicPeak,sceneSource:ref.sceneSource,
       sourcePoints:r.sourcePoints,outputPoints:r.outputPoints,points:r.points};
     previewMarkers=hasTonal()?{}:{shadow:r.shadowEndNits,highlight:r.highlightStartNits};
   }
@@ -2626,7 +2668,8 @@ function startStudio() {
     const simulation=simulationPoints(dynamic,max,ref);
     const simulated=simulation?.points;
     document.querySelector('.legend-simulated').hidden=!simulated?.length;
-    const scene=dynamic&&ctx?.baseKey===key&&ctx.scene?.[0]>0?ctx.scene:null;
+    const scene=dynamic&&ref.dynamicPeak?.[0]>0&&ctx?.baseKey===key&&ctx.sceneSource===ref.sceneSource&&
+      ctx.scene?.[0]>0?ctx.scene:null;
     const scenePeak=scene?.[0];
     $('graph-panel').classList.toggle('dynamic-graph',dynamic);
     $('scene-stats').hidden=!scene;
@@ -2711,7 +2754,7 @@ function startStudio() {
     }
     const frame=Boolean(currentRef().native&&!circuitPending()&&captureFresh&&videoFrame.complete&&
       videoFrame.naturalWidth>0&&videoFrame.src===captureFrame?.image)?captureFrame:null;
-    const receipt=frame?expectedFrame():null;
+    const receipt=frame?displayedReceipt():null;
     const threshold=draft.advanced?.compressor?.thresholdNits;
     if(sourceAxis&&Number.isFinite(threshold)&&threshold<=max&&draft.advanced?.conversionPreset){
       const xx=x(threshold),end=threshold>max/2;
@@ -3291,6 +3334,9 @@ function startStudio() {
     $('edit-playing').hidden=!applied;
     if(applied)$('edit-playing').textContent=t('Edit')+' '+applied.name;
     const pending=presetPending()||toneBusy||circuitSwitching,why=admission(),present=livePresented(),adjusted=present&&live.receipt.adjusted,waiting=live&&!present;
+    const held=holdingPicture(),shown=held?editingPicture.receipt:present?live.receipt:null;
+    $('editor').classList.toggle('editing-picture',Boolean(toneBusy||held||receiptWait));
+    $('editor').classList.toggle('editing-adjusted',Boolean(held&&shown.adjusted));
     const profileRoute=routes[draft.route];
     const activeRoute=presentedPlayback?.route;
     const mismatch=activeRoute&&profileRoute!==activeRoute&&!circuitPending();
@@ -3303,19 +3349,20 @@ function startStudio() {
     $('draft-badge').hidden=Boolean(live)||!isLegacy();
     $('draft-badge').textContent=t(live?'Live draft':'Read only');
     $('draft-badge').classList.toggle('good',Boolean(live));
-    $('activate-live').disabled=Boolean(liveBusy||saveBusy||openingEditor||(!live&&(selectedSlot||why||pending)));
+    $('live-trigger').hidden=Boolean(live);
+    $('activate-live').disabled=Boolean(live||liveBusy||saveBusy||openingEditor||selectedSlot||why||pending);
     $('activate-live').textContent=t('Live Edit');
-    $('activate-live').hidden=false;
-    $('activate-live').setAttribute('aria-pressed',String(Boolean(live)));
-    $('activate-live').title=t(live?'Stop Live Edit':why||'Start live edit');
+    $('activate-live').title=t(why||'Start live edit');
     $('live-trigger').title=t(why);
     $('live-trigger').tabIndex=why?0:-1;
-    $('live-trigger').setAttribute('aria-label',live?t('Stop Live Edit'):why?t('Live Edit unavailable')+'. '+t(why):t('Start live edit'));
+    $('live-trigger').setAttribute('aria-label',why?t('Live Edit unavailable')+'. '+t(why):t('Start live edit'));
+    const restoreLabel=t(live?'Stop Live Edit':'Restore');
+    if($('restore').lastChild.textContent!==restoreLabel)$('restore').lastChild.textContent=restoreLabel;
     $('restore').disabled=Boolean(liveBusy||saveBusy||openingEditor||(!live&&(selectedSlot||!dirty)));
     $('original').disabled=Boolean(!present||liveBusy||live.receipt.restoring||saveBusy);
     $('adjusted').disabled=$('original').disabled;
-    $('original').classList.toggle('selected',Boolean(present&&!adjusted));$('adjusted').classList.toggle('selected',Boolean(adjusted));
-    $('original').setAttribute('aria-pressed',String(Boolean(present&&!adjusted)));$('adjusted').setAttribute('aria-pressed',String(Boolean(adjusted)));
+    $('original').classList.toggle('selected',Boolean(shown&&!shown.adjusted));$('adjusted').classList.toggle('selected',Boolean(shown?.adjusted));
+    $('original').setAttribute('aria-pressed',String(Boolean(shown&&!shown.adjusted)));$('adjusted').setAttribute('aria-pressed',String(Boolean(shown?.adjusted)));
     $('adjusted').textContent=t('Adjusted');
     status('live-status',live?(waiting?(live.rejectedVersion===intentVersion?'Update refused · draft retained':'Pending · '+(live.receipt.reason||'Awaiting presentation')):adjusted?(selectedSlot?'Reference '+selectedSlot+' adjusted on TV':'Adjusted on TV'):'Original on TV'):'',Boolean(present));
     const canSave=!selectedSlot&&!isLegacy()&&!pending&&!saveBusy&&!liveBusy&&!openingEditor&&(!live||(adjusted&&!live.receipt.restoring));
@@ -3353,7 +3400,7 @@ function startStudio() {
       live={token:r.token,seq:r.seq??'0',receipt:r,sentVersion:version,serial:context.serial};setReceipt(r);
     }finally{liveBusy=false;renderLive();if(live&&live.sentVersion!==intentVersion&&live.rejectedVersion!==intentVersion)queueUpdate();}
   }
-  bind('activate-live',()=>live?restoreLive():startLive());
+  bind('activate-live',startLive);
   function queueUpdate(){clearTimeout(liveTimer);liveTimer=setTimeout(sendUpdate,110);}
   async function livePlaybackChanged(token,error){
     if(!['stale-token','stale-selection','no-active-circuit','native-owner-changed'].includes(error.message))return false;
@@ -3371,7 +3418,7 @@ function startStudio() {
       const r=await api('liveUpdate',{token,seq,profile});
       if(live?.token===token){live.sentVersion=version;setReceipt(r);}
     }catch(e){
-      if(live?.token!==token||await livePlaybackChanged(token,e))return;
+      if(live?.token!==token||await livePlaybackChanged(token,e)||version!==intentVersion)return;
       notice('Update refused: '+e.message+'. Browser draft retained.',true);
       live.rejectedVersion=version;clearCapture('Unavailable','Live update refused');
     }
@@ -3497,7 +3544,41 @@ function startStudio() {
     displayFrameCrop();
   }
   bind('frame-fit',()=>setFrameFit(true));bind('frame-crop',()=>setFrameFit(false));
+  // Keep the measurements attached to the JPEG still on screen during an edit.
+  // Never use this receipt to accept a new capture, freeze a frame or save a draft.
+  let editingPicture=null,editingTimer=0;
+  function releaseEditedPicture(){
+    clearTimeout(editingTimer);
+    editingPicture=null;
+  }
+  function holdingPicture(){
+    const held=editingPicture,player=state.player,p=state.playback;
+    return held && live===held.session && page==='editor' && state.ok && player?.playing &&
+      held.version===intentVersion && !selectedSlot && !circuitPending() && !live.receipt.restoring &&
+      live.rejectedVersion!==intentVersion && equalId(captureSerial,player.serial) &&
+      p?.circuit===editCircuit && equalId(p.generation,held.receipt.generation) &&
+      (p.stream==null||equalId(p.stream,held.receipt.stream)) && captureMatches(captureFrame,held.receipt);
+  }
+  function displayedReceipt(){
+    return holdingPicture()?editingPicture.receipt:expectedFrame();
+  }
+  function holdEditedPicture(){
+    const receipt=displayedReceipt();
+    if(selectedSlot||!receipt?.adjusted||!captureFresh||!captureMatches(captureFrame,receipt))return;
+    releaseEditedPicture();
+    ++captureEpoch;
+    $('editor').classList.add('editing-picture');
+    editingPicture={session:live,version:intentVersion+1,receipt:{...receipt}};
+    editingTimer=setTimeout(()=>{
+      const current=holdingPicture();
+      releaseEditedPicture();
+      if(!current)return;
+      waitCapture('Updating','Waiting for the revised picture');
+      renderLive();
+    },1800);
+  }
   function clearCapture(label,reason){
+    releaseEditedPicture();
     if(!captureFrame&&viewport.hidden&&$('capture-placeholder').textContent===reason)return;
     captureEpoch++;captureSerial=null;captureFresh=false;viewport.hidden=true;
     captureFrame=null;$('video-frame').hidden=true;$('video-frame').removeAttribute('src');
@@ -3509,6 +3590,8 @@ function startStudio() {
     analyzer?.refreshMask();
   }
   function waitCapture(label,reason){
+    if(holdingPicture())return;
+    releaseEditedPicture();
     if(!captureFrame||!equalId(captureSerial,state.player?.serial)){clearCapture(label,reason);return;}
     if(captureFresh){captureFresh=false;captureEpoch++;if(tab==='tone')renderGraph();}
     $('frame-badge').hidden=true;
@@ -3539,7 +3622,11 @@ function startStudio() {
     const key=[state.player?.serial,intentVersion,receipt?.generation,receipt?.stream,receipt?.revision,
       receipt?.effectiveId??receipt?.profileId,receipt?.effectiveProfileRevision??receipt?.profileRevision,
       receipt?.adjusted,Boolean(matches),reason].join(':');
-    return {key,matches,reason};
+    const hold=Boolean(holdingPicture());
+    const session=hold?editingPicture.receipt:matches&&receipt.adjusted?receipt:null;
+    const owner=live&&!selectedSlot&&session?[live.token,state.player.serial,editCircuit,
+      session.generation,session.stream,profile?.id].join(':'):'';
+    return {key,matches,reason,owner,hold};
   }
   function signalOnly(){
     if(!studioSignalOnly(state.videoInfo?.input,state.observation??state.playback))return false;
@@ -3570,8 +3657,11 @@ function startStudio() {
       }
       if(fast&&captureFrame?.gpuPreview&&captureMatches(captureFrame,expectedFrame())&&
           BigInt(f.picture)<=BigInt(captureFrame.picture))return;
-      const previousDynamic=captureFrame?.dynamicPeakNits;
-      const receipt=state.observation??expectedFrame();
+      const previousDynamic=captureFresh?captureFrame?.dynamicPeakNits:undefined;
+      const receipt=live?expectedFrame():state.observation??expectedFrame();
+      if(state.player.paused&&holdingPicture()&&captureFrame.sceneBase===draft.advanced?.baseCurve)
+        f.dynamicPeakNits=pausedScene(f,captureFrame,receipt);
+      f.sceneBase=draft.advanced?.baseCurve;
       const holdImage=state.player.paused&&captureFresh&&!videoFrame.hidden&&
         matchesPausedReceipt(captureFrame,receipt)&&matchesPausedReceipt(f,receipt)&&
         equalId(captureFrame.picture,f.picture);
@@ -3586,10 +3676,13 @@ function startStudio() {
         decoded.id='video-frame';decoded.alt=videoFrame.alt;
         videoFrame.replaceWith(decoded);videoFrame=decoded;
       }
+      const edited=Boolean(editingPicture);
+      releaseEditedPicture();
       captureFrame=f;captureSerial=serial;captureFresh=true;
       $('capture-placeholder').hidden=true;
       $('frame-badge').hidden=!live;$('frame-badge').textContent=live?.receipt.adjusted?'ADJUSTED ON TV':'ORIGINAL ON TV';
       $('capture-status').hidden=true;
+      if(edited)renderLive();
       if(!holdImage)readFrameCrop();
       else if(tab==='tone')renderGraph();
       const latestDynamic=f.dynamicPeakNits;

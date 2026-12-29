@@ -17,6 +17,13 @@ button { cursor:pointer; }
 button:hover:not(:disabled), select:hover:not(:disabled):not([data-setting]) { background:var(--active); }
 button:disabled, input:disabled, select:disabled { opacity:.5; cursor:not-allowed; }
 button.primary { background:var(--green); color:var(--bg); border-color:var(--green); }
+/* Keep short, native validation locks from pulsing the entire editor. */
+#editor.editing-picture :is(button,input,select):disabled {
+  transition:opacity 0s 1.8s, color 0s 1.8s, background-color 0s 1.8s, border-color 0s 1.8s;
+}
+#editor.editing-adjusted #save-profile:disabled { opacity:1; }
+#editor.editing-picture .recipe-value:has(input:disabled),
+#editor.editing-picture #activate-live:disabled::before { transition:color 0s 1.8s, background-color 0s 1.8s; }
 button.primary:hover:not(:disabled) { background:var(--primary-hover); }
 button.danger { color:#ffb5b5; }
 button.text-button, button.breadcrumb { border:0; background:transparent; padding:4px 0; color:var(--muted); font-size:.9rem; }

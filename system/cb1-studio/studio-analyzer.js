@@ -175,7 +175,7 @@ function connectVideoAnalyzer(api, visible, translate, preview, selection) {
 
   let running = false, frozen = false, pending = false;
   let cieDomain='output', last={};
-  let sequence = '0', context = '', selectionKey = '', points = [];
+  let sequence = '0', context = '', selectionKey = '', owner = '', points = [];
   let timer = 0, epoch = 0;
   let colours;
   function chartColours() {
@@ -546,24 +546,43 @@ function connectVideoAnalyzer(api, visible, translate, preview, selection) {
     freeze.setAttribute('aria-pressed','false');
   }
 
+  let replacementTimer=0;
+  function clearReplacement(){
+    clearTimeout(replacementTimer);
+    replacementTimer=0;
+  }
   function syncSelection() {
     if(!running)return null;
     const choice=selection();
-    if(choice.key===selectionKey)return choice;
-    selectionKey=choice.key;
+    const key=choice.hold?'editing':choice.key;
+    if(key===selectionKey&&owner===choice.owner)return choice.hold?null:choice;
+    const replace=choice.owner && owner===choice.owner && (last.input||last.output);
+    selectionKey=key;
+    owner=choice.owner;
     ++epoch;
-    reset();
+    if(!replace)reset();
     resume();
-    freeze.disabled=!choice.matches;
-    setStatus(choice.reason || 'Waiting for signal measurements');
-    draw();
-    return choice;
+    freeze.disabled=Boolean(choice.hold||!choice.matches||replace);
+    if(!replace)clearReplacement();
+    if(replace&&!choice.hold&&!replacementTimer){
+      // A matching JPEG can arrive before the first measurement of its revision.
+      replacementTimer=setTimeout(()=>{
+        replacementTimer=0;
+        reset();
+        setStatus('Waiting for signal measurements');
+        draw();
+      },600);
+    }else if(!replace){
+      setStatus(choice.reason || 'Waiting for signal measurements');
+      draw();
+    }
+    return choice.hold?null:choice;
   }
 
   async function poll() {
     if (!running || document.hidden || !visible()) return;
     const choice=syncSelection();
-    if (!choice.matches || frozen || pending) return;
+    if (!choice?.matches || frozen || pending) return;
     pending=true;
     const token=epoch;
     try {
@@ -575,6 +594,9 @@ function connectVideoAnalyzer(api, visible, translate, preview, selection) {
       const result=await api('videoAnalyzer',{seq:sequence,rgb,
         ...(requestMask ? {picture:frame.picture} : {})});
       if(token!==epoch || !running || frozen || !choice.matches(result)) return;
+      if(replacementTimer&&!result.input&&!result.output)return;
+      clearReplacement();
+      freeze.disabled=false;
       const key=[result.generation,result.stream,result.selectionRevision,result.id,result.profileRevision].join(':');
       if(key!==context){reset();context=key;}
       sequence=result.seq;
@@ -590,7 +612,10 @@ function connectVideoAnalyzer(api, visible, translate, preview, selection) {
       setStatus(last.input || last.output ? choice.reason : 'Waiting for signal measurements');
       draw();
     } catch (error) {
-      if(token===epoch) setStatus('Analysis unavailable');
+      if(token===epoch){
+        if(replacementTimer){clearReplacement();reset();draw();}
+        setStatus('Analysis unavailable');
+      }
     } finally {pending=false;}
   }
 
@@ -601,6 +626,7 @@ function connectVideoAnalyzer(api, visible, translate, preview, selection) {
     body.hidden=statusBar.hidden=controls.hidden=!value;
     for(const toggle of toggles)toggle.setAttribute('aria-expanded',String(value));
     clearInterval(timer);
+    clearReplacement();owner='';
     reset();overlay.hidden=true;
     if(!value)return;
     selectionKey='';
