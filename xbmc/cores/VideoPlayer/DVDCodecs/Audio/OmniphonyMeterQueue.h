@@ -14,8 +14,8 @@ namespace KODI::AUDIO::OMNIPHONY
 template<class Frame>
 void MergePeaks(Frame& kept, const Frame& next, uint64_t previous, uint32_t samples)
 {
-  const double energy = double(kept.rms) * kept.rms * previous +
-                        double(next.rms) * next.rms * samples;
+  const double energy = double(kept.rms) * double(kept.rms) * previous +
+                        double(next.rms) * double(next.rms) * samples;
   kept.rms = static_cast<float>(std::sqrt(energy / (previous + samples)));
   for (size_t i = 0; i < kept.levels.size(); ++i)
     kept.levels[i] = std::max(kept.levels[i], next.levels[i]);

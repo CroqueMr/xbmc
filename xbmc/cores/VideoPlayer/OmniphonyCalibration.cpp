@@ -238,6 +238,28 @@ Json ReadJson(const fs::path& path)
   return Json::parse(in,nullptr,false);
 }
 
+// Keep the capture fault bits for diagnostics before removing the scratch
+// recording. Never forward a report, device name or microphone samples.
+uint32_t CaptureFaults(const fs::path& take, int groups)
+{
+  uint32_t flags = 0;
+  for (int pass = 1; pass <= 2; ++pass)
+  {
+    const auto folder = take / ("pass-" + std::to_string(pass));
+    for (int i = 0; i <= groups; ++i)
+    {
+      const auto root = i == 0 ? folder : folder / ("sweep-" + std::to_string(i));
+      const auto report = ReadJson(root / "batch-report.json");
+      if (!report.is_object() || !report.contains("capture"))
+        continue;
+      const auto& capture = report.at("capture");
+      if (capture.contains("fault_flags") && capture.at("fault_flags").is_number_unsigned())
+        flags |= capture.at("fault_flags").get<uint32_t>();
+    }
+  }
+  return flags;
+}
+
 bool Proposal(const Plan& plan,const fs::path& take,const Json& event,Json& state,Json& bank)
 {
   const auto folder=event.at("folder").get<std::string>();
@@ -508,6 +530,16 @@ bool Run(const Plan& plan,Json& state,Json& bank)
       {
         state={{"phase","refused"},{"reason",msg.value("reason","qualification")},
                {"codes",msg.value("codes",Json::array())}};
+        if (state.at("reason") == "capture")
+        {
+          const auto flags = CaptureFaults(take, plan.count);
+          state["captureFlags"] = flags;
+          CLog::Log(LOGWARNING,
+                    "CB1 Omniphony: capture refused, flags={} queue={} stream={} invalid={} "
+                    "timestamp={} length={}",
+                    flags, bool(flags & 1), bool(flags & 2), bool(flags & 4), bool(flags & 8),
+                    bool(flags & 16));
+        }
         return false;
       }
       else

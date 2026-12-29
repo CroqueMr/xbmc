@@ -1035,6 +1035,7 @@ const omniFrench = {
   "Synthetic": "Synthétique",
   "Target": "Cible",
   "The audio clock was interrupted. No correction was applied.": "Horloge audio interrompue. Aucune correction appliquée.",
+  "Microphone timing was interrupted. Repeat the measurement.": "Horodatage du micro interrompu. Relancez la mesure.",
   "The microphone signal was interrupted. Check the input.": "Signal du micro interrompu. Vérifiez l’entrée.",
   "The setup has changed. Start again.": "La configuration a changé. Recommencez.",
   "Top view": "Vue de dessus",

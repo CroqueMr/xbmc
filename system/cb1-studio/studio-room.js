@@ -308,7 +308,8 @@ window.CB1Correction=(()=>{
       }
       const why={timing:'The audio clock was interrupted. No correction was applied.',space:'Not enough temporary storage.',changed:'Audio output or volume changed.',
         expired:'Measurement stopped.',cancelled:'Measurement stopped.',silence:'No microphone signal. Check the input and microphone power.',
-        capture:'The microphone signal was interrupted. Check the input.',clipping:'Microphone clipping. Lower the input gain.',
+        capture:data.captureFlags===8?'Microphone timing was interrupted. Repeat the measurement.':
+          'The microphone signal was interrupted. Check the input.',clipping:'Microphone clipping. Lower the input gain.',
         qualification:'Companion declined this measurement. No correction was applied.'};
       endSession(why[data.reason]||why[phase]||'Measurement failed. No settings were changed.');
     }
