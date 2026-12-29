@@ -929,7 +929,7 @@ async function poll() {
   updating = true;
   queuedDelay = undefined;
   try {
-    const transport = player.playing && !screen && performance.now()<nextFullState;
+    const transport = player.playing && (!screen || screen === 'pad') && performance.now()<nextFullState;
     const data = await api('remoteState',transport ? {serial:player.serial,transportOnly:true} : {});
     if (!active || document.hidden || !data) return;
     sampledAt = performance.now();

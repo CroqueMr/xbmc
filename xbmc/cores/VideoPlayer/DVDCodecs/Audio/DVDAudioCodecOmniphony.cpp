@@ -87,6 +87,7 @@ bool CDVDAudioCodecOmniphony::Open(CDVDStreamInfo& hints, CDVDCodecOptions&)
         if (headphones)
         {
           requireRoom = values.at("controls").at("source")=="brir";
+          m_live.virtualSpeakers = values.at("controls").at("mode") == "cascaded";
           const auto& sensor = values.at("controls").at("tracking");
           m_sensor = sensor == "nx" ? 1 : sensor == "sony" ? 2 : 0;
         }

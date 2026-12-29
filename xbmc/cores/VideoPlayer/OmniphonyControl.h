@@ -17,6 +17,7 @@ struct Snapshot
   uint64_t serial{}, generation{}, sequence{}, correction{};
   float rms{};
   int requested{}, active{};
+  bool virtualSpeakers{};
   uint32_t rate{}, latency{}, channels{}, count{}, audible{};
   std::array<OrenderObject,128> objects{};
   std::array<float, 8> levels{};

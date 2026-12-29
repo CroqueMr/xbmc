@@ -859,17 +859,18 @@ struct Room
     constexpr std::array<Speaker, 8> layout{{
         {0, -170, -136}, {2, 0, -154}, {1, 170, -136}, {3, 267, -136},
         {4, -246, 32}, {5, 246, 32}, {14, -139, 141}, {15, 139, 141}}};
+    const bool direct = scene.active == BINAURAL && !scene.virtualSpeakers;
     for (const auto& speaker : layout)
     {
       const auto end = scene.labels.begin() + scene.channels;
       const auto found = std::find(scene.labels.begin(), end, speaker.label);
       // The headphone meters are stereo, not per-virtual-speaker measurements.
-      const bool virtualBus = scene.active == BINAURAL;
+      const bool virtualBus = scene.active == BINAURAL && scene.virtualSpeakers;
       if (!virtualBus && found == end)
         continue;
       const float level = virtualBus ? 0.f :
           1.f + Level(scene.levels[found - scene.labels.begin()]) / 60.f;
-      const auto p = at(speaker.x, speaker.y);
+      const auto p = direct ? at(speaker.label == 0 ? -164 : 164, 0) : at(speaker.x, speaker.y);
       if (speaker.label != 3)
         Stroke(at(0, 0), p, accent, .35f + .5f * level, 4);
       Dot(p, 32 + 28 * level, accent, .58f * level, true);
@@ -913,8 +914,13 @@ struct Room
     std::array<Actor, 1 + cabinets.size() + std::tuple_size_v<decltype(scene.objects)>> actors;
     auto last = actors.begin();
     *last++ = {Project(0, 0, 1.12f), Actor::HEAD, 0};
-    // The binaural renderer uses the 7.1 layout before the stereo output stage.
-    const size_t speakers = scene.active == BINAURAL ? cabinets.size() : scene.channels;
+    size_t speakers = std::min<size_t>(scene.channels, cabinets.size());
+    if (scene.active == BINAURAL)
+    {
+      // The binaural renderer uses the 7.1 layout before the stereo output stage.
+      // Direct HRTF rendering skips that stage entirely.
+      speakers = scene.virtualSpeakers ? cabinets.size() : 0;
+    }
     for (size_t i = 0; i < speakers; ++i)
     {
       const auto& p = cabinets[i];
@@ -986,10 +992,11 @@ void Panel::Audio(const KODI::AUDIO::OMNIPHONY::Snapshot& scene,
     Line(40, 91, width - 40, 91, grid);
     if (scene.active)
     {
-      constexpr std::array<unsigned, 2> views{44810, 44839};
+      const std::array<unsigned, 2> views{44810, headphones && !scene.virtualSpeakers ? 44836u : 44839u};
       const int span = std::max({200, TextWidth(Text(views[0]), "CB1.AnalyzerTab") + 48,
                                  TextWidth(Text(views[1]), "CB1.AnalyzerTab") + 48});
       Title(width / 2 - span - 8, 45, "‹", muted, XBFONT_RIGHT);
+      Title(width / 2 + span + 8, 45, "›", muted);
       for (int i = 0; i < 2; ++i)
       {
         const int x = width / 2 + (i - 1) * span;
@@ -1043,7 +1050,7 @@ void Panel::Audio(const KODI::AUDIO::OMNIPHONY::Snapshot& scene,
   Line(objX - margin, head - 22, objX - margin, bottom, grid);
   Line(speakerX - margin, head - 22, speakerX - margin, big ? 380 : bottom, grid);
   if (big && layoutView)
-    section(40, head, headphones ? Text(44835) + " 7.1" :
+    section(40, head, headphones ? (scene.virtualSpeakers ? Text(44835) + " 7.1" : Text(44821)) :
         Text(44813) + (scene.channels == 8 ? " 7.1" : " 5.1"));
   else
     section(big ? 40 : 393, head, Text(big && headphones ? 44835 : 44810));
