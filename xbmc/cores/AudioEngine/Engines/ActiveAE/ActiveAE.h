@@ -17,6 +17,7 @@
 #include "threads/SystemClock.h"
 #include "threads/Thread.h"
 
+#include <atomic>
 #include <list>
 #include <memory>
 #include <queue>
@@ -212,7 +213,7 @@ public:
   bool IsSuspended();
   AEAudioFormat GetCurrentSinkFormat();
 protected:
-  float m_sinkCacheTotal;
+  std::atomic<float> m_sinkCacheTotal{};
   float m_sinkLatency;
   int m_bufferedSamples;
   unsigned int m_sinkSampleRate;

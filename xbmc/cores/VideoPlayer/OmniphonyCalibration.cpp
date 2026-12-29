@@ -395,6 +395,11 @@ bool Run(const Plan& plan,Json& state,Json& bank)
   if (!engine->GetCurrentSinkInfo(confirmed) || confirmed.device!=plan.device ||
       confirmed.format.m_sampleRate!=48000 || confirmed.mode!=AE::SinkMode::PCM)
     return false;
+  // ActiveAE can keep the whole hardware ring full of silence. Leave
+  // room to prime it with a block even on 200 ms ALSA configurations.
+  const double highWater=std::clamp(confirmed.bufferSeconds+0.010,0.18,0.26);
+  CLog::Log(LOGDEBUG,"CB1 Omniphony: calibration channels={} sink={:.0f} ms queue={:.0f} ms",
+            plan.count,1000*confirmed.bufferSeconds,1000*highWater);
   AE::Measurement::Arm(plan.device,confirmed.format,plan.epoch);
   std::vector<std::string> args{"host-alignment","--device",plan.mic,"--channel",
     std::to_string(plan.input),"--directory",take.string()};
@@ -436,16 +441,20 @@ bool Run(const Plan& plan,Json& state,Json& bank)
       // allowing one queue of jitter and bounding any early write credit.
       if (now-due>100ms || now-acceptedUntil>250ms)
       {
+        CLog::Log(LOGWARNING,"CB1 Omniphony: measurement clock slipped, due={} ms deficit={} ms",
+                  std::chrono::duration_cast<std::chrono::milliseconds>(now-due).count(),
+                  std::chrono::duration_cast<std::chrono::milliseconds>(now-acceptedUntil).count());
         state={{"phase","refused"},{"reason","timing"}};
         return false;
       }
       const double delay=sink.stream->GetDelay();
       if (!std::isfinite(delay) || delay>0.38 || delay< -0.02)
       {
+        CLog::Log(LOGWARNING,"CB1 Omniphony: invalid measurement output delay {:.0f} ms",1000*delay);
         state={{"phase","refused"},{"reason","timing"}};
         return false;
       }
-      if (!pending && delay>0.18)
+      if (!pending && delay>highWater)
         due=now+4ms;
       else if (pending || sink.stream->GetSpace())
       {

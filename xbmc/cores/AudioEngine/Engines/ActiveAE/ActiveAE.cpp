@@ -311,7 +311,7 @@ AEAudioFormat CEngineStats::GetCurrentSinkFormat()
 AE::SinkInfo CEngineStats::GetCurrentSinkInfo()
 {
   std::unique_lock lock(m_lock);
-  return {m_sinkFormat, m_sinkMode, m_sinkDevice};
+  return {m_sinkFormat, m_sinkMode, m_sinkDevice, m_sinkCacheTotal};
 }
 
 void CEngineStats::InvalidateCurrentSinkInfo()
