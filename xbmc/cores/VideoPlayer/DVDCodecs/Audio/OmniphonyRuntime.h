@@ -3,11 +3,15 @@
 
 #include <memory>
 #include <string>
+#include <string_view>
 
 #if defined(HAVE_DVBRIDGE) && defined(TARGET_LINUX) && !defined(TARGET_ANDROID) && \
     __has_include(<omniphony/orender.h>)
 #define CB1_HAS_OMNIPHONY 1
 #include <dlfcn.h>
+#include <cstdlib>
+#include <sys/stat.h>
+#include <unistd.h>
 #include <omniphony/orender.h>
 #if ORENDER_ABI_MINOR < 17
 struct OrenderTracking;
@@ -66,6 +70,7 @@ public:
 #if ORENDER_ABI_MINOR >= 17
   ORENDER_ENTRY(tracking_open);
   ORENDER_ENTRY(tracking_state);
+  ORENDER_ENTRY(tracking_select);
   ORENDER_ENTRY(tracking_recenter);
   ORENDER_ENTRY(tracking_close);
 #endif
@@ -74,11 +79,21 @@ public:
   bool Tracking() const
   {
 #if ORENDER_ABI_MINOR >= 17
-    return Compatible() && version_minor() >= 17 && tracking_open && tracking_state &&
+    return Compatible() && version_minor() >= 17 && tracking_open && tracking_select && tracking_state &&
            tracking_recenter && tracking_close;
 #else
     return false;
 #endif
+  }
+
+  bool TrackerAvailable() const
+  {
+    constexpr auto path = "/usr/bin/omniphony-tracker";
+    const char* configured = std::getenv("ORENDER_TRACKER_HELPER");
+    struct stat attr{};
+    return Tracking() && configured && std::string_view(configured) == path &&
+           lstat(path, &attr) == 0 && S_ISREG(attr.st_mode) && attr.st_uid == 0 &&
+           !(attr.st_mode & (S_IWGRP | S_IWOTH)) && access(path, X_OK) == 0;
   }
 
   bool Compatible() const

@@ -16,6 +16,7 @@ window.CB1Audio = function mountAudio(root, api, t, notice) {
   const fill=v=>Math.max(0,Math.min(100,(60+20*Math.log10(Math.max(.001,v)))*100/60));
   const fmt=v=>v>0?Number(v).toLocaleString(document.documentElement.lang):'—';
   let open=false, page=0, epoch=0, timer=0, info=null, frame=null, pending=false, record=[], nextStatus=0;
+  let poseKey='',hadPose=false,recenteredUntil=0;
   let yaw=-.42, tilt=.44, zoom=1, mode=0, picked=null, trail=true, drag=null, poses=[], lastKey='';
   const speakers={L:[-1,1,0],C:[0,1,0],R:[1,1,0],LFE:[1,1,-1],SL:[-1,0,0],SR:[1,0,0],BL:[-1,-1,0],BR:[1,-1,0]};
   function stat(id,label){return '<div><dt>'+tr(label)+'</dt><dd id="audio-'+id+'">—</dd></div>';}
@@ -26,7 +27,7 @@ window.CB1Audio = function mountAudio(root, api, t, notice) {
        '<div class="om-grid"><section class="panel"><h2>'+tr('Audio for this movie')+'</h2>'+
         '<div class="om-options">'+buttons('omovie',modes)+'</div><p id="audio-why"></p>'+
         '<dl>'+stat('source','Input')+stat('device','Output')+stat('renderer','Renderer')+'</dl>'+
-        '<div id="audio-tracker" hidden><span id="audio-pose"></span><button id="audio-recenter">'+tr('Recenter')+'</button></div></section>'+
+        '<div id="audio-tracker" hidden><span id="audio-pose" role="status"></span><button id="audio-recenter">'+tr('Recenter')+'</button></div></section>'+
        '<section class="panel"><h2>'+tr('Default audio renderer')+'</h2>'+
         '<div class="om-options">'+buttons('odefault',modes)+'</div>'+
         '<p>'+tr('Choose the audio renderer for new movies. Kodi retains your decoding and passthrough settings.')+'</p>'+
@@ -85,7 +86,13 @@ window.CB1Audio = function mountAudio(root, api, t, notice) {
     for(const id of ['renderer','actual'])text(id,a.input?t(modes[a.active]):'—');
     show('tracker',a.active===2&&!!a.tracking);
     const pose=['','Waiting for head movement','Head tracking active','Head tracking signal lost'];
-    text('pose',t(pose[a.tracking]||'Head tracking unavailable'));
+    const key=[a.serial,a.generation,a.active].join('/');
+    if(poseKey!==key){poseKey=key;hadPose=false;recenteredUntil=0;}
+    if(a.tracking===2)hadPose=true;
+    else recenteredUntil=0;
+    const label=a.tracking===1&&hadPose?pose[3]:pose[a.tracking];
+    text('pose',t(performance.now()<recenteredUntil?'Head tracking recentered.':
+      label||'Head tracking unavailable'));
     find('recenter').disabled=pending||a.busy||a.tracking!==2;
     text('version',a.renderer);
     text('wanted',t(modes[a.requested]));
@@ -468,8 +475,10 @@ window.CB1Audio = function mountAudio(root, api, t, notice) {
       pending=true;refreshLabels();
       try{
         await api('omniRecenter',{serial,generation});
-        if(open&&info?.serial===serial&&info?.generation===generation)
-          notice(t('Head tracking recentered.'));
+        if(open&&info?.serial===serial&&info?.generation===generation){
+          recenteredUntil=performance.now()+2400;
+          text('pose',t('Head tracking recentered.'));
+        }
       }catch{if(open)notice(t('Could not recenter. Check the tracker and try again.'),true);}
       finally{pending=false;resume();}
       return;

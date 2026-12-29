@@ -55,6 +55,7 @@ private:
   void NativeData(DVDAudioFrame& frame);
   KODI::AUDIO::OMNIPHONY::Timeline m_timeline;
   uint64_t m_track{};
+  uint8_t m_sensor{};
   int m_profile{};
   uint64_t m_inputSamples{}, m_outputSamples{};
   bool m_loggedDrain{};

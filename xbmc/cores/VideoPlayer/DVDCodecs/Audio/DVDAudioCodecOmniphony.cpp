@@ -84,7 +84,11 @@ bool CDVDAudioCodecOmniphony::Open(CDVDStreamInfo& hints, CDVDCodecOptions&)
       if (values.at("revision")!=0)
       {
         if (headphones)
+        {
           requireRoom = values.at("controls").at("source")=="brir";
+          const auto& sensor = values.at("controls").at("tracking");
+          m_sensor = sensor == "nx" ? 1 : sensor == "sony" ? 2 : 0;
+        }
         else
           for (const auto& channel : values.at("controls"))
             tailMs = std::max(tailMs, channel.at("delay").get<double>());
@@ -171,7 +175,15 @@ bool CDVDAudioCodecOmniphony::Open(CDVDStreamInfo& hints, CDVDCodecOptions&)
 
 void CDVDAudioCodecOmniphony::Installed()
 {
-  m_track = OpenTrack(m_live.active, {}, m_renderer.Tracking());
+  const auto& tracker = m_renderer.Tracking();
+  bool unavailable = m_sensor != 0;
+#if ORENDER_ABI_MINOR >= 17
+  if (m_sensor && tracker && Library().TrackerAvailable())
+    unavailable = Library().tracking_select(tracker.get(), m_sensor) != 1;
+#endif
+  if (unavailable)
+    CLog::Log(LOGWARNING, "CB1 Omniphony: tracker unavailable, keeping fixed headphone rendering");
+  m_track = OpenTrack(m_live.active, {}, tracker, unavailable);
   Publish(m_track, m_live);
 }
 

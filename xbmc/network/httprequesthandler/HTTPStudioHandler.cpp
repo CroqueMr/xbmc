@@ -783,8 +783,7 @@ Json Dispatch(const Json& request)
     const auto base = CSpecialProtocol::TranslatePath("special://profile/");
     if (!KODI::AUDIO::OMNIPHONY::Library().Compatible())
       return Error("audio-unavailable");
-    const bool tracker = KODI::AUDIO::OMNIPHONY::Library().Tracking() &&
-                         std::filesystem::is_regular_file("/usr/bin/omniphony-tracker");
+    const bool tracker = KODI::AUDIO::OMNIPHONY::Library().TrackerAvailable();
     if (op == "omniSaveTuning" && n == 2 && !tracker &&
         request.at("tuning").at("controls").value("tracking","off") != "off")
       return Error("audio-unavailable");

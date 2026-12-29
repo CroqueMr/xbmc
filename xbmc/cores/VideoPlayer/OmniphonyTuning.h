@@ -74,8 +74,8 @@ inline Json Compile(const Json& input, const std::string& base, int n)
                   {"reflections",{{"enabled",!room && c.at("reflections").get<bool>()}}},
                   {"reverb",{{"enabled",!room && c.at("reverb").get<bool>()},
                              {"rt60_s",c.at("decay")}}}};
-    if (tracking && c.at("tracking")!="off")
-      binaural["head_tracking"] = {{"source",c.at("tracking")}};
+    // Keep the sensor preference in cb1 only. Probing a decoder must not
+    // start a Bluetooth device or claim the local tracker port.
     if (src=="sofa" || room)
     {
       const auto path = Path(base,n).parent_path() / (room ? "room.sofa" : "headphones.sofa");

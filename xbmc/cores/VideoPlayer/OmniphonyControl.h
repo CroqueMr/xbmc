@@ -43,7 +43,8 @@ int TakeChange(uint64_t serial);
 bool ApplyChange(uint64_t serial, int mode);
 int Requested();
 Snapshot Read(bool monitor = false);
-uint64_t OpenTrack(int mode, std::string reason = {}, const Tracker& tracker = {});
+uint64_t OpenTrack(int mode, std::string reason = {}, const Tracker& tracker = {},
+                   bool unavailable = false);
 int TrackingState(uint64_t serial, uint64_t generation);
 bool Recenter(uint64_t serial, uint64_t generation);
 void Fallback(uint64_t track, std::string reason);
