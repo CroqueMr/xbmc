@@ -862,12 +862,13 @@ bool CDVDVideoCodecFFmpeg::AddData(const DemuxPacket &packet)
 #endif
   if (discard)
     avpkt->flags |= AV_PKT_FLAG_DISCARD;
+  constexpr double toAvTime = static_cast<double>(AV_TIME_BASE) / DVD_TIME_BASE;
   avpkt->dts = (packet.dts == DVD_NOPTS_VALUE)
                    ? AV_NOPTS_VALUE
-                   : static_cast<int64_t>(packet.dts / DVD_TIME_BASE * AV_TIME_BASE);
+                   : static_cast<int64_t>(packet.dts * toAvTime);
   avpkt->pts = (packet.pts == DVD_NOPTS_VALUE)
                    ? AV_NOPTS_VALUE
-                   : static_cast<int64_t>(packet.pts / DVD_TIME_BASE * AV_TIME_BASE);
+                   : static_cast<int64_t>(packet.pts * toAvTime);
 #ifdef HAVE_DVBRIDGE
   if (m_dvFel && layer.valid && layer.basePts != AV_NOPTS_VALUE)
   {

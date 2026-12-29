@@ -50,6 +50,7 @@ extern "C"
 
 #include <algorithm>
 #include <climits>
+#include <cmath>
 #include <cstring>
 #include <map>
 #include <memory>
@@ -1161,6 +1162,10 @@ double CDVDDemuxFFmpeg::ConvertTimestamp(int64_t pts, int den, int num)
     else if (timestamp + 0.5 > starttime)
       timestamp = 0;
   }
+
+  // An integral tick must compare equal to the same chapter time in microseconds.
+  if (!m_checkTransportStream && den > 0 && DVD_TIME_BASE % den == 0)
+    return std::round(timestamp * DVD_TIME_BASE);
 
   return timestamp * DVD_TIME_BASE;
 }
