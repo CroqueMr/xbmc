@@ -40,7 +40,7 @@ public:
   void OnSettingChanged(const std::shared_ptr<const CSetting>& setting) override;
 #if defined(HAVE_DVBRIDGE) && defined(HAS_WEB_SERVER)
   void OnSettingAction(const std::shared_ptr<const CSetting>& setting) override;
-  bool ActivateStudio();
+  bool ActivateStudio(bool requireConfirmation = false);
   std::string StudioConnectionLabel(bool remote) const;
 #endif
   bool OnSettingUpdate(const std::shared_ptr<CSetting>& setting,

@@ -15,7 +15,7 @@ const spectralLocus = [
   [0.7346,0.2654],[0.7347,0.2653],
 ];
 const cieGamuts = [
-  ['#b7ffda',[.2,3.8],[[.64,.33],[.30,.60],[.15,.06]]],
+  [null,[.2,3.8],[[.64,.33],[.30,.60],[.15,.06]]],
   ['#ffe2bb',[5,4.5],[[.68,.32],[.265,.69],[.15,.06]]],
   ['#d5ecff',[],[[.708,.292],[.170,.797],[.131,.046]]]
 ];
@@ -67,8 +67,6 @@ function drawCiePlot({ctx,width,top,bottom},scope,colours,reference) {
   if(scale<=0)return;
   const origin=(width-maxX*scale)/2;
   const x=value=>origin+value*scale, y=value=>bottom-value*scale;
-  ctx.fillStyle='#101517';
-  ctx.fillRect(x(0),y(maxY),maxX*scale,maxY*scale);
   ctx.strokeStyle=colours.grid;
   ctx.fillStyle=colours.text;
   ctx.lineWidth=1;
@@ -98,7 +96,7 @@ function drawCiePlot({ctx,width,top,bottom},scope,colours,reference) {
       ctx.lineCap='round';
       ctx.setLineDash(dash);
       ctx.lineWidth=2.4;
-      ctx.strokeStyle='#101517';
+      ctx.strokeStyle=colours.background;
       ctx.stroke();
       ctx.lineWidth=1.25;
     }
@@ -108,7 +106,7 @@ function drawCiePlot({ctx,width,top,bottom},scope,colours,reference) {
   }
 
   ctx.save();
-  outline(spectralLocus,'#7b8b92');
+  outline(spectralLocus,colours.text);
   ctx.clip();
   ctx.drawImage(reference,x(0),y(maxY),maxX*scale,maxY*scale);
   ctx.restore();
@@ -128,16 +126,16 @@ function drawCiePlot({ctx,width,top,bottom},scope,colours,reference) {
     for(let i=0;i<hits.length;i++){
       if(!hits[i])continue;
       const cx=(i%bins+.5)/160, cy=(Math.floor(i/bins)+.5)/160;
-      ctx.fillStyle='#061014';
+      ctx.fillStyle=colours.background;
       ctx.globalAlpha=Math.min(.97,.46+.18*Math.log2(hits[i]));
       ctx.fillRect(x(cx)-size/2,y(cy)-size/2,size,size);
     }
     ctx.globalAlpha=1;
   }
-  for(const [colour,dash,points] of cieGamuts)outline(points,colour,dash);
+  for(const [colour,dash,points] of cieGamuts)outline(points,colour ?? colours.output,dash);
   const cx=x(.3127),cy=y(.329);
   ctx.beginPath();ctx.moveTo(cx-5,cy);ctx.lineTo(cx+5,cy);ctx.moveTo(cx,cy-5);ctx.lineTo(cx,cy+5);
-  ctx.strokeStyle='#16232a';ctx.lineWidth=2.5;ctx.stroke();
+  ctx.strokeStyle=colours.background;ctx.lineWidth=2.5;ctx.stroke();
   ctx.strokeStyle='#fff';ctx.lineWidth=1.5;ctx.stroke();
 }
 
@@ -177,9 +175,19 @@ function connectVideoAnalyzer(api, visible, translate, preview, selection) {
 
   let running = false, frozen = false, pending = false;
   let cieDomain='output', last={};
-  let sequence = '0', context = '', selectionKey = '', points = [];
+  let sequence = '0', context = '', selectionKey = '', owner = '', points = [];
   let timer = 0, epoch = 0;
-  const colours = {source:'#64e5f4', output:'#65e18d', grid:'#364044', text:'#b1bec5'};
+  let colours;
+  function chartColours() {
+    const style = getComputedStyle(panel);
+    const value = name => style.getPropertyValue(name).trim();
+    const source = value('--scope-input'), output = value('--scope-output');
+    // Density is written to ImageData in RGB bytes. CSS defines both traces in hex.
+    const rgb = hex => [1,3,5].map(i => parseInt(hex.slice(i,i+2),16));
+    return {source, output, sourceRGB:rgb(source), outputRGB:rgb(output),
+      background:value('--bg'), grid:value('--scope-grid'), text:value('--muted'),
+      palette:document.documentElement.dataset.palette};
+  }
   const nits = (value,decimals=0) => value>=0 ?
     value.toLocaleString(document.documentElement.lang,{maximumFractionDigits:decimals}) : '—';
 
@@ -266,8 +274,6 @@ function connectVideoAnalyzer(api, visible, translate, preview, selection) {
     const width=right-left;
     const peak=Number(byId('analyzer-scale').value);
     const limit=sdr?1:Math.round(pqSignal(peak)*1023)/1023;
-    ctx.fillStyle='#101517';
-    ctx.fillRect(left,top,width,bottom-top);
     if(sdr){
       for(const level of [0,25,50,75,100])grid(plot,String(level),bottom-(bottom-top)*level/100);
     }else{
@@ -299,7 +305,8 @@ function connectVideoAnalyzer(api, visible, translate, preview, selection) {
         const weights=gamut==='BT.2020'?[.2627,.678,.0593]:[.2126,.7152,.0722];
         drawRgbTrace(plot,raster,columns,-1,left,width,limit,sdr,weights);
       }else if(!sdr && scope?.waveform){
-        drawDensity(plot,scope.waveform,scope.waveformWidth,width,left,limit,[82,240,143]);
+        drawDensity(plot,scope.waveform,scope.waveformWidth,width,left,limit,
+                    waveformDomain()==='input' ? colours.sourceRGB : colours.outputRGB);
       }
     }else if(view==='parade'){
       const gap=8,channelWidth=(width-2*gap)/3;
@@ -307,7 +314,7 @@ function connectVideoAnalyzer(api, visible, translate, preview, selection) {
         const start=left+channel*(channelWidth+gap);
         if(usable)drawRgbTrace(plot,raster,columns,channel,start,channelWidth,limit,sdr);
         if(channel){
-          ctx.strokeStyle='#4b595e';
+          ctx.strokeStyle=colours.grid;
           ctx.beginPath();
           ctx.moveTo(start-gap/2,top);
           ctx.lineTo(start-gap/2,bottom);
@@ -505,6 +512,7 @@ function connectVideoAnalyzer(api, visible, translate, preview, selection) {
 
   function draw() {
     if (!running) return;
+    if (colours?.palette !== document.documentElement.dataset.palette) colours = chartColours();
     drawHistogram();
     drawHistory();
     const wave=viewport(waveform), cie=viewport(chromaticity);
@@ -538,24 +546,43 @@ function connectVideoAnalyzer(api, visible, translate, preview, selection) {
     freeze.setAttribute('aria-pressed','false');
   }
 
+  let replacementTimer=0;
+  function clearReplacement(){
+    clearTimeout(replacementTimer);
+    replacementTimer=0;
+  }
   function syncSelection() {
     if(!running)return null;
     const choice=selection();
-    if(choice.key===selectionKey)return choice;
-    selectionKey=choice.key;
+    const key=choice.hold?'editing':choice.key;
+    if(key===selectionKey&&owner===choice.owner)return choice.hold?null:choice;
+    const replace=choice.owner && owner===choice.owner && (last.input||last.output);
+    selectionKey=key;
+    owner=choice.owner;
     ++epoch;
-    reset();
+    if(!replace)reset();
     resume();
-    freeze.disabled=!choice.matches;
-    setStatus(choice.reason || 'Waiting for signal measurements');
-    draw();
-    return choice;
+    freeze.disabled=Boolean(choice.hold||!choice.matches||replace);
+    if(!replace)clearReplacement();
+    if(replace&&!choice.hold&&!replacementTimer){
+      // A matching JPEG can arrive before the first measurement of its revision.
+      replacementTimer=setTimeout(()=>{
+        replacementTimer=0;
+        reset();
+        setStatus('Waiting for signal measurements');
+        draw();
+      },600);
+    }else if(!replace){
+      setStatus(choice.reason || 'Waiting for signal measurements');
+      draw();
+    }
+    return choice.hold?null:choice;
   }
 
   async function poll() {
     if (!running || document.hidden || !visible()) return;
     const choice=syncSelection();
-    if (!choice.matches || frozen || pending) return;
+    if (!choice?.matches || frozen || pending) return;
     pending=true;
     const token=epoch;
     try {
@@ -567,6 +594,9 @@ function connectVideoAnalyzer(api, visible, translate, preview, selection) {
       const result=await api('videoAnalyzer',{seq:sequence,rgb,
         ...(requestMask ? {picture:frame.picture} : {})});
       if(token!==epoch || !running || frozen || !choice.matches(result)) return;
+      if(replacementTimer&&!result.input&&!result.output)return;
+      clearReplacement();
+      freeze.disabled=false;
       const key=[result.generation,result.stream,result.selectionRevision,result.id,result.profileRevision].join(':');
       if(key!==context){reset();context=key;}
       sequence=result.seq;
@@ -582,7 +612,10 @@ function connectVideoAnalyzer(api, visible, translate, preview, selection) {
       setStatus(last.input || last.output ? choice.reason : 'Waiting for signal measurements');
       draw();
     } catch (error) {
-      if(token===epoch) setStatus('Analysis unavailable');
+      if(token===epoch){
+        if(replacementTimer){clearReplacement();reset();draw();}
+        setStatus('Analysis unavailable');
+      }
     } finally {pending=false;}
   }
 
@@ -593,6 +626,7 @@ function connectVideoAnalyzer(api, visible, translate, preview, selection) {
     body.hidden=statusBar.hidden=controls.hidden=!value;
     for(const toggle of toggles)toggle.setAttribute('aria-expanded',String(value));
     clearInterval(timer);
+    clearReplacement();owner='';
     reset();overlay.hidden=true;
     if(!value)return;
     selectionKey='';

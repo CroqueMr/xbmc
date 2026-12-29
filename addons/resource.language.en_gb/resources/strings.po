@@ -28140,6 +28140,34 @@ msgctxt "#42751"
 msgid "CB1 Remote"
 msgstr ""
 
+msgctxt "#42752"
+msgid "CB1 theme"
+msgstr ""
+
+msgctxt "#42753"
+msgid "Choose the shared colours for CB1 Skins, player panels, CB1 Studio and Remote."
+msgstr ""
+
+msgctxt "#42754"
+msgid "Slate"
+msgstr ""
+
+msgctxt "#42755"
+msgid "Ink"
+msgstr ""
+
+msgctxt "#42756"
+msgid "Altair"
+msgstr ""
+
+msgctxt "#42757"
+msgid "Frost"
+msgstr ""
+
+msgctxt "#42758"
+msgid "Boreal"
+msgstr ""
+
 msgctxt "#41513"
 msgid "Reset CB1 settings to defaults"
 msgstr ""
@@ -29545,4 +29573,182 @@ msgstr ""
 
 msgctxt "#43927"
 msgid "Set Dolby Vision active area offsets to zero on all circuits."
+msgstr ""
+
+msgctxt "#44800"
+msgid "Default audio renderer"
+msgstr ""
+
+msgctxt "#44801"
+msgid "Choose the audio renderer for new movies. Kodi retains your decoding and passthrough settings."
+msgstr ""
+
+msgctxt "#44802"
+msgid "Kodi"
+msgstr ""
+
+msgctxt "#44803"
+msgid "Omniphony · Speakers"
+msgstr ""
+
+msgctxt "#44804"
+msgid "Omniphony · Headphones"
+msgstr ""
+
+msgctxt "#44805"
+msgid "Audio for this movie"
+msgstr ""
+
+msgctxt "#44806"
+msgid "Use this audio renderer by default"
+msgstr ""
+
+msgctxt "#44807"
+msgid "Only for this movie"
+msgstr ""
+
+msgctxt "#44808"
+msgid "This playback cannot switch audio renderer."
+msgstr ""
+
+msgctxt "#44809"
+msgid "Omniphony unavailable · Kodi is handling audio"
+msgstr ""
+
+msgctxt "#44810"
+msgid "3D scene"
+msgstr ""
+
+msgctxt "#44811"
+msgid "active objects"
+msgstr ""
+
+msgctxt "#44812"
+msgid "Object levels"
+msgstr ""
+
+msgctxt "#44813"
+msgid "Speakers"
+msgstr ""
+
+msgctxt "#44814"
+msgid "Overall level"
+msgstr ""
+
+msgctxt "#44815"
+msgid "Peak"
+msgstr ""
+
+msgctxt "#44816"
+msgid "Expand"
+msgstr ""
+
+msgctxt "#44817"
+msgid "Kodi is handling audio"
+msgstr ""
+
+msgctxt "#44818"
+msgid "Choose a renderer in Quick Switch"
+msgstr ""
+
+msgctxt "#44819"
+msgid "No active objects"
+msgstr ""
+
+msgctxt "#44820"
+msgid "Channel-based audio"
+msgstr ""
+
+msgctxt "#44821"
+msgid "Headphones"
+msgstr ""
+
+msgctxt "#44822"
+msgid "Omniphony"
+msgstr ""
+
+msgctxt "#44823"
+msgid "Signal Analyzer"
+msgstr ""
+
+msgctxt "#44824"
+msgid "Audio rendering"
+msgstr ""
+
+msgctxt "#44825"
+msgid "Renderer"
+msgstr ""
+
+msgctxt "#44826"
+msgid "Render layout"
+msgstr ""
+
+msgctxt "#44827"
+msgid "Binaural"
+msgstr ""
+
+msgctxt "#44828"
+msgid "Choose for this movie"
+msgstr ""
+
+msgctxt "#44829"
+msgid "Passthrough · Decoded by the receiver"
+msgstr ""
+
+msgctxt "#44830"
+msgid "Waiting for audio"
+msgstr ""
+
+msgctxt "#44831"
+msgid "Room correction"
+msgstr ""
+
+msgctxt "#44832"
+msgid "Room correction active"
+msgstr ""
+
+msgctxt "#44833"
+msgid "Inactive"
+msgstr ""
+
+msgctxt "#44834"
+msgid "active object"
+msgstr ""
+
+msgctxt "#44835"
+msgid "Virtual scene"
+msgstr ""
+
+msgctxt "#44836"
+msgid "Headphone output"
+msgstr ""
+
+msgctxt "#44837"
+msgid "L"
+msgstr ""
+
+msgctxt "#44838"
+msgid "R"
+msgstr ""
+
+msgctxt "#44839"
+msgid "Speaker layout"
+msgstr ""
+
+#. One-line Quick Switch hint, also shown in full in Settings (44801).
+msgctxt "#44840"
+msgid "Choose the audio renderer for new movies. Kodi retains your decoding and passthrough settings."
+msgstr ""
+
+msgctxt "#44841"
+msgid "Reanalysed L1"
+msgstr ""
+
+msgctxt "#44842"
+msgid "Reanalysed L1 / L5"
+msgstr ""
+
+#. Few form of 44811 in Polish and Russian.
+msgctxt "#44843"
+msgid "active objects"
 msgstr ""

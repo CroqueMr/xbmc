@@ -166,6 +166,7 @@ constexpr uint32_t SYSTEM_HDD_LOCKKEY                = 158;
 constexpr uint32_t SYSTEM_INTERNET_STATE             = 159;
 constexpr uint32_t SYSTEM_HAS_INPUT_HIDDEN           = 160;
 constexpr uint32_t SYSTEM_HAS_PVR_ADDON              = 161;
+constexpr uint32_t SYSTEM_CB1_PALETTE                = 162;
 
 constexpr uint32_t SYSTEM_ALARM_LESS_OR_EQUAL        = 180;
 constexpr uint32_t SYSTEM_PROFILECOUNT               = 181;

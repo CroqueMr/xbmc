@@ -15,6 +15,7 @@
 
 #include "GUIControlGroup.h"
 
+#include <memory>
 #include <optional>
 
 struct SGUIControlAndOffset
@@ -65,6 +66,7 @@ public:
 
   // based on grouplist orientation pick one value as minSize;
   void SetMinSize(float minWidth, float minHeight);
+  void SetMeasureButtons(bool enabled) { m_measureButtons = enabled; }
   // shut up warning about hiding an overloaded virtual function
   using CGUIControlGroup::GetFirstFocusableControl;
 
@@ -137,10 +139,38 @@ protected:
   std::optional<int> m_lastPageControlSize;
   std::optional<int> m_lastPageControlTotalSize;
 
+  bool m_measureButtons{false};
   bool m_useControlPositions;
   ORIENTATION m_orientation;
   uint32_t m_alignment;
 
   // for autosizing
   float m_minSize;
+};
+
+class CGUITexture;
+class CTextureInfo;
+
+// A horizontal row of text buttons sharing one moving selection background.
+class CGUITabStrip final : public CGUIControlGroupList
+{
+public:
+  CGUITabStrip(int parent, int id, float x, float y, float width, float height, float gap,
+               uint32_t alignment, const CScroller& scroller, int active, const CTextureInfo& texture);
+  CGUITabStrip(const CGUITabStrip& other);
+  ~CGUITabStrip() override;
+  void OnTabClick(const CGUIControl& tab) const;
+  CGUITabStrip* Clone() const override { return new CGUITabStrip(*this); }
+  void FreeResources(bool immediately = false) override;
+  void Process(unsigned int currentTime, CDirtyRegionList& dirtyregions) override;
+  void Render() override;
+
+private:
+  const int m_active;
+  std::unique_ptr<CGUITexture> m_indicator;
+  CPoint m_from;
+  CPoint m_current;
+  CPoint m_target;
+  bool m_hasIndicator{false};
+  unsigned int m_start{0};
 };

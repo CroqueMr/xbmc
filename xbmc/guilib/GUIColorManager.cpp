@@ -12,11 +12,15 @@
 #include "addons/Skin.h"
 #include "filesystem/SpecialProtocol.h"
 #include "guilib/GUIComponent.h"
+#include "settings/Settings.h"
+#include "settings/SettingsComponent.h"
 #include "utils/ColorUtils.h"
 #include "utils/StringUtils.h"
 #include "utils/URIUtils.h"
 #include "utils/XBMCTinyXML.h"
 #include "utils/log.h"
+
+#include <array>
 
 CGUIColorManager::CGUIColorManager(void) = default;
 
@@ -43,6 +47,18 @@ void CGUIColorManager::Load(const std::string &colorFile)
   CXBMCTinyXML xmlDoc;
   if (xmlDoc.LoadFile(CSpecialProtocol::TranslatePathConvertCase("special://xbmc/system/colors.xml")))
     LoadXML(xmlDoc);
+
+#ifdef HAVE_DVBRIDGE
+  // Only namespaced colours are shared with the system player dialogs.
+  const int palette = CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(
+      CSettings::SETTING_CB1_PALETTE);
+  // These indices are persisted by cb1.palette. The display order is independent.
+  static constexpr std::array names{"Vert", "Ink", "Altair", "Frost", "Boreal"};
+  m_cb1Palette = names[static_cast<size_t>(palette) < names.size() ? palette : 1];
+  const auto pathCB1 = URIUtils::AddFileToFolder("special://xbmc/media/cb1", m_cb1Palette + ".xml");
+  if (xmlDoc.LoadFile(CSpecialProtocol::TranslatePathConvertCase(pathCB1)))
+    LoadXML(xmlDoc);
+#endif
 
   // first load the default color map if it exists
   std::string path = URIUtils::AddFileToFolder(skin->Path(), "colors", "defaults.xml");

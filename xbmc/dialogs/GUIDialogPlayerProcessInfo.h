@@ -10,6 +10,7 @@
 
 #include "guilib/GUIDialog.h"
 #ifdef HAVE_DVBRIDGE
+#include "CB1PlaybackMotion.h"
 #include "utils/DVRenderUsage.h"
 
 #if defined(HAVE_GBM)
@@ -28,6 +29,11 @@ public:
   ~CGUIDialogPlayerProcessInfo(void) override;
 
 #ifdef HAVE_DVBRIDGE
+  void TransitionFrom(CGUIWindow& source) { m_motion.From(source); }
+  void TransitionToQuickSwitch();
+  bool ShowScope(bool analyzer, bool audio = false, bool expanded = false);
+  bool AudioScope() const;
+  bool ExpandedScope() const;
   using CGUIDialog::AllocResources;
   void AllocResources(bool forceLoad = false) override;
 #endif
@@ -39,6 +45,7 @@ public:
 
 private:
 #ifdef HAVE_DVBRIDGE
+  CB1::PanelMotion m_motion;
   void Render() override;
   std::unique_ptr<CVideoAnalyzerPanel> m_analyzer;
   void RefreshInfo();

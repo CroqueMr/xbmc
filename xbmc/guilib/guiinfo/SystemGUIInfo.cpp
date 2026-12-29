@@ -21,6 +21,7 @@
 #if defined(HAVE_DVBRIDGE) && defined(TARGET_LINUX) && !defined(TARGET_ANDROID)
 #include "dialogs/CB1BootTargets.h"
 #endif
+#include "guilib/GUIColorManager.h"
 #include "guilib/GUIComponent.h"
 #include "guilib/GUIWindowManager.h"
 #include "guilib/guiinfo/GUIInfo.h"
@@ -303,6 +304,11 @@ bool CSystemGUIInfo::GetLabel(std::string& value,
       value = thumb.empty() ? "DefaultUser.png" : thumb;
       return true;
     }
+#ifdef HAVE_DVBRIDGE
+    case SYSTEM_CB1_PALETTE:
+      value = CServiceBroker::GetGUI()->GetColorManager().GetCB1Palette();
+      return true;
+#endif
     case SYSTEM_LANGUAGE:
       value = g_langInfo.GetEnglishLanguageName();
       return true;

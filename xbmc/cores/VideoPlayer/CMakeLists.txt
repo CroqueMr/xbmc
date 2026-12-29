@@ -17,6 +17,8 @@ set(SOURCES AudioSinkAE.cpp
             PTSTracker.cpp
             VideoPlayer.cpp
             VideoPlayerAudio.cpp
+            OmniphonyCalibration.cpp
+            OmniphonyControl.cpp
             VideoPlayerAudioID3.cpp
             VideoPlayerRadioRDS.cpp
             VideoPlayerSubtitle.cpp
@@ -46,6 +48,8 @@ set(HEADERS AudioSinkAE.h
             PTSTracker.h
             VideoPlayer.h
             VideoPlayerAudio.h
+            OmniphonyCalibration.h
+            OmniphonyControl.h
             VideoPlayerAudioID3.h
             VideoPlayerRadioRDS.h
             VideoPlayerSubtitle.h

@@ -8,6 +8,7 @@
 
 #include "GUIButtonControl.h"
 
+#include "GUIControlGroupList.h"
 #include "GUIFontManager.h"
 #include "ServiceBroker.h"
 #include "input/actions/Action.h"
@@ -416,6 +417,9 @@ void CGUIButtonControl::OnClick()
               controlID, parentID);
     return;
   }
+
+  if (auto* tabs = dynamic_cast<CGUITabStrip*>(GetParentControl()))
+    tabs->OnTabClick(*this);
 
   // button selected, send a message
   CGUIMessage msg(GUI_MSG_CLICKED, controlID, parentID, 0);

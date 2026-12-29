@@ -33,7 +33,7 @@ async function fixture(t) {
       const asset = file === 'remote/' ? 'remote.html' : file || 'index.html';
       return route.fulfill({path: path.join(assets, asset)});
     }
-    const {op, command, start} = route.request().postDataJSON();
+    const {op, command, start, kind, item} = route.request().postDataJSON();
     if (op.startsWith('remote')) assert.equal(file, 'remote/api');
     if (file === 'remote/api') assert.ok(['remoteAction','remoteService','remoteState','playback'].includes(op));
     const key = command || op;
@@ -60,7 +60,15 @@ async function fixture(t) {
         output: 'Dolby Vision', current: 1,
         options: [{value: 1, label: circuit.label, circuit: circuit.key, enabled: true}]});
       case 'remoteState': return ok({player, volume: 40, muted: false, passthrough: false});
-      case 'library': return ok({items: [{title: 'Film ' + start, item: start + 1}], total: 2});
+      case 'library':
+        if (kind === 'continue') return ok({items: [
+          {kind:'episode', show:'A show', item:7, title:'Pilot', season:1, episode:1, resume:321, duration:1800}]});
+        if (kind === 'tvshow') return ok({items:[{kind, item:12, title:'A show'}], total:1});
+        if (kind === 'season') return ok({items:[{kind, item:2, showId:12, title:'Season one', season:1}], total:1});
+        if (kind === 'episode' && !item) return ok({items:[
+          {kind, item:7, show:'A show', title:'Pilot', season:1, episode:1, resume:321, duration:1800}], total:1});
+        if (item) return ok({plot: 'A compact synopsis'});
+        return ok({items: [{kind, title: 'Film ' + start, item: start + 1}], total: 2});
       case 'open': await new Promise(resolve => setTimeout(resolve, 350)); return ok();
       default: return ok({available: false});
     }
@@ -179,9 +187,31 @@ test('Remote keeps the list on failure and sends one play request per double tap
   assert.ok(await page.isVisible('[data-do=item-0]'));
   await page.click('[data-do=more]');
   await page.click('[data-do=item-1]');
-  await page.dblclick('[data-do=open-1]');
+  await page.getByText('A compact synopsis').waitFor();
+  await page.dblclick('[data-do=open]');
   await page.waitForSelector('dialog', {state: 'hidden'});
   assert.equal(requests.filter(key => key === 'open').length, 1);
+});
+
+test('Remote browses seasons and resumes an episode from the mixed shelf', async t => {
+  const {page} = await fixture(t);
+  await page.setViewportSize({width:360,height:800});
+  await page.addInitScript(() => localStorage.setItem('cb1-studio-language', 'fr_fr'));
+  await page.goto(studio + 'remote/');
+  await page.click('main [data-do=library]');
+  await page.click('[data-do=tvshow]');
+  await page.locator('#results').getByText('A show').click();
+  await page.locator('#results').getByText('Season one').click();
+  await page.locator('#results').getByText('Pilot').click();
+  await page.locator('.synopsis').getByText('A compact synopsis').waitFor();
+  for (let i=0; i<3; ++i) await page.click('dialog [data-do=return]');
+  assert.equal(await page.getAttribute('html', 'lang'), 'fr');
+  await page.getByText('Reprendre la lecture').waitFor();
+  await page.click('[data-do=recent-0]');
+  const request = page.waitForRequest(r => r.method()==='POST' && r.postDataJSON().command==='open');
+  await page.click('[data-do=resume]');
+  const data = (await request).postDataJSON();
+  assert.deepEqual([data.kind,data.item,data.resume], ['episode',7,true]);
 });
 
 test('Remote leaves the controls when Kodi disables the shared setting', async t => {
@@ -279,7 +309,7 @@ test('LG discovery is optional and a manual LAN address survives failed pairing'
   await page.getByText(/Aucune TV trouvée/).waitFor();
   await page.hover('#pair button');
   assert.equal(await page.locator('#pair button').evaluate(el => getComputedStyle(el).backgroundColor),
-    'rgb(144, 239, 177)');
+    'rgb(211, 230, 251)'); // Ink, the default palette
   if (process.env.CB1_UI_SCREENSHOTS)
     await page.screenshot({path: path.join(process.env.CB1_UI_SCREENSHOTS, 'lg-pairing.png')});
   assert.equal(scans, 1);
@@ -316,7 +346,12 @@ test('Responsive Studio preserves all tabs and puts the analyzer at the bottom',
     await page.waitForSelector('#profile-name');
     await page.waitForSelector('#playback-trigger');
     assert.equal(await page.textContent('#playback-input'), player.title);
-    await page.click('#studio-navigation');
+    const menuButton = page.locator('#studio-navigation');
+    assert.equal((await menuButton.textContent()).trim(), '');
+    assert.ok(await menuButton.getAttribute('aria-label'));
+    assert.ok(await menuButton.locator('svg').isVisible());
+    assert.ok((await menuButton.boundingBox()).width >= 44);
+    await menuButton.click();
     const language=await page.locator('#studio-language').boundingBox();
     const logout=await page.locator('#sign-out').boundingBox();
     assert.ok(language.x+language.width<=logout.x && Math.abs(language.y-logout.y)<1);
@@ -422,6 +457,31 @@ test('Remote keeps the compact strip and the native context action in idle and p
   await done;
   if (screens) await page.screenshot({path:path.join(screens,'v28-390-idle.png')});
 });
+test('Remote keeps the poster and icon controls when Omniphony is available', async t => {
+  const {page,player} = await fixture(t);
+  player.audio = [{index: 0, name: 'English'}];
+  await page.route(studio+'remote/api', route => {
+    const {op,command} = route.request().postDataJSON();
+    const reply = data => route.fulfill({json: {ok: true, version: 1, ...data}});
+    if (op === 'remoteState')
+      return reply({player, volume: 40, muted: false, omniphony: true});
+    if (command === 'poster')
+      return reply({poster: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIW2P4//8/AwAI/AL+KDvqeAAAAABJRU5ErkJggg=='});
+    return route.fallback();
+  });
+  await page.setViewportSize({width: 390, height: 844});
+  await page.goto(studio+'remote/');
+  await page.waitForSelector('main .art img:not(.wash)');
+  assert.equal(await page.locator('main .tools button:visible').count(), 4);
+  assert.equal(await page.locator('main .tools button span, main nav button span:visible').count(), 0);
+  assert.ok(await page.isVisible('main [data-do=tracks] [data-icon=dialogue]'));
+  assert.ok(await page.locator('main .art img:not(.wash)').evaluate(image => image.clientWidth >= innerWidth * .9));
+  await page.setViewportSize({width: 844, height: 390});
+  assert.ok(await page.locator('main .art img:not(.wash)').evaluate(image => image.clientWidth < innerWidth / 2));
+  await page.click('main [data-do=tracks]');
+  assert.ok(await page.isVisible('[data-do=tracksTab-render]'));
+});
+
 test('Remote keeps the selected track panel open when changing or resetting delay', async t => {
   const {page,player} = await fixture(t);
   player.audio=[{index:0,name:'English'}];
@@ -466,6 +526,26 @@ test('Dynamic source graph, base picker and adjustment sliders remain available 
   await page.waitForSelector('#profile-name');
   await page.waitForSelector('#curve-graph .dtm-base-line');
   assert.equal(await page.isVisible('#legend-dtm-base'),true);
+  const themeState = await page.evaluate(() => {
+    const root = document.documentElement;
+    const saved = root.dataset.palette;
+    const marks = ['Vert', 'Ink', 'Altair', 'Frost', 'Boreal'].map(name => {
+      root.dataset.palette = name;
+      const stroke = getComputedStyle(document.querySelector('#curve-graph .curve-line')).stroke;
+      const stops = Array.from(document.querySelectorAll('#curve-spectrum stop'), s => getComputedStyle(s).stopColor);
+      return {stroke, stops, fixed: getComputedStyle(document.body).backgroundAttachment.split(',').every(layer => layer.trim() === 'fixed')};
+    });
+    root.dataset.palette = saved;
+    return marks;
+  });
+  assert.equal(themeState[0].stroke, 'rgb(169, 215, 243)');
+  assert.equal(themeState[2].stroke, 'rgb(235, 200, 135)');
+  for (const i of [3, 4]) {
+    assert.match(themeState[i].stroke, /#curve-spectrum/);
+    assert.equal(new Set(themeState[i].stops).size, 3);
+    assert.ok(themeState[i].fixed);
+  }
+  assert.notDeepEqual(themeState[3].stops, themeState[4].stops);
   assert.equal(await page.locator('#curve-graph .dtm-filter-fill').count(),1);
   assert.deepEqual(await page.locator('#curve-graph .axis-caption').allTextContents(),['Nits output','Nits input']);
   assert.ok((await page.locator('.mobile-view-segments').boundingBox()).height<=34);
@@ -545,7 +625,8 @@ test('Dynamic source graph, base picker and adjustment sliders remain available 
     const aligned=await slider.evaluate(input=>{
       const label=input.closest('.tonal-cell').querySelector('.tonal-field-label').getBoundingClientRect();
       const rail=input.getBoundingClientRect();
-      return rail.x>label.right && label.top<rail.bottom && label.bottom>rail.top;
+      const value=input.closest('.tonal-cell').querySelector('.tonal-value').getBoundingClientRect();
+      return label.bottom<=rail.top && value.bottom<=rail.top && value.left>=label.right-1;
     });
     assert.ok(aligned);
   }
@@ -561,4 +642,134 @@ test('Dynamic source graph, base picker and adjustment sliders remain available 
   await page.click('[data-add-filter="compressor"]');
   await page.waitForSelector('[data-range="3"] .fold-band[aria-expanded=true]');
   assert.equal(await page.isVisible('#add-tonal'),false);
+});
+
+test('SDR gamma shares the peak row and the curve wash follows the palette', async t => {
+  const {page, profile, player} = await fixture(t);
+  player.playing = false;
+  await page.addInitScript(id => localStorage.setItem('cb1-studio-last-profile',id), profile.id);
+  Object.assign(profile, {route: 2, targetNits: 100, gamma: 2.2});
+  Object.assign(profile.advanced, {baseCurve: 'hdr-to-sdr', conversionPreset: true, autoPeak: false});
+  await page.goto(studio);
+  const gamma = page.locator('#sdr-output-gamma');
+  await gamma.waitFor();
+  await page.waitForSelector('#curve-wash stop', {state:'attached'});
+  for (const width of [1440,390]) {
+    await page.setViewportSize({width,height:844});
+    const peak = await page.locator('#output-peak-nits').boundingBox();
+    const box = await gamma.boundingBox();
+    assert.ok(peak.x + peak.width <= box.x && Math.abs(peak.y - box.y) < 5);
+  }
+  const step = n => page.locator('[data-base-control="sdr-output-gamma"][data-base-step="'+n+'"]');
+  const accepted = value => page.waitForFunction(expected => {
+    const field = document.getElementById('sdr-output-gamma');
+    return !field.disabled && field.value === expected;
+  }, value);
+  await step(1).click();
+  await accepted('2.3');
+  await step(-1).click();
+  await accepted('2.2');
+  await gamma.selectOption('2.8');
+  await accepted('2.8');
+  assert.ok(await step(1).isDisabled());
+  await gamma.selectOption('0');
+  await accepted('0');
+  assert.ok(await step(-1).isDisabled());
+  const marks = await page.evaluate(() => ['Ink','Vert','Altair','Frost','Boreal'].map(name => {
+    document.documentElement.dataset.palette = name;
+    const style = selector => getComputedStyle(document.querySelector(selector));
+    return [style('#curve-wash stop').stopColor,style('.curve-line').stroke,
+      getComputedStyle(document.querySelector('#output-controls'),'::before').borderLeftColor];
+  }));
+  for (const [wash,stroke] of marks) assert.equal(wash,stroke);
+  for (const i of [0,2]) assert.equal(new Set(marks.map(row => row[i])).size,5);
+});
+
+test('Base values fit before the rail, and expansion uses percentages end to end', async t => {
+  const {page, profile} = await fixture(t);
+  await page.route(studio+'locales/fr_fr.po',route=>route.fulfill({body:''}));
+  await page.addInitScript(()=>localStorage.setItem('cb1-studio-language','fr_fr'));
+  profile.targetNits = 10000;
+  Object.assign(profile.advanced, {baseCurve:'hdr-compressor', conversionPreset:true,
+    autoPeak:false, compressor:{thresholdNits:9999, ratio:4, kneeStops:0.5}});
+  await page.goto(studio);
+  await page.locator('#compressor-thresholdNits').waitFor();
+  assert.equal(await page.locator('label[for=compressor-thresholdNits]').innerText(), 'Seuil');
+  assert.equal(await page.locator('label[for=compressor-kneeStops]').innerText(), 'Coude');
+  for(const width of [1920,1536,1366,1024,390,320]){
+    await page.setViewportSize({width,height:1000});
+    const peak = await page.locator('.output-peak-fields').evaluate(fields => {
+      const rect = selector => fields.querySelector(selector).getBoundingClientRect();
+      const label = rect('label'), number = rect('input'), unit = rect('.recipe-value span');
+      const heading = document.getElementById('base-mapping-heading').getBoundingClientRect();
+      return {offset: label.left + label.width / 2 - (number.left + unit.right) / 2,
+        top: label.top - heading.top, fits: fields.querySelector('input').scrollWidth <= number.width + 1};
+    });
+    assert.ok(peak.fits && Math.abs(peak.offset) <= 1, JSON.stringify({width,peak}));
+    if (width >= 1536) assert.ok(Math.abs(peak.top) <= 1, JSON.stringify({width,peak}));
+    const rows = await page.locator('#compressor-controls .compressor-field').evaluateAll(fields =>
+      fields.map(row=>{
+        const value=row.querySelector('input[type=number]');
+        const rail=row.querySelector('input[type=range]').getBoundingClientRect();
+        const reading=row.querySelector('.recipe-value').getBoundingClientRect();
+        const plus=row.querySelector('[data-base-step="1"]').getBoundingClientRect();
+        const edge=row.getBoundingClientRect().right;
+        return {fits:value.scrollWidth<=value.clientWidth+1, gap:edge-plus.right,
+          left:reading.right<=rail.left, above:reading.bottom<=rail.top};
+      }));
+    assert.equal(rows.length,3);
+    for(const row of rows){
+      assert.ok(row.fits && row.gap>=9, JSON.stringify({width,row}));
+      assert.ok(width>=1366?row.left:row.left||row.above);
+    }
+  }
+  profile.advanced.baseCurve='cb1-dynamic-expansion';
+  delete profile.advanced.compressor;
+  profile.advanced.dynamicExpansion={startRatio:0.05,strength:0.5,limitHighlights:true};
+  await page.reload();
+  const field = page.locator('#dynamic-expansion-start');
+  await field.waitFor();
+  const range = page.locator('#dynamic-expansion-range-start');
+  assert.equal(await range.inputValue(),'5');
+  const updated = page.waitForRequest(r=>r.url()===studio+'api'&&r.postDataJSON().op==='previewQuick'&&
+    JSON.stringify(r.postDataJSON()).includes('"startRatio":0.37'));
+  await range.fill('37');
+  await updated;
+  await page.waitForFunction(()=>!document.querySelector('#dynamic-expansion-start').disabled);
+  assert.equal(await field.inputValue(),'37');
+  await field.fill('100');
+  await field.press('Enter');
+  await page.waitForFunction(()=>document.querySelector('#dynamic-expansion-range-start').value==='100');
+  assert.ok(await page.locator('[data-base-control="dynamic-expansion-start"][data-base-step="1"]').isDisabled());
+});
+
+test('Remote keeps the slider anchored when switching LG and Kodi volume', async t => {
+  const {page, player} = await fixture(t);
+  await page.route(studio + 'remote/api', async route => {
+    const {op, command} = route.request().postDataJSON();
+    if (op === 'remoteState')
+      return route.fulfill({json: {ok: true, player, volume: 100, muted: false, passthrough: false}});
+    if (op === 'remoteService' && ['config', 'status'].includes(command))
+      return route.fulfill({json: {ok: true, enabled: true, paired: true, online: true, volume: 7, muted: false}});
+    return route.fallback();
+  });
+  await page.goto(studio + 'remote/');
+  const bar = page.locator('main > .volume');
+  const source = bar.locator('[data-do=speaker]');
+  await bar.locator('output:text-is("7")').waitFor();
+  for (const [width, height] of [[320, 640], [390, 844], [844, 390]]) {
+    await page.setViewportSize({width, height});
+    const layout = () => bar.evaluate(el => [...el.children].map(c => {
+      const {x, width} = c.getBoundingClientRect();
+      return [x, width];
+    }));
+    const tv = await layout();
+    assert.ok(tv.at(-1)[0] + tv.at(-1)[1] <= width);
+    await source.click();
+    assert.equal(await bar.locator('output').innerText(), '100');
+    assert.deepEqual(await layout(), tv);
+    await source.click();
+    assert.equal(await bar.locator('output').innerText(), '7');
+    assert.deepEqual(await layout(), tv);
+  }
 });

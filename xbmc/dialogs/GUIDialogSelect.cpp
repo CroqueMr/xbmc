@@ -8,6 +8,10 @@
 
 #include "GUIDialogSelect.h"
 
+#include "CB1TabFont.h"
+#include "cores/VideoPlayer/OmniphonyControl.h"
+
+
 #include "FileItem.h"
 #include "FileItemList.h"
 #include "ServiceBroker.h"
@@ -21,6 +25,7 @@
 #include "GUIDialogTextViewer.h"
 #include "cores/VideoPlayer/DVDCodecs/Video/DVOutputSettings.h"
 #include "guilib/GUIComponent.h"
+#include "guilib/GUICoverage.h"
 #include "guilib/GUIWindowManager.h"
 #include "guilib/GUIFont.h"
 #include "guilib/GUIFontManager.h"
@@ -63,6 +68,28 @@ CGUIDialogSelect::CGUIDialogSelect(int windowId)
 CGUIDialogSelect::~CGUIDialogSelect(void) = default;
 
 #ifdef HAVE_DVBRIDGE
+void CGUIDialogSelect::Process(unsigned int currentTime, CDirtyRegionList& dirtyregions)
+{
+  m_motion.Process(*this, currentTime);
+  if (GetProperty("CB1.PlaybackModes").asBoolean())
+  {
+    // The help strip is outside the animated panel.
+    if (auto* footer = GetControl(9103))
+      footer->SetVisible(!m_motion.Active());
+  }
+  m_motion.Begin(false);
+  CGUIDialogBoxBase::Process(currentTime, dirtyregions);
+  m_motion.End(&m_renderRegion);
+}
+
+void CGUIDialogSelect::Render()
+{
+  const CScopedGUICoverage coverage(GetProperty("CB1.PlaybackModes").asBoolean());
+  m_motion.Begin(true);
+  CGUIDialogBoxBase::Render();
+  m_motion.End();
+}
+
 std::unique_ptr<TiXmlElement> CGUIDialogSelect::Prepare(
     const std::unique_ptr<TiXmlElement>& rootElement)
 {
@@ -85,14 +112,14 @@ bool CGUIDialogSelect::OnAction(const CAction& action)
 #ifdef HAVE_DVBRIDGE
   if (NavigatePlaybackModes(action.GetID()))
     return true;
-  if (action.GetID() == ACTION_PLAYER_PROCESS_INFO)
+  if (action.GetID() == ACTION_PLAYER_PROCESS_INFO || action.GetID() == ACTION_PLAYBACK_MODE_MENU)
   {
     if (GetProperty("CB1.PlaybackModes").asBoolean())
     {
       m_bConfirmed = false;
-      Close(true);
+      Close(false);
     }
-    // Keep the shared O key from opening information over an ordinary selector.
+    // Neither shortcut should replace an unrelated selection dialog.
     return true;
   }
 #endif
@@ -106,6 +133,9 @@ bool CGUIDialogSelect::CanSwitchPlaybackProfiles() const
     return false;
   if (GetProperty("CB1.PlaybackCurves").asBoolean())
     return true;
+  if (m_audioCircuits)
+    return m_audioFocus >= 0 && m_audioFocus < m_audioCircuits->Size() &&
+           m_audioCircuits->Get(m_audioFocus)->GetProperty("CB1.HasCurves").asBoolean();
   const auto* circuits = m_cb1ShowingUpscalers ? m_cb1OtherItems.get() : m_vecList.get();
   const int row = m_cb1ShowingUpscalers ? m_cb1OtherFocus : m_viewControl.GetSelectedItem();
   return circuits && row >= 0 && row < circuits->Size() &&
@@ -119,11 +149,21 @@ bool CGUIDialogSelect::NavigatePlaybackModes(int action)
   using namespace CB1::ToneCurves;
   using enum QuickSwitchPage;
   const bool inProfiles = GetProperty("CB1.PlaybackCurves").asBoolean();
-  const auto page = inProfiles ? Curves : m_cb1ShowingUpscalers ? Upscalers : Circuits;
+  const auto page = m_audioCircuits ? Audio : inProfiles ? Curves : m_cb1ShowingUpscalers ? Upscalers : Circuits;
   const auto next = QuickSwitchNavigation(page, CanSwitchPlaybackProfiles(),
-      HasPlaybackUpscalers() || GetProperty("CB1.SwitchHasUpscalers").asBoolean(), action);
+      HasPlaybackUpscalers() || GetProperty("CB1.SwitchHasUpscalers").asBoolean(), action,
+      GetProperty("CB1.SwitchHasAudio").asBoolean());
   if (next == None)
     return false;
+  if (m_audioCircuits)
+    ShowPlaybackAudio(false);
+  if (!inProfiles && next == Audio)
+  {
+    if (m_cb1ShowingUpscalers)
+      SwitchPlaybackPage(false);
+    ShowPlaybackAudio(true);
+    return true;
+  }
   if (!inProfiles && (next == Circuits || next == Upscalers))
   {
     SwitchPlaybackPage(next == Upscalers);
@@ -141,6 +181,14 @@ void CGUIDialogSelect::FrameMove()
   CGUIDialogBoxBase::FrameMove();
   if (m_bConfirmed || m_vecList->IsEmpty())
     return;
+  if (m_audioCircuits)
+  {
+    RefreshPlaybackAudio();
+    const bool profiles = CanSwitchPlaybackProfiles();
+    if (GetProperty("CB1.SwitchProfiles").asBoolean() != profiles)
+      SetProperty("CB1.SwitchProfiles", profiles);
+    return;
+  }
   if (!m_cb1ShowingUpscalers && m_playbackRefresh && m_playbackRefresh(*m_vecList))
     m_playbackRefresh = {};
   if (GetProperty("CB1.PlaybackModes").asBoolean())
@@ -170,7 +218,7 @@ void CGUIDialogSelect::FrameMove()
       return;
     const auto& strings = CServiceBroker::GetResourcesComponent().GetLocalizeStrings();
     item->SetProperty("CB1.SwitchStatus", active ? strings.Get(40878) : std::string{});
-    item->SetProperty("CB1.TextColor", active ? "FF65E18D" : "FFF2F5F6");
+    item->SetProperty("CB1.TextColor", active ? "CB1Accent" : "FFF2F5F6");
   };
   update(m_activePlaybackRow, false);
   update(received, true);
@@ -226,12 +274,20 @@ bool CGUIDialogSelect::OnMessage(CGUIMessage& message)
       }
       if (playback)
       {
+#ifdef CB1_HAS_OMNIPHONY
+        if (GetProperty("CB1.SwitchTabs").asBoolean() && KODI::AUDIO::OMNIPHONY::Library().Compatible())
+        {
+          m_audioOwner = KODI::AUDIO::OMNIPHONY::Read().serial;
+          SetProperty("CB1.SwitchHasAudio", m_audioOwner != 0);
+        }
+#endif
         const RESOLUTION_INFO resolution(1920, 1080);
         SetCoordsRes(resolution);
         g_fontManager.LoadTTF("CB1.SwitchBody", "special://xbmc/media/Fonts/arial.ttf",
                             0xfff2f5f6, 0, 21, 0, false, 1.0f, 1.0f, &resolution);
         g_fontManager.LoadTTF("CB1.SwitchTitle", "special://xbmc/media/Fonts/arial.ttf",
                             0xfff2f5f6, 0, 26, FONT_STYLE_BOLD, false, 1.0f, 1.0f, &resolution);
+        CB1::LoadTabFont("CB1.SwitchTab", 18, "special://xbmc/media/Fonts/arial.ttf", resolution);
         g_fontManager.LoadTTF("CB1.SwitchHelp", "special://xbmc/media/Fonts/arial.ttf",
                             0xffc2cccf, 0, 18, 0, false, 1.0f, 1.0f, &resolution);
         g_fontManager.LoadTTF("CB1.SwitchBodyCompact", "special://xbmc/media/Fonts/arial.ttf",
@@ -291,6 +347,18 @@ bool CGUIDialogSelect::OnMessage(CGUIMessage& message)
             if (item->GetProperty("disabled").asBoolean())
               return true;
 #ifdef HAVE_DVBRIDGE
+#ifdef CB1_HAS_OMNIPHONY
+            if (m_audioCircuits)
+            {
+              using namespace KODI::AUDIO::OMNIPHONY;
+              const auto scene = Read();
+              if (scene.serial == m_audioOwner && iSelected >= 0 && iSelected < 3)
+                Choose(iSelected, m_audioOwner);
+              else if (scene.serial == m_audioOwner && iSelected == 3 && !Busy() && scene.requested == scene.active)
+                SaveDefault(scene.active);
+              return true;
+            }
+#endif
             if (m_cb1ShowingUpscalers && m_cb1SelectUpscaler)
             {
               if (item->HasProperty("CB1.UpscalerMethod"))
@@ -388,6 +456,11 @@ void CGUIDialogSelect::Reset()
   m_playbackReceipt = {};
   m_playbackRefresh = {};
   m_openOnPlaybackUpscalers = false;
+  m_openOnPlaybackAudio = false;
+  m_audioCircuits.reset();
+  m_audioOwner = 0;
+  SetProperty("CB1.SwitchHasAudio", CVariant{});
+  SetProperty("CB1.SwitchAudio", CVariant{});
   SetProperty("CB1.SwitchProfiles", CVariant{});
   SetProperty("CB1.SwitchHasUpscalers", CVariant{});
 #endif
@@ -593,6 +666,85 @@ void CGUIDialogSelect::SetPlaybackUpscalers(const CFileItemList& items,
   SetProperty("CB1.SwitchHasUpscalers", true);
 }
 
+void CGUIDialogSelect::ShowPlaybackAudio(bool show)
+{
+#ifdef CB1_HAS_OMNIPHONY
+  if (show == static_cast<bool>(m_audioCircuits))
+    return;
+  if (show)
+  {
+    m_audioFocus = std::max(0, m_viewControl.GetSelectedItem());
+    m_audioInput = GetProperty("CB1.SwitchInput").asString();
+    m_audioOutput = GetProperty("CB1.SwitchOutput").asString();
+    m_audioCircuits = std::move(m_vecList);
+    m_vecList = std::make_unique<CFileItemList>();
+    m_audioCurrent = m_audioDefault = -1;
+    RefreshPlaybackAudio();
+  }
+  else
+  {
+    m_vecList = std::move(m_audioCircuits);
+    SetProperty("CB1.SwitchInput", m_audioInput);
+    SetProperty("CB1.SwitchOutput", m_audioOutput);
+  }
+  SetProperty("CB1.SwitchAudio", show);
+  m_selectedItems.clear();
+  m_selectedItem.reset();
+  ResizePlaybackPanel();
+  m_viewControl.SetItems(*m_vecList);
+  m_viewControl.SetSelectedItem(std::max(0, show ? m_audioCurrent : m_audioFocus));
+#endif
+}
+
+void CGUIDialogSelect::RefreshPlaybackAudio()
+{
+#ifdef CB1_HAS_OMNIPHONY
+  using namespace KODI::AUDIO::OMNIPHONY;
+  const auto scene = Read();
+  if (scene.serial != m_audioOwner)
+  {
+    Close();
+    return;
+  }
+  const int preferred = DefaultMode();
+  const auto& strings = CServiceBroker::GetResourcesComponent().GetLocalizeStrings();
+  const bool first = m_vecList->IsEmpty();
+  if (first)
+  {
+    for (int id : {44802, 44803, 44804, 44806})
+      m_vecList->Add(std::make_shared<CFileItem>(strings.Get(id)));
+  }
+  const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
+      std::chrono::steady_clock::now().time_since_epoch()).count();
+  const bool busy = KODI::AUDIO::OMNIPHONY::Busy();
+  if (first || scene.active != m_audioCurrent || preferred != m_audioDefault ||
+      scene.generation != m_audioGeneration || now >= m_audioRefresh || busy != m_audioBusy)
+  {
+    m_audioGeneration = scene.generation;
+    m_audioRefresh = now + 500;
+    m_audioBusy = busy;
+    const auto signal = GetSignal(m_audioOwner);
+    SetProperty("CB1.SwitchInput", signal.input.empty() ? std::string{"—"} : signal.input);
+    SetProperty("CB1.SwitchOutput", signal.output.empty() ? std::string{"—"} : signal.output);
+    m_audioCurrent = scene.active;
+    m_audioDefault = preferred;
+    for (int row = 0; row < 4; ++row)
+    {
+      const auto item = m_vecList->Get(row);
+      const bool active = row == scene.active;
+      const bool disabled = busy || (row == 3 ? scene.requested != scene.active : !signal.switchable);
+      item->Select(active);
+      item->SetProperty("disabled", disabled);
+      item->SetProperty("CB1.TextColor", disabled ? "FFBEC7CB" : active ? "CB1Accent" : "FFF2F5F6");
+      item->SetProperty("CB1.SwitchStatus", row == 3 ? strings.Get(preferred == 0 ? 44802 : preferred == 1 ? 44813 : 44821) :
+          disabled ? strings.Get(40851) : active ? strings.Get(40878) : std::string{});
+      item->SetLabel2(strings.Get(!signal.switchable ? 44808 : !scene.reason.empty() ? 44809 :
+                                  row == 3 ? 44840 : 44807));
+    }
+  }
+#endif
+}
+
 void CGUIDialogSelect::SwitchPlaybackPage(bool upscalers)
 {
   if (!m_cb1OtherItems || upscalers == m_cb1ShowingUpscalers)
@@ -694,6 +846,13 @@ void CGUIDialogSelect::OnInitWindow()
                     CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(222));
 
   CGUIDialogBoxBase::OnInitWindow();
+#ifdef HAVE_DVBRIDGE
+  // Profile selection reopens this dialog. Crossing tabs is not a new panel.
+  if (m_continuingQuickSwitch && GetProperty("CB1.PlaybackModes").asBoolean())
+    ResetAnimation(ANIM_TYPE_WINDOW_OPEN);
+  m_continuingQuickSwitch = false;
+  m_motion.OnOpen(*this);
+#endif
 
   // focus one of the buttons if explicitly requested
   // ATTENTION: this must be done after calling CGUIDialogBoxBase::OnInitWindow()
@@ -713,13 +872,20 @@ void CGUIDialogSelect::OnInitWindow()
 #endif
     m_viewControl.SetSelectedItem(std::max(GetSelectedItem(), 0));
 #ifdef HAVE_DVBRIDGE
-  if (m_openOnPlaybackUpscalers)
+  if (m_openOnPlaybackAudio && m_audioOwner)
+    ShowPlaybackAudio(true);
+  else if (m_openOnPlaybackUpscalers)
     SwitchPlaybackPage(true);
 #endif
 }
 
 void CGUIDialogSelect::OnDeinitWindow(int nextWindowID)
 {
+#ifdef HAVE_DVBRIDGE
+  m_continuingQuickSwitch = GetProperty("CB1.PlaybackModes").asBoolean() &&
+                            m_playbackPage != CB1::ToneCurves::QuickSwitchPage::None;
+  m_motion.Reset();
+#endif
   m_viewControl.Clear();
   CGUIDialogBoxBase::OnDeinitWindow(nextWindowID);
 }

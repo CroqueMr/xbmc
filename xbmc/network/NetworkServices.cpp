@@ -255,7 +255,7 @@ bool ReadStudioPassword(std::string& password)
 }
 }
 
-bool CNetworkServices::ActivateStudio()
+bool CNetworkServices::ActivateStudio(bool requireConfirmation)
 {
   if (m_settings->GetBool("dvbridge.studio"))
     return m_webserver.HasAuthenticatedListener();
@@ -265,7 +265,8 @@ bool CNetworkServices::ActivateStudio()
   const bool wasRunning = IsWebserverRunning();
   const bool ready = oldServer && oldAuth && !oldPassword.empty() &&
                      m_webserver.HasAuthenticatedListener();
-  if (!ready && HELPERS::ShowYesNoDialogText(42706, 42716) != DialogResponse::CHOICE_YES)
+  if ((requireConfirmation || !ready) &&
+      HELPERS::ShowYesNoDialogText(42706, 42716) != DialogResponse::CHOICE_YES)
     return false;
 
   std::string password = oldPassword;

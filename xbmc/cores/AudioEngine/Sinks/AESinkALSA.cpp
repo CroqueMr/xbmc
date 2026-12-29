@@ -15,6 +15,7 @@
 #include "cores/AudioEngine/Sinks/alsa/ALSAHControlMonitor.h"
 #endif
 #include "cores/AudioEngine/Utils/AEELDParser.h"
+#include "cores/AudioEngine/Utils/AEMeasurement.h"
 #include "cores/AudioEngine/Utils/AEUtil.h"
 #include "platform/Platform.h"
 #ifdef HAVE_DVBRIDGE
@@ -911,7 +912,8 @@ void CAESinkALSA::GetDelay(AEDelayStatus& status)
     return;
   }
   snd_pcm_sframes_t frames = 0;
-  snd_pcm_delay(m_pcm, &frames);
+  if (snd_pcm_delay(m_pcm, &frames) < 0 && AE::Measurement::running)
+    AE::Measurement::Invalidate();
 
   if (frames < 0)
   {
@@ -947,11 +949,52 @@ unsigned int CAESinkALSA::AddPackets(uint8_t **data, unsigned int frames, unsign
     else // take care as we can come here a second time if the sink does not eat all data
       amount = (unsigned int) data_left;
 
+    // A measurement needs a live sink clock. Do not enter a blocking
+    // write while the endpoint is full, even if its reported delay is low.
+    const bool measuring = AE::Measurement::running;
+    snd_pcm_sframes_t before{};
+    if (measuring)
+    {
+      const auto epoch = AE::Measurement::epoch.load();
+      if (epoch != m_measurementEpoch)
+      {
+        m_measurementEpoch = epoch;
+        m_unchangedMeasurementFrames = 0;
+      }
+      const auto deadline = std::chrono::steady_clock::now() + 250ms;
+      while (true)
+      {
+        if (!AE::Measurement::running || epoch != AE::Measurement::epoch)
+          return frames_written;
+        const auto available = snd_pcm_avail_update(m_pcm);
+        if (available < 0 || std::chrono::steady_clock::now() >= deadline)
+        {
+          CLog::Log(LOGWARNING, "CB1 Omniphony: ALSA measurement write unavailable");
+          AE::Measurement::Invalidate();
+          return frames_written;
+        }
+        if (available >= amount)
+          break;
+        KODI::TIME::Sleep(2ms);
+      }
+      if (snd_pcm_delay(m_pcm, &before) < 0)
+      {
+        AE::Measurement::Invalidate();
+        return frames_written;
+      }
+    }
     int ret = snd_pcm_writei(m_pcm, buffer, amount);
     if (ret < 0)
     {
       CLog::Log(LOGERROR, "CAESinkALSA - snd_pcm_writei({}) {} - trying to recover", ret,
                 snd_strerror(ret));
+      // Recovery keeps a movie playing, but loses the timing relationship
+      // between the sweep and its recorded impulse response.
+      if (AE::Measurement::running)
+      {
+        AE::Measurement::Invalidate();
+        return frames_written;
+      }
       ret = snd_pcm_recover(m_pcm, ret, 1);
       if(ret < 0)
       {
@@ -965,6 +1008,29 @@ unsigned int CAESinkALSA::AddPackets(uint8_t **data, unsigned int frames, unsign
       }
     }
 
+    if (measuring && ret > 0 && AE::Measurement::running &&
+        m_measurementEpoch == AE::Measurement::epoch)
+    {
+      // A constant queue depth between audio periods is normal. Require
+      // identical values on BOTH sides of consecutive accepted writes.
+      snd_pcm_sframes_t after{};
+      if (snd_pcm_delay(m_pcm, &after) < 0)
+      {
+        AE::Measurement::Invalidate();
+        return frames_written + ret;
+      }
+      if (before != after || after != m_measurementDelay)
+        m_unchangedMeasurementFrames = 0;
+      else
+        m_unchangedMeasurementFrames += ret;
+      m_measurementDelay = after;
+      if (m_unchangedMeasurementFrames >= m_format.m_sampleRate / 2)
+      {
+        CLog::Log(LOGWARNING, "CB1 Omniphony: ALSA delay unchanged across accepted writes");
+        AE::Measurement::Invalidate();
+        return frames_written + ret;
+      }
+    }
     if ( ret > 0 && snd_pcm_state(m_pcm) == SND_PCM_STATE_PREPARED)
       snd_pcm_start(m_pcm);
 

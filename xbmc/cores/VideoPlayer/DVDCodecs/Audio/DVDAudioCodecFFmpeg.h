@@ -32,6 +32,7 @@ public:
   bool AddData(const DemuxPacket &packet) override;
   void GetData(DVDAudioFrame &frame) override;
   void Reset() override;
+  void EndInput() override { m_endInput = true; }
   AEAudioFormat GetFormat() override { return m_format; }
   std::string GetName() override { return m_codecName; }
   enum AVMatrixEncoding GetMatrixEncoding() override;
@@ -56,6 +57,7 @@ protected:
   AVDownmixInfo m_downmixInfo;
   bool m_hasDownmix = false;
   bool m_eof;
+  bool m_endInput{false};
   int m_channels;
   uint64_t m_layout;
   std::string m_codecName;

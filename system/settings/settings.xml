@@ -798,6 +798,18 @@
           <requirement>HAVE_DVBRIDGE</requirement><level>0</level>
           <control type="button" format="action" />
         </setting>
+        <setting id="cb1.palette" type="integer" label="42752" help="42753">
+          <requirement>HAVE_DVBRIDGE</requirement>
+          <level>0</level><default>1</default>
+          <constraints><options>
+            <option label="42755">1</option>
+            <option label="42754">0</option>
+            <option label="42756">2</option>
+            <option label="42757">3</option>
+            <option label="42758">4</option>
+          </options></constraints>
+          <control type="list" format="string" />
+        </setting>
         <setting id="dvbridge.studio" type="boolean" label="42706" help="42707">
           <requirement><and><condition>HAVE_DVBRIDGE</condition><condition>HAS_WEB_SERVER</condition></and></requirement>
           <level>0</level><default>false</default>
@@ -3939,6 +3951,19 @@
           <updates>
             <update type="change" />
           </updates>
+        </setting>
+        <setting id="audiooutput.omniphony" type="integer" label="44800" help="44801">
+          <requirement>HAVE_OMNIPHONY</requirement>
+          <level>0</level>
+          <default>0</default>
+          <constraints>
+            <options>
+              <option label="44802">0</option>
+              <option label="44803">1</option>
+              <option label="44804">2</option>
+            </options>
+          </constraints>
+          <control type="list" format="string" />
         </setting>
         <setting id="audiooutput.channels" type="integer" label="34100" help="36362">
           <level>0</level>

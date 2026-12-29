@@ -534,6 +534,7 @@ bool CApplicationSkinHandling::OnSettingChanged(const CSetting& setting)
   if (settingId == CSettings::SETTING_LOOKANDFEEL_SKIN ||
       settingId == CSettings::SETTING_LOOKANDFEEL_FONT ||
       settingId == CSettings::SETTING_LOOKANDFEEL_SKINTHEME ||
+      settingId == CSettings::SETTING_CB1_PALETTE ||
       settingId == CSettings::SETTING_LOOKANDFEEL_SKINCOLORS)
   {
     // check if we should ignore this change event due to changing skins in which case we have to

@@ -39,6 +39,10 @@ public:
 
   void Clear();
 
+#ifdef HAVE_DVBRIDGE
+  const std::string& GetCB1Palette() const { return m_cb1Palette; }
+#endif
+
   /*! \brief Load a colors list from a XML file
     \param filePath The path to the XML file
     \param colors The vector to populate
@@ -54,4 +58,7 @@ protected:
   bool LoadXML(CXBMCTinyXML& xmlDoc);
 
   std::map<std::string, KODI::UTILS::COLOR::Color> m_colors;
+#ifdef HAVE_DVBRIDGE
+  std::string m_cb1Palette{"Ink"};
+#endif
 };

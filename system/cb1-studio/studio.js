@@ -71,7 +71,7 @@ function graphAxis(max,pixelWidth=620,pixelHeight=0,outputMax=max,locale='en-US'
   return {max,width,height,left,top,plotWidth:width-left-right,plotHeight:height-top-bottom,labels,inputLabels};
 }
 function referenceSampleKey(profile,levels) {
-  return JSON.stringify([profile.route,profile.targetNits,levels.black,levels.white,levels.domain??profile.targetNits,levels.source,levels.circuit,levels.dynamicPeak]);
+  return JSON.stringify([profile.route,profile.targetNits,levels.black,levels.white,levels.domain??profile.targetNits,levels.source,levels.circuit,levels.dynamicPeak,levels.sceneSource]);
 }
 function stepFilterValue(key,value,direction) {
   const magnitude=Math.abs(value);
@@ -186,9 +186,17 @@ function retainPausedFrameMetrics(frame,previous,receipt) {
   const retained={...frame};
   for(const field of ['frameSourcePeakNits','frameInputPeakNits','frameOutputPeakNits'])
     if(!(frame[field]>=0)&&previous[field]>=0)retained[field]=previous[field];
-  if(!(frame.dynamicPeakNits?.[0]>0)&&previous.dynamicPeakNits?.[0]>0)
+  if((!frame.dynamicPeakNits||frame.dynamicPeakNits[0]===0&&frame.dynamicPeakNits[1]===previous.dynamicPeakNits?.[1])&&previous.dynamicPeakNits?.[0]>0)
     retained.dynamicPeakNits=previous.dynamicPeakNits;
   return retained;
+}
+// Changing the live draft can repaint the identical paused source picture
+// before DTM has another sample. Only its source statistics survive the edit.
+function pausedScene(frame,previous,receipt){
+  const scene=frame.dynamicPeakNits,last=previous?.dynamicPeakNits;
+  return scene?.[0]===0 && last?.[0]>0 && scene[1]===last[1] &&
+    matchesPausedReceipt(frame,receipt) && ['generation','stream','picture','id'].every(k=>equalId(frame[k],previous[k]))
+    ?last:scene;
 }
 function framePeakMarker(frame,receipt,max,field='frameInputPeakNits') {
   const peak=frame?.[field];
@@ -251,12 +259,12 @@ function settingHelp(item) {
   if(item.id==='dvbridge.hybridsource')return 'Choose which format to use when a file contains both.';
   return item.help?.trim()||(item.scope==='next'?'Saved in Kodi for the next playback.':item.scope==='transport'?'Sets the preferred HDMI output format.':'Changes the corresponding playback preference in Kodi.');
 }
-function assignedProfileLabel(catalogue,key) {
-  if(!key)return 'Not supported';
-  if(!Object.hasOwn(catalogue.assignments||{},key))return 'Unavailable';
+function assignedProfileLabel(catalogue,key,translate=text=>text) {
+  if(!key)return translate('Not supported');
+  if(!Object.hasOwn(catalogue.assignments||{},key))return translate('Unavailable');
   const id=catalogue.assignments[key];
-  if(equalId(id,'0'))return 'None';
-  return catalogue.profiles.find(p=>equalId(p.id,id))?.name||'Unavailable';
+  if(equalId(id,'0'))return translate('None');
+  return catalogue.profiles.find(p=>equalId(p.id,id))?.name||translate('Unavailable');
 }
 const explicitRuleProfile=id=>id!=='static'&&id!=='0';
 const ruleProfiles=rules=>[...rules.bands.map(b=>b.profile),rules.above,rules.unknown];
@@ -461,7 +469,7 @@ function releaseNotesHtml(notes, buildId) {
   return html;
 }
 
-if(typeof module==='object')module.exports={studioEntry,sliderReadout,retainPausedFrameMetrics,releaseNotesHtml,studioFormatSummary,studioSignalLabels,studioSignalOnly,playbackRoute,portable,onscreenCaptureInterval,captureMatches,framePeakMarker,measuredFramePeak,liveCompatibleOption,mergeLog,createApi,readStudioState,nextSequence,canAttachLive,compatibleReference,intentPresented,unavailableReference,referenceSampleKey,currentReferenceSample,graphAxis,curvePointAt,studioFramePeakPoint,stepFilterValue,letterboxCrop,stableLetterbox,playbackSettingValue,playbackDefaultLabel,playbackSettingLabel,studioOutputSummary,assignedProfileLabel,settingHelp,profileRulesPayload,ruleProfileIssue,ruleDraftChanged};
+if(typeof module==='object')module.exports={studioEntry,sliderReadout,retainPausedFrameMetrics,pausedScene,releaseNotesHtml,studioFormatSummary,studioSignalLabels,studioSignalOnly,playbackRoute,portable,onscreenCaptureInterval,captureMatches,framePeakMarker,measuredFramePeak,liveCompatibleOption,mergeLog,createApi,readStudioState,nextSequence,canAttachLive,compatibleReference,intentPresented,unavailableReference,referenceSampleKey,currentReferenceSample,graphAxis,curvePointAt,studioFramePeakPoint,stepFilterValue,letterboxCrop,stableLetterbox,playbackSettingValue,playbackDefaultLabel,playbackSettingLabel,studioOutputSummary,assignedProfileLabel,settingHelp,profileRulesPayload,ruleProfileIssue,ruleDraftChanged};
 if(typeof document!=='undefined')startStudio();
 
 function startStudio() {
@@ -531,23 +539,26 @@ function startStudio() {
   }
   const title=k=>String(k).replace(/([a-z])([A-Z])/g,'$1 $2').replace(/^./,m=>m.toUpperCase());
   const num=v=>typeof v==='number'&&Number.isFinite(v)?v.toLocaleString(languageTag,{maximumFractionDigits:2}):t('Unavailable');
-  const nits=v=>typeof v==='number'&&Number.isFinite(v)?num(v)+' nits':'Unavailable';
+  const nits=v=>typeof v==='number'&&Number.isFinite(v)?num(v)+' nits':t('Unavailable');
   const blackNits=v=>v>0&&v<.01?'<' + num(.01) + ' nits':nits(v);
   const decimalValue=v=>Number(v.toFixed(2));
   const graphNits=(value,places=0)=>Number.isFinite(value)?value.toLocaleString(languageTag,{
-    minimumFractionDigits:places,maximumFractionDigits:places})+' nits':'Unavailable';
+    minimumFractionDigits:places,maximumFractionDigits:places})+' nits':t('Unavailable');
   const routes=['SDR → SDR','SDR → HDR','HDR → SDR','HDR → HDR'],families=['SDR','Dolby Vision','HDR10','HDR10+','HLG'];
   const call=createApi((url,opts)=>fetch(url,{...opts,signal:AbortSignal.timeout(30000)}));
-  const ownerOps=new Set(['studioState','catalogue','state','playback','bypass','capabilities','resolve','validate','assign','saveProfileRules',
+  const ownerOps=new Set(['omniMeasure','omniSet','omniRecenter','omniStatus','studioState','catalogue','state','playback','bypass','capabilities','resolve','validate','assign','saveProfileRules',
     'apply','receipt','cancel','update','delete','settingsRead','settingsApply','liveStart','liveUpdate','liveCompare','liveRestore','liveReceipt','liveSave','circuitChoices','circuitSwitch']);
   let ownerTail=Promise.resolve(),signedIn=false,ownerRecovering=false,checkingSession=false;
   function api(op,args={}){
     if(!ownerOps.has(op))return call(op,args);
     const next=ownerTail.then(async()=>{
-      if(ownerRecovering&&op!=='studioState')throw Error('owner-busy');
+      // A concurrent status timeout must not strand an active sweep or block Stop.
+      const measurementLease=op==='omniMeasure'&&args.job&&['poll','cancel'].includes(args.action);
+      if(ownerRecovering&&op!=='studioState'&&!measurementLease)throw Error('owner-busy');
       try{return await call(op,args);}
       catch(e){
-        if(ownerBusy(e))waitForStudioOwner();
+        // A live room measurement has a short, cancellable retry of its own.
+        if(ownerBusy(e)&&!(op==='omniMeasure'&&args.action==='poll'))waitForStudioOwner();
         throw e;
       }
     });
@@ -648,7 +659,7 @@ function startStudio() {
   }
   function profileOptions(key){
     const c=circuit(key),id=catalogue.assignments[key]??'0';
-    return option('0','None',equalId(id,'0'))+catalogue.profiles.filter(p=>p.route===c?.route)
+    return option('0',t('None'),equalId(id,'0'))+catalogue.profiles.filter(p=>p.route===c?.route)
       .map(p=>assignmentOption(p,id)).join('');
   }
   function assignmentOption(p,id){
@@ -677,7 +688,7 @@ function startStudio() {
   }
   function renderRuleEditor(c,rules,busy){
     const disabled=busy?' disabled':'',select=(key,label,id)=>'<select data-rule-field="'+key+'" aria-label="'+esc(label)+'"'+disabled+'>'+ruleOptions(c,id)+'</select>';
-    return '<div class="rule-editor"><div class="rule-explain"><h3>'+esc(t('Mastering peak rules'))+'</h3><p class="muted">'+esc(t('Uses the peak declared by the source. The profile is selected when playback starts.'))+'</p><p class="muted rule-static-label">'+esc(t('Fixed profile'))+'</p><strong>'+esc(assignedProfileLabel(catalogue,c.key))+'</strong></div>'+
+    return '<div class="rule-editor"><div class="rule-explain"><h3>'+esc(t('Mastering peak rules'))+'</h3><p class="muted">'+esc(t('Uses the peak declared by the source. The profile is selected when playback starts.'))+'</p><p class="muted rule-static-label">'+esc(t('Fixed profile'))+'</p><strong>'+esc(assignedProfileLabel(catalogue,c.key,t))+'</strong></div>'+
       '<div class="rule-content"><div class="rule-table"><span class="column-title">'+esc(t('Mastering peak'))+'</span><span class="column-title">'+esc(t('Processing profile'))+'</span><span></span>'+
       rules.bands.map((b,i)=>'<label class="rule-range">'+(i?'<span class="muted" data-rule-from="'+(i-1)+'">'+esc(t('Over {n} · up to').replace('{n}',thresholdText(rules.bands[i-1].maxNits)))+'</span>':esc(t('Up to')))+
         ' <input type="number" inputmode="numeric" min="1" max="10000" step="1" aria-label="Threshold '+(i+1)+' maximum nits" data-rule-max="'+i+'" value="'+esc(b.maxNits)+'"'+disabled+'> nits</label>'+
@@ -854,10 +865,11 @@ function startStudio() {
       return saved&&ruleDraftChanged(edit,initialRuleDraft(saved));
     });
   }
+  const editScrollPane=()=>tab==='tone'?$('tone-controls'):$('tweak-panel');
   function rememberRemoteEdit(){
     const rules=pendingRules();
     if(!draft&&!rules.length)return;
-    const scroll=document.querySelector('.editor-work').scrollTop;
+    const scroll=editScrollPane().scrollTop;
     const edit=draft?{id:row.id,revision:row.revision,draft:dirty?draft:null,tab,scroll,y:editorScroll,image:$('editor').classList.contains('show-image'),
       nearBlack,graphView,graphToggles,inputPeakManual,manualInputPeak,fullFrame,refs:references.map(r=>r?.id)}:{};
     sessionStorage.setItem(remoteKey,JSON.stringify({...edit,rules}));
@@ -911,6 +923,15 @@ function startStudio() {
     }
     showPage(to);
   }
+  const audioPage=window.CB1Audio?.($('omniphony'),api,t,notice,{
+    localise:item=>localizedSetting(item),label:playbackSettingLabel,control,parse:playbackSettingValue,
+    output:a=>{
+      const sink=state.audioOutput;
+      if(!a.output||String(state.player?.serial)!==String(a.serial)||!sink||a.output!==sink.codec)
+        return a.output;
+      return studioOutputSummary(state,t,languageTag).audio||a.output;
+    }
+  });
   function showPage(to){
     if(page==='editor'&&to!=='editor'){
       guardEditorTransition();if(live)throw Error('Restore Live Edit before leaving the profile.');
@@ -924,6 +945,7 @@ function startStudio() {
     closeSettingInfo();page=to;all('.page').forEach(s=>s.hidden=s.id!==to);document.body.classList.toggle('editing',to==='editor');
     all('nav button').forEach(b=>{if(b.dataset.page===to)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});
     if(to!=='editor'){clearTimeout(previewTimer);previewTimer=0;clearTimeout(liveTimer);clearCapture('Unavailable','No capture on this page');}
+    audioPage?.show(to==='omniphony');
     if(to==='logs')loadLog();
     if(to==='profiles'||to==='assignments')refreshCatalogue().catch(e=>notice(e.message,true));
     if(to==='playback-settings'){loadPlaybackSettings(true);refreshCatalogue().catch(e=>notice(e.message,true));}
@@ -1077,7 +1099,7 @@ function startStudio() {
       for(const [index,ref] of resume.refs.entries())if(ref&&byId(ref))loadReference(index,ref);
       Object.assign(graphToggles,resume.graphToggles);
       renderGraph();
-      document.querySelector('.editor-work').scrollTop=resume.scroll;
+      editScrollPane().scrollTop=resume.scroll;
       window.scrollTo(0,resume.y);
     }
   }
@@ -1087,6 +1109,7 @@ function startStudio() {
     if(page==='editor'&&editCircuit===chosen){renderOutput();renderQuick();renderTweaks();renderLive();}
   }
   function markDirty(sample){
+    if(live)holdEditedPicture();
     draftVersion++;intentVersion++;dirty=JSON.stringify(draft)!==JSON.stringify(baseline);$('profile-name').textContent=draft.name;
     if(live){waitCapture('Pending','Waiting for the revised picture');queueUpdate();}
     queuePreview(false,sample);renderLive();
@@ -1136,7 +1159,7 @@ function startStudio() {
     const kind=({mastering:'Mastering peak','content-light':'MaxCLL',fallback:'Fallback',hlg:'HLG reference'})[target.fixedSourcePeakKind];
     return {locked,peak,kind:kind??'Video metadata',detached};
   }
-  function currentRef(profile=draft){
+  function currentRef(profile=draft,editing=false){
     const target=state.target;
     const native=!circuitSwitching&&state.player?.playing&&target?.circuit===editCircuit&&target.available&&
       presetFitsCircuit(profile,editCircuit)&&(profile.advanced?.conversionPreset||profile.advanced?.autoPeak||target.peak>=profile.targetNits)&&
@@ -1159,11 +1182,12 @@ function startStudio() {
     const black=profile.blackNits>=0?profile.blackNits:native?.black??0;
     const white=profile.advanced?.referenceWhiteNits||
       Math.min(native?.white??([1,3].includes(profile.route)?203:100),peak);
-    const dynamicPeak=profile===draft&&isDynamicBase(a?.baseCurve)&&native&&captureFresh&&
-      captureMatches(captureFrame,expectedFrame())&&Array.isArray(captureFrame.dynamicPeakNits)?
+    const dynamicPeak=(profile===draft||editing)&&isDynamicBase(a?.baseCurve)&&native&&captureFresh&&
+      captureMatches(captureFrame,displayedReceipt())&&Array.isArray(captureFrame.dynamicPeakNits)?
         captureFrame.dynamicPeakNits:undefined;
     const input=inputPeakFor(profile);
-    return {black,white,peak,domain,source:input.peak,input,circuit:native?.circuit,native,inheritedPeak,displayTarget,dynamicPeak};
+    const sceneSource=dynamicPeak?[captureSerial,captureFrame.generation,captureFrame.stream].join(':'):null;
+    return {black,white,peak,domain,source:input.peak,input,circuit:native?.circuit,native,inheritedPeak,displayTarget,dynamicPeak,sceneSource};
   }
   const compressionThresholdLimit=peak=>Math.max(0,Math.floor(nextNits(peak,-1)*100)/100);
   function nextNits(value,direction){
@@ -1368,6 +1392,7 @@ function startStudio() {
     $('sdr-output-gamma-control').hidden=!showGamma;
     if(showGamma)renderGamma(gamma,base?.[3]??draft.gamma??0);
     gamma.disabled=!showGamma||toneLocked()||fixed;
+    syncBaseSteps(gamma);
     const sourceLabel=$('output-peak-source');
     const manualTarget=ref.native?.manualLldvTarget||ref.native?.circuit==='dv-hdr10-calibrated';
     sourceLabel.textContent=ref.displayTarget!==null?nativeText(manualTarget?43877:43923,manualTarget?'TV profile':'Display EDID'):ref.inheritedPeak!==null?t('Circuit target'):'';
@@ -1375,7 +1400,7 @@ function startStudio() {
     status('output-peak-status',clf?t('Peak locked by CLF.'):'');
     const expansionInput=$('expansion-start-nits'),expansionStart=a?.expansionStartNits??expansionStartDefault;
     $('expansion-start-control').hidden=!expansion;
-    if(expansionInput!==document.activeElement)expansionInput.value=expansionStart;
+    if(expansionInput!==document.activeElement)expansionInput.value=decimalValue(expansionStart);
     expansionInput.max=Math.floor(nextNits(peak,-1)*100)/100;
     expansionInput.disabled=!expansion||toneLocked()||fixed;
     syncBaseSteps(expansionInput);
@@ -1384,35 +1409,26 @@ function startStudio() {
     const expansionStatus=expansionStart>=peak||Number.isFinite(source)&&expansionStart>=source
       ? t('Start must be below both peaks.')
       : Number.isFinite(source)&&peak<=source?t('Expansion needs a higher target peak.'):'';
-    status('expansion-status',expansion?(expansionFeedback||expansionStatus):'');
+    status('expansion-status',expansion?(expansionFeedback?t(expansionFeedback):expansionStatus):'');
     const compressor=hasTonal()&&a?.baseCurve===hdrCompressor;
     const dynamic=hasTonal()&&a?.baseCurve===dynamicCompression;
     const controls=$('compressor-controls');
     $('dynamic-compression-controls').hidden=!dynamic;
-    for(const [field,label] of dynamicFields){
-      const input=$('dynamic-compression-'+field),slider=$('dynamic-compression-range-'+field),percent=field==='strength';
+    for(const [key,label] of dynamicFields){
+      const percent=key==='strength';
+      const input=$('dynamic-compression-'+key);
       input.max=percent?100:compressionThresholdLimit(draft.targetNits);
-      slider.max=input.max;
-      const value=a?.dynamicCompression?.[field];
-      if(input!==document.activeElement&&slider!==document.activeElement){
-        input.value=Number.isFinite(value)?decimalValue(percent?value*100:value):'';
-        slider.value=input.value||0;
-      }
-      input.disabled=slider.disabled=toneLocked()||!dynamic;
       input.labels[0].textContent=t(label);
-      slider.setAttribute('aria-label',t(label));
-      slider.setAttribute('aria-valuetext',input.value);
-      syncBaseSteps(input);
+      renderDynamicField(input,a?.dynamicCompression?.[key],percent,!dynamic);
     }
     controls.hidden=!compressor;
     const expansionSettings=a?.dynamicExpansion;
     $('dynamic-expansion-controls').hidden=key!==dynamicExpansion||!expansionSettings;
-    for(const [suffix,property] of expansionFields){
+    for(const [suffix,property,label] of expansionFields){
       const input=$('dynamic-expansion-'+suffix);
-      if(input!==document.activeElement)
-        input.value=expansionSettings?decimalValue(expansionSettings[property]*100):'';
-      input.disabled=toneLocked()||!expansionSettings;
-      syncBaseSteps(input);
+      input.setAttribute('aria-label',t(label));
+      input.labels[0].title=t(label);
+      renderDynamicField(input,expansionSettings?.[property],true,!expansionSettings);
     }
     const limiter=$('dynamic-expansion-limiter');
     limiter.setAttribute('aria-label',t('Limit highlights'));
@@ -1451,8 +1467,11 @@ function startStudio() {
     icon.hidden=!hasTonal();
     $('output-controls').classList.toggle('dynamic-base',isDynamicBase(key));
     $('dynamic-base-label').hidden=!isDynamicBase(key);
-    for(const [field,,,min,limit] of compressorFields){
+    for(const [field,label,unit,min,limit] of compressorFields){
       const input=$('compressor-'+field),slider=$('compressor-range-'+field);
+      input.labels[0].textContent=t(label);
+      input.nextElementSibling.textContent=unit==='stops'?t(unit):unit;
+      slider.setAttribute('aria-label',t(label));
       const max=sameDestination(draft.route)&&field==='thresholdNits'?Math.floor(nextNits(peak,-1)*100)/100:limit;
       input.max=max;
       const value=a?.compressor?.[field];
@@ -1513,10 +1532,12 @@ function startStudio() {
     edit(candidate);
     if(JSON.stringify(candidate)===JSON.stringify(draft)){renderOutput();return;}
     toneFeedback='';toneBusy=true;
-    all('#quick-controls input, #quick-controls select, #quick-controls button').forEach(control=>{control.disabled=true;});
+    $('editor').classList.add('editing-picture');
+    const controls=$('tonal-filters');
+    if(controls)controls.inert=true;
     renderOutput();renderLive();
     try{
-      const levels=currentRef(candidate);
+      const levels=currentRef(candidate,true);
       const result=await sampleProfile(candidate,levels);
       if(page!=='editor'||draft!==origin)return;
       if(version!==draftVersion){toneFeedback='The draft changed before this edit was confirmed.';return;}
@@ -1527,7 +1548,11 @@ function startStudio() {
       if(baseChanged||previousPeak!==draft.targetNits)renderComparisonOptions();
       markDirty({result,levels});
     }catch(e){if(draft===origin&&version===draftVersion)toneFeedback='Change refused · '+e.message;}
-    finally{toneBusy=false;if(draft){renderOutput();renderQuick();renderLive();}}
+    finally{
+      toneBusy=false;
+      if(controls)controls.inert=false;
+      if(draft){renderOutput();renderQuick();renderLive();}
+    }
   }
   function paintRange(slider){
     const span=Number(slider.max)-Number(slider.min);
@@ -1538,9 +1563,12 @@ function startStudio() {
   function syncBaseSteps(input,value=input.valueAsNumber){
     const slider=input.closest('.compressor-field')?.querySelector('input[type=range]');
     if(slider)paintRange(slider);
+    const list=input instanceof HTMLSelectElement;
+    if(list)value=input.selectedIndex;
+    const min=list?0:Number(input.min),max=list?input.options.length-1:Number(input.max);
     for(const button of input.closest('.recipe-adjust').querySelectorAll('[data-base-step]'))
       button.disabled=input.disabled||!Number.isFinite(value)||
-        (button.dataset.baseStep==='1'?value>=Number(input.max):value<=Number(input.min));
+        (button.dataset.baseStep==='1'?value>=max:value<=min);
   }
   function bindBaseSteps(id,key,label,readValue,step){
     const input=$(id),value=input.closest('.recipe-value');
@@ -1551,15 +1579,21 @@ function startStudio() {
       button.setAttribute('aria-label',action+' '+label);button.textContent=text;
       if(direction<0)value.before(button);else value.after(button);
       button.addEventListener('click',()=>{
-        const current=readValue?readValue():input.valueAsNumber;
-        if(input.disabled||!Number.isFinite(current))return;
-        const stepped=step===undefined?stepFilterValue(key,current,direction):current+step*direction;
-        input.value=Math.max(Number(input.min),Math.min(Number(input.max),stepped));
+        if(input.disabled||button.disabled)return;
+        if(input instanceof HTMLSelectElement){
+          input.selectedIndex+=direction;
+        }else{
+          const current=readValue?readValue():input.valueAsNumber;
+          if(!Number.isFinite(current))return;
+          const stepped=step===undefined?stepFilterValue(key,current,direction):current+step*direction;
+          input.value=Math.max(Number(input.min),Math.min(Number(input.max),stepped));
+        }
         input.dispatchEvent(new Event('change',{bubbles:true}));
       });
     }
   }
   bindBaseSteps('output-peak-nits','anchorNits','output peak');
+  bindBaseSteps('sdr-output-gamma',null,t('SDR Output Gamma'));
   bindBaseSteps('expansion-start-nits','anchorNits','expansion start');
   const speedInput=$('adaptation-speed'),speedInfo=$('adaptation-speed-info'),
     speedHelp=$('adaptation-speed-help'),speedRange=$('adaptation-speed-help-range'),
@@ -1695,7 +1729,7 @@ function startStudio() {
   bind('expansion-start-nits',async e=>{
     if(e.target.disabled||!hasHighlightExpansion(draft)||toneLocked())return;
     const input=e.target,peak=resolvedTonePeak(currentRef()),value=input.valueAsNumber;
-    const restore=()=>{input.value=draft.advanced?.expansionStartNits??expansionStartDefault;syncBaseSteps(input);};
+    const restore=()=>{input.value=decimalValue(draft.advanced?.expansionStartNits??expansionStartDefault);syncBaseSteps(input);};
     if(!Number.isFinite(value)||Math.fround(value)<0||Math.fround(value)>=Math.fround(peak)){
       expansionFeedback='Enter a start of 0 nits or higher, below the target peak.';
       restore();renderOutput();return;
@@ -1736,9 +1770,22 @@ function startStudio() {
     '<input type="range" id="dynamic-compression-range-'+key+'" min="'+min+'" max="'+max+'" step="'+step+'" aria-label="'+label+'">'+
     '<div class="recipe-adjust"><span class="recipe-value"><input type="number" id="dynamic-compression-'+key+
     '" min="'+min+'" max="'+max+'" step="any"><span>'+unit+'</span></span></div></div>').join('');
-  for(const [key,label,,min,,step] of dynamicFields){
-    const id='dynamic-compression-'+key, input=$(id),slider=$('dynamic-compression-range-'+key);
-    bindBaseSteps(id,key==='thresholdNits'?'anchorNits':'strength',label.toLowerCase(),undefined,step);
+  function renderDynamicField(input,value,percent,disabled){
+    const slider=input.closest('.compressor-field').querySelector('input[type=range]');
+    slider.max=input.max;
+    if(input!==document.activeElement&&slider!==document.activeElement){
+      input.value=Number.isFinite(value)?decimalValue(percent?value*100:value):'';
+      slider.value=input.value||0;
+    }
+    input.disabled=slider.disabled=toneLocked()||disabled;
+    slider.setAttribute('aria-label',input.getAttribute('aria-label')||input.labels[0].textContent);
+    slider.setAttribute('aria-valuetext',input.value);
+    syncBaseSteps(input);
+  }
+  function bindDynamicField(id,curve,group,property,label,step){
+    const input=$(id),slider=input.closest('.compressor-field').querySelector('input[type=range]');
+    const scale=property==='thresholdNits'?1:100;
+    bindBaseSteps(id,scale===1?'anchorNits':'strength',label,undefined,step);
     slider.addEventListener('input',()=>{
       if(slider.disabled)return;
       input.value=decimalValue(slider.valueAsNumber);
@@ -1749,34 +1796,21 @@ function startStudio() {
       if(!slider.disabled)input.dispatchEvent(new Event('change'));
     });
     bind(id,e=>{
-      if(e.target.disabled||toneLocked()||draft?.advanced?.baseCurve!==dynamicCompression)return;
-      const raw=e.target.valueAsNumber,percent=key==='strength';
-      const current=draft.advanced.dynamicCompression[key];
-      const value=Number.isFinite(raw)?Math.max(min,Math.min(Number(input.max),raw))/(percent?100:1):current;
-      input.value=decimalValue(value*(percent?100:1));
+      if(input.disabled||toneLocked()||draft?.advanced?.baseCurve!==curve)return;
+      const raw=e.target.valueAsNumber,current=draft.advanced[group][property];
+      const value=Number.isFinite(raw)?Math.max(Number(input.min),Math.min(Number(input.max),raw))/scale:current;
+      input.value=decimalValue(value*scale);
       slider.value=input.value;
       slider.setAttribute('aria-valuetext',input.value);
-      return changeTone(candidate=>{candidate.advanced.dynamicCompression[key]=value;});
+      return changeTone(candidate=>{candidate.advanced[group][property]=value;});
     },'change');
   }
+  for(const [key,label,,,,step] of dynamicFields)
+    bindDynamicField('dynamic-compression-'+key,dynamicCompression,'dynamicCompression',key,label.toLowerCase(),step);
   const expansionFields=[['start','startRatio','Start (% of mastering peak)',1],
     ['strength','strength','Strength',5]];
-  for(const [suffix,property,label,step] of expansionFields){
-    const id='dynamic-expansion-'+suffix;
-    bindBaseSteps(id,'strength',label,undefined,step);
-    if(suffix==='start'){
-      const input=$(id);
-      input.setAttribute('aria-label',t(label));
-      input.labels[0].title=t(label);
-    }
-    bind(id,e=>{
-      if(e.target.disabled||toneLocked()||draft?.advanced?.baseCurve!==dynamicExpansion)return;
-      const raw=e.target.valueAsNumber,current=draft.advanced.dynamicExpansion[property];
-      const value=Number.isFinite(raw)?Math.max(0,Math.min(100,raw))/100:current;
-      e.target.value=decimalValue(value*100);
-      return changeTone(candidate=>{candidate.advanced.dynamicExpansion[property]=value;});
-    },'change');
-  }
+  for(const [suffix,property,label,step] of expansionFields)
+    bindDynamicField('dynamic-expansion-'+suffix,dynamicExpansion,'dynamicExpansion',property,label,step);
   bind('dynamic-expansion-limiter',e=>{
     if(e.target.disabled||toneLocked()||draft?.advanced?.baseCurve!==dynamicExpansion)return;
     const enabled=e.target.checked;
@@ -1857,6 +1891,7 @@ function startStudio() {
         html+' aria-label="'+prefix+' '+label+'" data-tonal="'+key+'"'+attrs+'></label>';
       const number=(key,label,min,max,unit)=>{
         label=esc(t(label));
+        if(unit==='stops')unit=esc(t(unit));
         const step=(direction,symbol,verb)=>'<button type="button" class="tonal-step" data-step="'+direction+
           '" aria-label="'+verb+' '+prefix.toLowerCase()+' '+label+'"'+attrs+'>'+symbol+'</button>';
         const value=range[key]??0,display=sliderReadout(value,key,range.type);
@@ -1906,8 +1941,7 @@ function startStudio() {
         (dormant?'<small class="filter-dormant">'+(filtersUseSource(draft)?'Inactive at this threshold. Set it within the source luminance range.':
           'Inactive at this target. Threshold must be between display black and output peak.')+'</small>':'')+'</div>';
     }).join('');
-    return (rows||'<p class="muted">'+esc(t('Add an adjustment to shape the tone curve.'))+'</p>')+
-      (toneFeedback?'<p class="muted" role="status">'+esc(toneFeedback)+'</p>':'');
+    return rows+(toneFeedback?'<p class="muted" role="status">'+esc(toneFeedback)+'</p>':'');
   }
   function makeFilter(type,name,enabled,peak,black){
     if(type==='offset')return {name,type,enabled,anchorNits:0,gainStops:0,widthStops:0,shape:'standard',offsetNits:0};
@@ -1955,6 +1989,7 @@ function startStudio() {
     const tonal=hasTonal();
     el.classList.toggle('has-tonal',tonal);
     if(tonal){
+      if(toneBusy)return;
       if(!$('tonal-filters')){
         el.innerHTML='<div class="tonal-panel"><div id="recipe-slot"></div><div id="tonal-filters"></div></div>';
         $('recipe-slot').append(output);
@@ -1963,8 +1998,33 @@ function startStudio() {
       const fields=$('tonal-filters');
       fields.setAttribute('role','group');
       fields.setAttribute('aria-label',t('Curve adjustments'));
+      // A level edit can change the bounds of neighbouring sliders. Synchronise
+      // their values without replacing focused controls or resetting folded rows.
+      const markup=tonalRows(locked);
+      const shape=JSON.stringify([languageTag,locked,toneFeedback,draft.advanced.tonalRanges.map(
+        ({type,name,enabled,shape})=>[type,name,enabled,shape])]);
+      if(fields.childElementCount&&fields.tonalShape===shape&&!toneFeedback){
+        const next=document.createElement('template');
+        next.innerHTML=markup;
+        const oldRows=fields.querySelectorAll('.tonal-row');
+        const newRows=next.content.querySelectorAll('.tonal-row');
+        if(oldRows.length===newRows.length&&Array.from(oldRows).every((item,i)=>
+          item.querySelector('.filter-dormant')?.textContent===newRows[i].querySelector('.filter-dormant')?.textContent)){
+          const updated=next.content.querySelectorAll('.tonal-slider input');
+          fields.querySelectorAll('.tonal-slider input').forEach((input,i)=>{
+            const fresh=updated[i];
+            for(const attr of fresh.attributes)
+              if(input.getAttribute(attr.name)!==attr.value)input.setAttribute(attr.name,attr.value);
+            input.disabled=fresh.disabled;
+            input.value=fresh.value;
+            if(input.type==='range')input.style.setProperty('--progress',input.valueAsNumber/10+'%');
+          });
+          return;
+        }
+      }
+      fields.tonalShape=shape;
       const folded=Array.from(fields.querySelectorAll('.fold-band'),b=>b.getAttribute('aria-expanded')==='false');
-      fields.innerHTML=tonalRows(locked);
+      fields.innerHTML=markup;
       fields.querySelectorAll('.fold-band').forEach((b,i)=>{
         if(folded[i]??true)b.setAttribute('aria-expanded','false');
       });
@@ -2255,7 +2315,7 @@ function startStudio() {
     baseOptions=Array.isArray(r.bases)?r.bases:[];
     previewPoints=r.points;
     previewContext={version,inputStage:r.scope==='source-to-output-luminance'?'source':'post',basePoints:r.basePoints,resolvedPeak:r.resolvedPeakNits,
-      sourcePeak:r.sourcePeakNits,baseKey:draft.advanced?.baseCurve,scene:ref.dynamicPeak,
+      sourcePeak:r.sourcePeakNits,baseKey:draft.advanced?.baseCurve,scene:ref.dynamicPeak,sceneSource:ref.sceneSource,
       sourcePoints:r.sourcePoints,outputPoints:r.outputPoints,points:r.points};
     previewMarkers=hasTonal()?{}:{shadow:r.shadowEndNits,highlight:r.highlightStartNits};
   }
@@ -2608,7 +2668,8 @@ function startStudio() {
     const simulation=simulationPoints(dynamic,max,ref);
     const simulated=simulation?.points;
     document.querySelector('.legend-simulated').hidden=!simulated?.length;
-    const scene=dynamic&&ctx?.baseKey===key&&ctx.scene?.[0]>0?ctx.scene:null;
+    const scene=dynamic&&ref.dynamicPeak?.[0]>0&&ctx?.baseKey===key&&ctx.sceneSource===ref.sceneSource&&
+      ctx.scene?.[0]>0?ctx.scene:null;
     const scenePeak=scene?.[0];
     $('graph-panel').classList.toggle('dynamic-graph',dynamic);
     $('scene-stats').hidden=!scene;
@@ -2632,9 +2693,9 @@ function startStudio() {
     $('legend-dtm-base').textContent=t('DTM only');
     $('graph-neutral').textContent=t(showBase&&!dynamicBase?'Base mapping':sourceAxis?'Neutral':'No adjustments');
     if(points.length){
-      const wash=dynamic?'#a9d7f3':'#6ce797';
-      svg+='<defs><linearGradient id="curve-wash" x2="0" y2="1"><stop stop-color="'+wash+'" stop-opacity=".19"/>'+
-        '<stop offset="1" stop-color="'+wash+'" stop-opacity=".008"/></linearGradient></defs>'+
+      svg+='<defs><linearGradient id="curve-wash" x2="0" y2="1"><stop stop-opacity=".19"/>'+
+        '<stop offset="1" stop-opacity=".008"/></linearGradient>'+
+        '<linearGradient id="curve-spectrum"><stop/><stop offset=".55"/><stop offset="1"/></linearGradient></defs>'+
         '<polygon fill="url(#curve-wash)" points="'+coordinates([[points[0][0],0],...points,[points[points.length-1][0],0]])+'"/>';
     }
     if(dynamicBase&&points.length){
@@ -2693,7 +2754,7 @@ function startStudio() {
     }
     const frame=Boolean(currentRef().native&&!circuitPending()&&captureFresh&&videoFrame.complete&&
       videoFrame.naturalWidth>0&&videoFrame.src===captureFrame?.image)?captureFrame:null;
-    const receipt=frame?expectedFrame():null;
+    const receipt=frame?displayedReceipt():null;
     const threshold=draft.advanced?.compressor?.thresholdNits;
     if(sourceAxis&&Number.isFinite(threshold)&&threshold<=max&&draft.advanced?.conversionPreset){
       const xx=x(threshold),end=threshold>max/2;
@@ -2836,18 +2897,25 @@ function startStudio() {
       if(input&&!input.disabled)input.closest('.tweak-field').querySelector('small').textContent=tweakHelp(desc);
     }
   }
-  $('tweak-controls').addEventListener('click',e=>{
-    const button=e.target.closest('[data-tweak-step]');
-    if(!button||button.disabled)return;
-    const key=button.dataset.tweakKey,d=catalogue.descriptors[key],input=$('tweak-number-'+key);
+  function stepTweak(key,direction,typed){
+    const d=catalogue.descriptors[key],input=$('tweak-number-'+key);
     if(!d||input.disabled)return;
     let increment=.1;
     if(d.discrete||/hue$/i.test(key))increment=1;
     else if(key==='blackLevel')increment=.01;
     if(Number.isFinite(d.step)&&d.step>0)increment=d.step;
-    const value=tweakValue(key,d)+Number(button.dataset.tweakStep)*increment;
-    input.value=String(Math.max(d.minimum,Math.min(d.maximum,value)));
+    const current=Number.isFinite(typed)?typed:tweakValue(key,d);
+    input.value=String(Math.max(d.minimum,Math.min(d.maximum,current+direction*increment)));
     changeTweak({target:input});
+  }
+  $('tweak-controls').addEventListener('click',e=>{
+    const button=e.target.closest('[data-tweak-step]');
+    if(button&&!button.disabled)stepTweak(button.dataset.tweakKey,Number(button.dataset.tweakStep));
+  });
+  $('tweak-controls').addEventListener('keydown',e=>{
+    if(!e.target.dataset.tweak||!['ArrowUp','ArrowDown'].includes(e.key))return;
+    e.preventDefault();
+    stepTweak(e.target.dataset.tweak,e.key==='ArrowUp'?1:-1,e.target.type==='number'?e.target.valueAsNumber:undefined);
   });
   $('tweak-controls').addEventListener('input',e=>{if(e.target.type==='range')changeTweak(e);});
   $('tweak-controls').addEventListener('change',e=>{if(e.target.type==='number')changeTweak(e);});
@@ -3266,6 +3334,9 @@ function startStudio() {
     $('edit-playing').hidden=!applied;
     if(applied)$('edit-playing').textContent=t('Edit')+' '+applied.name;
     const pending=presetPending()||toneBusy||circuitSwitching,why=admission(),present=livePresented(),adjusted=present&&live.receipt.adjusted,waiting=live&&!present;
+    const held=holdingPicture(),shown=held?editingPicture.receipt:present?live.receipt:null;
+    $('editor').classList.toggle('editing-picture',Boolean(toneBusy||held||receiptWait));
+    $('editor').classList.toggle('editing-adjusted',Boolean(held&&shown.adjusted));
     const profileRoute=routes[draft.route];
     const activeRoute=presentedPlayback?.route;
     const mismatch=activeRoute&&profileRoute!==activeRoute&&!circuitPending();
@@ -3278,19 +3349,20 @@ function startStudio() {
     $('draft-badge').hidden=Boolean(live)||!isLegacy();
     $('draft-badge').textContent=t(live?'Live draft':'Read only');
     $('draft-badge').classList.toggle('good',Boolean(live));
-    $('activate-live').disabled=Boolean(liveBusy||saveBusy||openingEditor||(!live&&(selectedSlot||why||pending)));
+    $('live-trigger').hidden=Boolean(live);
+    $('activate-live').disabled=Boolean(live||liveBusy||saveBusy||openingEditor||selectedSlot||why||pending);
     $('activate-live').textContent=t('Live Edit');
-    $('activate-live').hidden=false;
-    $('activate-live').setAttribute('aria-pressed',String(Boolean(live)));
-    $('activate-live').title=t(live?'Stop Live Edit':why||'Start live edit');
+    $('activate-live').title=t(why||'Start live edit');
     $('live-trigger').title=t(why);
     $('live-trigger').tabIndex=why?0:-1;
-    $('live-trigger').setAttribute('aria-label',live?t('Stop Live Edit'):why?t('Live Edit unavailable')+'. '+t(why):t('Start live edit'));
+    $('live-trigger').setAttribute('aria-label',why?t('Live Edit unavailable')+'. '+t(why):t('Start live edit'));
+    const restoreLabel=t(live?'Stop Live Edit':'Restore');
+    if($('restore').lastChild.textContent!==restoreLabel)$('restore').lastChild.textContent=restoreLabel;
     $('restore').disabled=Boolean(liveBusy||saveBusy||openingEditor||(!live&&(selectedSlot||!dirty)));
     $('original').disabled=Boolean(!present||liveBusy||live.receipt.restoring||saveBusy);
     $('adjusted').disabled=$('original').disabled;
-    $('original').classList.toggle('selected',Boolean(present&&!adjusted));$('adjusted').classList.toggle('selected',Boolean(adjusted));
-    $('original').setAttribute('aria-pressed',String(Boolean(present&&!adjusted)));$('adjusted').setAttribute('aria-pressed',String(Boolean(adjusted)));
+    $('original').classList.toggle('selected',Boolean(shown&&!shown.adjusted));$('adjusted').classList.toggle('selected',Boolean(shown?.adjusted));
+    $('original').setAttribute('aria-pressed',String(Boolean(shown&&!shown.adjusted)));$('adjusted').setAttribute('aria-pressed',String(Boolean(shown?.adjusted)));
     $('adjusted').textContent=t('Adjusted');
     status('live-status',live?(waiting?(live.rejectedVersion===intentVersion?'Update refused · draft retained':'Pending · '+(live.receipt.reason||'Awaiting presentation')):adjusted?(selectedSlot?'Reference '+selectedSlot+' adjusted on TV':'Adjusted on TV'):'Original on TV'):'',Boolean(present));
     const canSave=!selectedSlot&&!isLegacy()&&!pending&&!saveBusy&&!liveBusy&&!openingEditor&&(!live||(adjusted&&!live.receipt.restoring));
@@ -3328,7 +3400,7 @@ function startStudio() {
       live={token:r.token,seq:r.seq??'0',receipt:r,sentVersion:version,serial:context.serial};setReceipt(r);
     }finally{liveBusy=false;renderLive();if(live&&live.sentVersion!==intentVersion&&live.rejectedVersion!==intentVersion)queueUpdate();}
   }
-  bind('activate-live',()=>live?restoreLive():startLive());
+  bind('activate-live',startLive);
   function queueUpdate(){clearTimeout(liveTimer);liveTimer=setTimeout(sendUpdate,110);}
   async function livePlaybackChanged(token,error){
     if(!['stale-token','stale-selection','no-active-circuit','native-owner-changed'].includes(error.message))return false;
@@ -3346,7 +3418,7 @@ function startStudio() {
       const r=await api('liveUpdate',{token,seq,profile});
       if(live?.token===token){live.sentVersion=version;setReceipt(r);}
     }catch(e){
-      if(live?.token!==token||await livePlaybackChanged(token,e))return;
+      if(live?.token!==token||await livePlaybackChanged(token,e)||version!==intentVersion)return;
       notice('Update refused: '+e.message+'. Browser draft retained.',true);
       live.rejectedVersion=version;clearCapture('Unavailable','Live update refused');
     }
@@ -3472,7 +3544,41 @@ function startStudio() {
     displayFrameCrop();
   }
   bind('frame-fit',()=>setFrameFit(true));bind('frame-crop',()=>setFrameFit(false));
+  // Keep the measurements attached to the JPEG still on screen during an edit.
+  // Never use this receipt to accept a new capture, freeze a frame or save a draft.
+  let editingPicture=null,editingTimer=0;
+  function releaseEditedPicture(){
+    clearTimeout(editingTimer);
+    editingPicture=null;
+  }
+  function holdingPicture(){
+    const held=editingPicture,player=state.player,p=state.playback;
+    return held && live===held.session && page==='editor' && state.ok && player?.playing &&
+      held.version===intentVersion && !selectedSlot && !circuitPending() && !live.receipt.restoring &&
+      live.rejectedVersion!==intentVersion && equalId(captureSerial,player.serial) &&
+      p?.circuit===editCircuit && equalId(p.generation,held.receipt.generation) &&
+      (p.stream==null||equalId(p.stream,held.receipt.stream)) && captureMatches(captureFrame,held.receipt);
+  }
+  function displayedReceipt(){
+    return holdingPicture()?editingPicture.receipt:expectedFrame();
+  }
+  function holdEditedPicture(){
+    const receipt=displayedReceipt();
+    if(selectedSlot||!receipt?.adjusted||!captureFresh||!captureMatches(captureFrame,receipt))return;
+    releaseEditedPicture();
+    ++captureEpoch;
+    $('editor').classList.add('editing-picture');
+    editingPicture={session:live,version:intentVersion+1,receipt:{...receipt}};
+    editingTimer=setTimeout(()=>{
+      const current=holdingPicture();
+      releaseEditedPicture();
+      if(!current)return;
+      waitCapture('Updating','Waiting for the revised picture');
+      renderLive();
+    },1800);
+  }
   function clearCapture(label,reason){
+    releaseEditedPicture();
     if(!captureFrame&&viewport.hidden&&$('capture-placeholder').textContent===reason)return;
     captureEpoch++;captureSerial=null;captureFresh=false;viewport.hidden=true;
     captureFrame=null;$('video-frame').hidden=true;$('video-frame').removeAttribute('src');
@@ -3484,6 +3590,8 @@ function startStudio() {
     analyzer?.refreshMask();
   }
   function waitCapture(label,reason){
+    if(holdingPicture())return;
+    releaseEditedPicture();
     if(!captureFrame||!equalId(captureSerial,state.player?.serial)){clearCapture(label,reason);return;}
     if(captureFresh){captureFresh=false;captureEpoch++;if(tab==='tone')renderGraph();}
     $('frame-badge').hidden=true;
@@ -3514,7 +3622,11 @@ function startStudio() {
     const key=[state.player?.serial,intentVersion,receipt?.generation,receipt?.stream,receipt?.revision,
       receipt?.effectiveId??receipt?.profileId,receipt?.effectiveProfileRevision??receipt?.profileRevision,
       receipt?.adjusted,Boolean(matches),reason].join(':');
-    return {key,matches,reason};
+    const hold=Boolean(holdingPicture());
+    const session=hold?editingPicture.receipt:matches&&receipt.adjusted?receipt:null;
+    const owner=live&&!selectedSlot&&session?[live.token,state.player.serial,editCircuit,
+      session.generation,session.stream,profile?.id].join(':'):'';
+    return {key,matches,reason,owner,hold};
   }
   function signalOnly(){
     if(!studioSignalOnly(state.videoInfo?.input,state.observation??state.playback))return false;
@@ -3545,8 +3657,11 @@ function startStudio() {
       }
       if(fast&&captureFrame?.gpuPreview&&captureMatches(captureFrame,expectedFrame())&&
           BigInt(f.picture)<=BigInt(captureFrame.picture))return;
-      const previousDynamic=captureFrame?.dynamicPeakNits;
-      const receipt=state.observation??expectedFrame();
+      const previousDynamic=captureFresh?captureFrame?.dynamicPeakNits:undefined;
+      const receipt=live?expectedFrame():state.observation??expectedFrame();
+      if(state.player.paused&&holdingPicture()&&captureFrame.sceneBase===draft.advanced?.baseCurve)
+        f.dynamicPeakNits=pausedScene(f,captureFrame,receipt);
+      f.sceneBase=draft.advanced?.baseCurve;
       const holdImage=state.player.paused&&captureFresh&&!videoFrame.hidden&&
         matchesPausedReceipt(captureFrame,receipt)&&matchesPausedReceipt(f,receipt)&&
         equalId(captureFrame.picture,f.picture);
@@ -3561,10 +3676,13 @@ function startStudio() {
         decoded.id='video-frame';decoded.alt=videoFrame.alt;
         videoFrame.replaceWith(decoded);videoFrame=decoded;
       }
+      const edited=Boolean(editingPicture);
+      releaseEditedPicture();
       captureFrame=f;captureSerial=serial;captureFresh=true;
       $('capture-placeholder').hidden=true;
       $('frame-badge').hidden=!live;$('frame-badge').textContent=live?.receipt.adjusted?'ADJUSTED ON TV':'ORIGINAL ON TV';
       $('capture-status').hidden=true;
+      if(edited)renderLive();
       if(!holdImage)readFrameCrop();
       else if(tab==='tone')renderGraph();
       const latestDynamic=f.dynamicPeakNits;
@@ -3604,7 +3722,7 @@ function startStudio() {
     paintRange(timeline);
     const stops=chapters.filter(c=>c.time>0&&c.time<p.duration).map(c=>{
       const x=100*c.time/p.duration+'%';
-      return 'transparent calc('+x+' - 1px),#101b1c calc('+x+' - 1px) calc('+x+' + 1px),transparent calc('+x+' + 1px)';
+      return 'transparent calc('+x+' - 1px),var(--bg) calc('+x+' - 1px) calc('+x+' + 1px),transparent calc('+x+' + 1px)';
     });
     timeline.style.setProperty('--chapters',stops.length?'linear-gradient(to right,'+stops.join(',')+')':'none');
     timeline.disabled=!(enabled&&p.canSeek&&p.duration>0);
@@ -3731,18 +3849,18 @@ function startStudio() {
     if(item.kind==='path')return '<input type="text"'+attr+' value="'+esc(item.value??'')+'" maxlength="4096" spellcheck="false" autocomplete="off">';
     if(item.kind==='choice'){
       const current=item.displayValue??item.value;
-      return '<select'+attr+'>'+(!item.options?.some(o=>same(o.value,current))?option('','Unavailable',true,true):'')+(item.options||[]).map((o,i)=>option(i,o.label+(o.experimental?' · '+t('Experimental'):o.forced?' · '+t('Forced'):''),same(o.value,current),o.enabled===false)).join('')+'</select>';
+      return '<select'+attr+'>'+(!item.options?.some(o=>same(o.value,current))?option('',t('Unavailable'),true,true):'')+(item.options||[]).map((o,i)=>option(i,t(o.label)+(o.experimental?' · '+t('Experimental'):o.forced?' · '+t('Forced'):''),same(o.value,current),o.enabled===false)).join('')+'</select>';
     }
     if(item.kind==='number')return '<input type="number"'+attr+' value="'+esc(item.value??'')+'"'+['minimum','maximum','step'].map((k,i)=>Number.isFinite(item[k])?' '+['min','max','step'][i]+'="'+esc(item[k])+'"':'').join('')+'>';
-    return '<span class="muted">Unavailable</span>';
+    return '<span class="muted">'+esc(t('Unavailable'))+'</span>';
   }
   function settingRow(item){
     const defaultLabel=playbackDefaultLabel(item),label=t(playbackSettingLabel(item));
     const note=item.id==='videoplayer.adjustrefreshrate'?t('Applies to the next video'):
       item.id==='audiooutput.channels'?t('For decoded audio'):'';
     const selected=item.options?.find(o=>same(o.value,item.displayValue??item.value)),key=selected&&Object.hasOwn(selected,'circuit')?selected.circuit:(item.family&&state.defaults?.[item.family]);
-    const profileName=assignedProfileLabel(catalogue,key);
-    const assignment=item.family?'<div class="profile-assignment"><span>'+esc(profileName==='Not supported'?t(profileName):t('Default')+': '+profileName)+'</span></div>':'';
+    const profileName=assignedProfileLabel(catalogue,key,t);
+    const assignment=item.family?'<div class="profile-assignment"><span>'+esc(key?t('Default')+': '+profileName:profileName)+'</span></div>':'';
     const reason=selected?.enabled===false&&selected.reason||(!['live-edit-active','playback-switch-pending'].includes(item.reason)?item.reason:'');
     const info='<button type="button" class="setting-info-trigger'+(reason?' is-unavailable':'')+'" data-setting-info="'+esc(item.id)+'" aria-label="Information about '+esc(label)+(reason?'. Unavailable: '+esc(playbackSettingsError(reason)):'')+'"'+(reason?' title="'+esc(playbackSettingsError(reason))+'"':'')+' aria-haspopup="dialog" aria-controls="setting-info-popover" aria-expanded="false"><span aria-hidden="true">i</span></button>';
     return '<div class="setting-row"'+(item.family?' data-family="'+esc(item.family)+'"':'')+'><div><div class="setting-title"><label for="setting-'+esc(item.id)+'"><strong>'+esc(label)+'</strong></label>'+info+'</div>'+(note?'<small>'+esc(note)+'</small>':defaultLabel&&!item.family?'<small class="setting-scope">'+esc(t('Default'))+': '+esc(t(defaultLabel))+'</small>':'')+'</div><div class="setting-control'+(reason?' is-unavailable':'')+'">'+control(item)+'</div>'+assignment+'</div>';
@@ -3992,8 +4110,8 @@ function startStudio() {
   };
   function renderDisplay(){
     const d=state.display;
-    if(!d){$('display-data').innerHTML='<div class="panel"><p class="muted">Display details unavailable.</p></div>';return;}
-    const field=(label,value)=>'<div><dt>'+label+'</dt><dd>'+esc(value)+'</dd></div>';
+    if(!d){$('display-data').innerHTML='<div class="panel"><p class="muted">' + esc(t('Display details unavailable.')) + '</p></div>';return;}
+    const field=(label,value)=>'<div><dt>'+esc(t(label))+'</dt><dd>'+esc(value)+'</dd></div>';
     const mark=value=>'<span class="display-symbol '+(value===true?'good':value===false?'bad':'muted')+
       '" aria-hidden="true">'+(value===true?'✓':value===false?'×':'—')+'</span>';
     const formats=[['TV-led Dolby Vision',d.tvLed],['Dolby Vision LLDV',d.lldv],['HDR10',d.hdr10],['HDR10+',d.hdr10Plus],['HLG',d.hlg]];
@@ -4003,11 +4121,11 @@ function startStudio() {
     const pairs=[rgb?.slice(0,2),rgb?.slice(2,4),rgb?.slice(4,6),white];
     const valid=pair=>pair?.length===2&&pair.every(value=>Number.isFinite(value)&&value>0&&value<=1);
     const colourRows=['Red','Green','Blue','White point'].map((label,i)=>'<div class="display-colour">'+
-      '<strong><span class="display-swatch swatch-'+i+'" aria-hidden="true"></span>'+label+'</strong>'+
+      '<strong><span class="display-swatch swatch-'+i+'" aria-hidden="true"></span>'+esc(t(label))+'</strong>'+
       (valid(pairs[i])?'<span class="muted">x </span>'+num(pairs[i][0])+
-        ' <span class="muted">y </span>'+num(pairs[i][1]):'<span class="muted">Unavailable</span>')+'</div>');
-    const identity=[d.connector&&d.connector!=='0'?'Connector '+d.connector:'',
-      d.edidGeneration&&d.edidGeneration!=='0'?'EDID generation '+d.edidGeneration:''].filter(Boolean).join(' · ');
+        ' <span class="muted">y </span>'+num(pairs[i][1]):'<span class="muted">' + esc(t('Unavailable')) + '</span>')+'</div>');
+    const identity=[d.connector&&d.connector!=='0'?t('Connector')+' '+d.connector:'',
+      d.edidGeneration&&d.edidGeneration!=='0'?t('EDID generation')+' '+d.edidGeneration:''].filter(Boolean).join(' · ');
     const rows=(d.formats||[]).map(f=>{
       const available=f.status==='available';
       const reason=available?(f.id===0?'Chooses a compatible format':f.native?'Native':''):
@@ -4017,17 +4135,17 @@ function startStudio() {
         ' <span class="status-word '+(available?'good':'muted')+'">'+
         esc(t(f.active?'Active':available?'Available':'Unavailable'))+'</span></td></tr>';
     });
-    $('display-data').innerHTML='<div class="display-heading"><h2>'+esc(d.model||'Detected display')+'</h2>'+
+    $('display-data').innerHTML='<div class="display-heading"><h2>'+esc(d.model||t('Detected display'))+'</h2>'+
       (identity?'<p class="muted">'+esc(identity)+'</p>':'')+'</div>'+
       '<div class="display-columns"><div class="panel display-panel">'+
       '<section class="display-section"><h3>'+esc(t('Formats advertised by the TV'))+'</h3><ul class="display-capabilities">'+capabilities.join('')+'</ul></section>'+
-      '<section class="display-section"><h3>EDID chromaticity</h3><p class="muted">'+
-      (d.reportedPrimaries?'Dolby Vision primaries · Base EDID white point':'Base EDID')+
+      '<section class="display-section"><h3>' + esc(t('EDID chromaticity')) + '</h3><p class="muted">'+
+      esc(t(d.reportedPrimaries?'Dolby Vision primaries · Base EDID white point':'Base EDID'))+
       '</p><div class="display-colour-grid">'+colourRows.join('')+'</div></section>'+
-      '<section class="display-section"><h3>LLDV luminance</h3><dl class="display-levels">'+
+      '<section class="display-section"><h3>' + esc(t('LLDV luminance')) + '</h3><dl class="display-levels">'+
       field('Peak',graphNits(d.peak))+field('Black level',blackNits(d.black))+'</dl></section></div>'+
       '<section class="panel display-panel"><h3>'+esc(t('LLDV output compatibility'))+'</h3>'+
-      (!d.available&&Object.hasOwn(displayReasons,d.reason)?'<p class="muted">'+displayReasons[d.reason]+'</p>':'')+
+      (!d.available&&Object.hasOwn(displayReasons,d.reason)?'<p class="muted">'+esc(t(displayReasons[d.reason]))+'</p>':'')+
       (rows.length?'<table class="display-formats"><thead><tr><th scope="col">'+esc(t('HDMI format'))+'</th><th scope="col">'+esc(t('Details'))+'</th>'+
         '<th scope="col"><span class="display-format-status"><span class="status-word">'+esc(t('Status'))+'</span></span></th></tr></thead><tbody>'+
         rows.join('')+'</tbody></table>':'<p class="muted">'+esc(t('LLDV output compatibility is unavailable.'))+'</p>')+
@@ -4044,6 +4162,7 @@ function startStudio() {
         ['Revision',data.revision],['Kodi',data.kodiVersion],['Kernel',data.kernel],['Platform',data.platform],
         ['CPU',data.cpu],['GPU',data.gpu],['Graphics driver',data.graphicsDriver],['Graphics API',data.graphicsApi],
         ['CB1 engine',data.cb1Engine],['CB1 NScale',data.nscale],['CB1 NScale Fast',data.nscaleFast]];
+      if(data.omniphony)fields.push(['Omniphony',data.omniphony]);
       $('build-details').innerHTML=fields.map(([label,value])=>
         '<div><dt>'+esc(t(label))+'</dt><dd>'+esc(value||t('Unavailable'))+'</dd></div>').join('');
       status('build-status',fields.some(([,value])=>value)||data.buildName?'':'Build info unavailable.');
@@ -4291,6 +4410,7 @@ function startStudio() {
       if(page==='assignments')renderAssignments();
       if(page==='playback-settings'&&playbackSettings)renderPlaybackSettings();
       if(page==='display'){renderDisplay();renderOutputSettings();renderActiveSignal();}
+      if(page==='omniphony')audioPage?.translate();
       if(page==='system'){loadBuildInfo();renderSystem();}
       if(page==='editor')renderEditor();
       else renderCircuits();
@@ -4303,6 +4423,16 @@ function startStudio() {
     try{
       const previous=state,refs=page==='editor'&&draft?currentRef():null;
       state=snapshot??await readStudioState(()=>api('studioState'),waitForStudioOwner);
+      const palette = ['Vert', 'Ink', 'Altair', 'Frost', 'Boreal'][state.palette] || 'Ink';
+      if (document.documentElement.dataset.palette !== palette) {
+        document.documentElement.dataset.palette = palette;
+        analyzer?.draw();
+      }
+      const audioNav=document.querySelector('[data-page="omniphony"]');
+      if(audioNav)audioNav.hidden=!state.omniphony;
+      $('log-omni').hidden=!state.omniphony;
+      if(!state.omniphony)$('log-omni').setAttribute('aria-pressed','false');
+      if(page==='omniphony'&&!state.omniphony)showPage('playback-settings');
       ownerRecovering=false;status('connection','Connected',true);
       if(!equalId(previous.player?.serial,state.player?.serial)){circuitFeedback='';circuitReconciling=false;}
       if(live&&!equalId(live.serial,state.player?.serial)){
@@ -4359,7 +4489,13 @@ function startStudio() {
   }
   const logText=()=>log?new TextDecoder().decode(log.bytes):'';
   function renderLog(autoscroll=true){
-    const text=logText(),query=$('log-search').value,lower=text.toLocaleLowerCase(),needle=query.toLocaleLowerCase(),root=$('log-text');
+    const raw=logText();
+    const filtered=$('log-omni').getAttribute('aria-pressed')==='true';
+    $('log-omni-note').hidden=!filtered;
+    if(filtered)$('log-omni-note').textContent=t('Only the view is filtered. Copy, download and share include other log entries.');
+    const text=filtered ?
+      raw.split('\n').filter(line=>/omniphony|orender|harletty/i.test(line)).join('\n'):raw;
+    const query=$('log-search').value,lower=text.toLocaleLowerCase(),needle=query.toLocaleLowerCase(),root=$('log-text');
     root.replaceChildren();
     let count=0;
     if(!query)root.textContent=text;
@@ -4402,6 +4538,11 @@ function startStudio() {
   },'change');
   bind('log-pause',()=>{logPaused=!logPaused;$('log-pause').textContent=logPaused?'Resume':'Pause';status('log-status',logPaused?'Paused':'Following log',!logPaused);if(!logPaused)loadLog();});
   bind('log-older',()=>loadLog(true));
+  bind('log-omni',()=>{
+    const button=$('log-omni');
+    button.setAttribute('aria-pressed',String(button.getAttribute('aria-pressed')!=='true'));
+    renderLog();
+  });
   bind('log-search',()=>renderLog(false),'input');
   $('log-wrap').checked=matchMedia('(max-width:900px)').matches;
   $('log-frame').classList.toggle('wrap',$('log-wrap').checked);
@@ -4470,6 +4611,7 @@ function startStudio() {
     }
   }
   function showLogin(message=''){
+    audioPage?.show(false);
     closeMenus();
     if($('dialog').open)$('dialog').close();
     onConfirm=null;

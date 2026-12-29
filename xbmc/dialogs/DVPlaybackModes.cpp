@@ -1090,7 +1090,7 @@ void FillPlaybackUpscalers(CGUIDialogSelect& dialog,
     auto item = std::make_shared<CFileItem>(option.label);
     item->SetProperty("CB1.UpscalerMethod", option.value);
     item->SetProperty("disabled", reason != 0);
-    item->SetProperty("CB1.TextColor", reason ? "FFBEC7CB" : active ? "FF65E18D" : "FFF2F5F6");
+    item->SetProperty("CB1.TextColor", reason ? "FFBEC7CB" : active ? "CB1Accent" : "FFF2F5F6");
     item->SetProperty("CB1.SwitchStatus", reason ? strings.Get(40851) : active ? strings.Get(40878) : std::string{});
     item->SetLabel2(reason ? strings.Get(reason) : std::string{});
     items.Add(item);
@@ -1533,6 +1533,10 @@ bool CDVPlaybackModes::ShowMenu(bool settingsMenu)
 #endif
     dialog->SetUseDetails(true);
     const auto pendingReason = strings.Get(41142);
+    CB1::ToneCurves::Snapshot menuProfiles;
+    const bool profilesEnabled = !settingsMenu && settings->GetBool("dvbridge.studio") &&
+        DVBRIDGE::ProcessingTweaksEnabled() &&
+        CB1::ToneCurves::Library(CB1::ToneCurves::ProfileFile()).Read(menuProfiles);
     const auto makeRow = [&](const IntegerSettingOption& option,
                              const VideoProcessingInfo& presented) {
       const auto& choice = choices[option.value];
@@ -1544,7 +1548,8 @@ bool CDVPlaybackModes::ShowMenu(bool settingsMenu)
       item.SetLabel2(option.label2);
       for(const auto& [name,value] : option.properties) item.SetProperty(name,value);
       const auto circuit = MenuCurve(choice);
-      const bool curveAvailable = circuit && (CurveCircuitAvailable(*circuit) || adaptiveAvailable(*circuit));
+      const bool customAvailable = circuit && CurveCircuitAvailable(*circuit);
+      const bool curveAvailable = customAvailable || (circuit && adaptiveAvailable(*circuit));
       const bool managedAvailable = !circuit || !ManagedOnly(*circuit) || curveAvailable;
       const bool disabled = item.GetProperty("disabled").asBoolean() || !managedAvailable;
       if (!managedAvailable)
@@ -1565,7 +1570,17 @@ bool CDVPlaybackModes::ShowMenu(bool settingsMenu)
               (active ? presented.output.target : 0) : CurveTarget(*circuit, preferences);
           const bool known = CB1::ToneCurves::ValidTarget(
               CB1::ToneCurves::Describe(*circuit)->route, target);
-          item.SetProperty("CB1.HasCurves", known);
+          bool hasProfile = false;
+          if (known && profilesEnabled && customAvailable && !PresetOnly(*circuit))
+          {
+            const auto output = ReadCurveTarget(*circuit, preferences, active);
+            hasProfile = std::ranges::any_of(menuProfiles.curves, [&](const auto& curve) {
+              return curve.route == CB1::ToneCurves::Describe(*circuit)->route &&
+                     CB1::ToneCurves::SupportsProcessing(*circuit, curve) &&
+                     FitsMenuProfile(*circuit, curve, output);
+            });
+          }
+          item.SetProperty("CB1.HasCurves", hasProfile);
           if (!known)
             item.SetLabel2(strings.Get(42634));
         }
@@ -1587,7 +1602,7 @@ bool CDVPlaybackModes::ShowMenu(bool settingsMenu)
           item.SetLabel2(strings.Get(presented.output.nativeCurveReason));
       }
       item.SetProperty("CB1.TextColor", disabled ? "FFBEC7CB" :
-                                      active && presented.output.flags ? "FF65E18D" : "FFF2F5F6");
+                                      active && presented.output.flags ? "CB1Accent" : "FFF2F5F6");
       if (!settingsMenu)
       {
         item.SetProperty("CB1.SwitchStatus", disabled ? strings.Get(40851) :
@@ -1687,6 +1702,7 @@ bool CDVPlaybackModes::ShowMenu(bool settingsMenu)
       };
       FillPlaybackUpscalers(*dialog, *player, video, selectUpscaler);
     }
+    dialog->OpenOnPlaybackAudio(startPage == QuickSwitchPage::Audio);
     dialog->OpenOnPlaybackUpscalers(startPage == QuickSwitchPage::Upscalers);
     const bool hasUpscalers = dialog->HasPlaybackUpscalers();
     dialog->Open();
@@ -2668,6 +2684,7 @@ constexpr StudioSetting STUDIO_SETTINGS[] = {
     {"video","subtitles.bitmapoffset","live"}, {"video","subtitles.bitmapzoom","live"},
     {"video","subtitles.bitmapsdrbrightness","live"}, {"video","subtitles.bitmapsdrsaturation","live"},
     {"video","subtitles.bitmaphdrbrightness","live"}, {"video","subtitles.bitmaphdrsaturation","live"},
+    {"general",CSettings::SETTING_CB1_PALETTE,"general"},
     {"general","dvbridge.processingtweaks","live"}, {"general","dvbridge.enhancedinfo","general"},
     {"general","dvbridge.startupmode","general"}, {"general","debug.cb1logdetail","general"}};
 

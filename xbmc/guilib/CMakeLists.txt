@@ -97,6 +97,7 @@ set(HEADERS AspectRatio.h
             GUIControlGroupList.h
             GUIControlProfiler.h
             GUIControlLookup.h
+            GUICoverage.h
             GUIDialog.h
             GUIEditControl.h
             GUIFadeLabelControl.h

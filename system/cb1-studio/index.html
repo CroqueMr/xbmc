@@ -1,13 +1,17 @@
 <!doctype html>
-<html lang="en" data-kodi-language="en_gb">
+<html lang="en" data-kodi-language="en_gb" data-palette="Ink">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>CB1 Studio</title>
+  <meta name="description" content="Fine-tune your picture, audio processing and room correction.">
   <link rel="stylesheet" href="/cb1/studio.css">
   <link rel="stylesheet" href="/cb1/layout.css">
+  <link rel="stylesheet" href="/cb1/theme.css">
   <script src="/cb1/studio-language.js" defer></script>
   <script src="/cb1/studio-analyzer.js" defer></script>
+  <script src="/cb1/studio-room.js" defer></script>
+  <script src="/cb1/studio-audio.js" defer></script>
   <script src="/cb1/studio.js" defer></script>
 </head>
 <body>
@@ -41,13 +45,13 @@
       <div id="playback-profile-choices" class="playback-choices" aria-label="Profile" role="group" hidden></div>
       <p id="circuit-status" role="status" hidden></p>
     </section>
-    <span id="connection" class="status" role="status">Connecting</span><button id="studio-navigation" type="button" aria-label="Studio" popovertarget="studio-sidebar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span>Menu</span></button></div>
+    <span id="connection" class="status" role="status">Connecting</span><button id="studio-navigation" type="button" aria-label="Menu" popovertarget="studio-sidebar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button></div>
 </header>
 <main id="studio-login" class="login-layout" aria-labelledby="login-title">
   <div class="login-content">
     <h1 id="login-title"><span>CB1</span> Studio</h1>
     <p id="login-wait" class="muted login-intro" role="status">Connecting</p>
-    <p id="login-intro" class="muted login-intro" hidden>Sign in with your password from Kodi.</p>
+    <p id="login-intro" class="muted login-intro" hidden>Fine-tune your picture, audio processing and room correction.</p>
     <form id="login-form" class="panel login-card" hidden>
       <label for="studio-password">Password</label>
       <div class="login-field">
@@ -70,7 +74,7 @@
 </main>
 <div class="shell" id="studio-shell" hidden>
   <aside class="sidebar" id="studio-sidebar" popover="auto">
-    <nav aria-label="Studio"><button data-page="editor"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5"/></svg>Editor</button><button data-page="assignments"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7h17l-4-4M21 17H4l4 4"/></svg>Circuit Profiles</button><button data-page="playback-settings"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 4l14 8-14 8Z"/></svg>Playback Settings</button><button data-page="display"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4.5 4h15Q22 4 22 6.5V15q0 2.5-2.5 2.5h-15Q2 17.5 2 15V6.5Q2 4 4.5 4ZM8 21h8"/></svg>Display &amp; output settings</button><button data-page="logs"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.1M3 12h.1M3 18h.1"/></svg>Logs</button><button data-page="system"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10 2h4l.7 2.6 2 .9 2.3-1.2 2.5 3.8-1.9 1.8v4.2l1.9 1.8-2.5 3.8-2.3-1.2-2 .9L14 22h-4l-.7-2.6-2-.9L5 19.7l-2.5-3.8 1.9-1.8V9.9L2.5 8.1 5 4.3l2.3 1.2 2-.9zM12 8.5a3.5 3.5 0 1 0 .01 0"/></svg>System</button></nav>
+    <nav aria-label="Studio"><button data-page="editor"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5"/></svg>Editor</button><button data-page="assignments"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7h17l-4-4M21 17H4l4 4"/></svg>Circuit Profiles</button><button data-page="playback-settings"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 4l14 8-14 8Z"/></svg>Playback Settings</button><button data-page="display"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4.5 4h15Q22 4 22 6.5V15q0 2.5-2.5 2.5h-15Q2 17.5 2 15V6.5Q2 4 4.5 4ZM8 21h8"/></svg>Display &amp; output settings</button><button data-page="omniphony" hidden><svg aria-hidden="true" viewBox="0 0 48 48"><g id="omni-symbol"><path d="M5 17V13L24 3 43 13V17M5 31V35L24 45 43 35V31M5 13 12 16.57M43 13 36 16.57M24 45V35" stroke-width="2.7"/><path d="M3 24H8C14 24 14 29.7 18.5 29.7C23 29.7 25 18.3 29.5 18.3C34 18.3 34 24 40 24H45" stroke-width="3"/></g></svg>Audio : Omniphony</button><button data-page="logs"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.1M3 12h.1M3 18h.1"/></svg>Logs</button><button data-page="system"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10 2h4l.7 2.6 2 .9 2.3-1.2 2.5 3.8-1.9 1.8v4.2l1.9 1.8-2.5 3.8-2.3-1.2-2 .9L14 22h-4l-.7-2.6-2-.9L5 19.7l-2.5-3.8 1.9-1.8V9.9L2.5 8.1 5 4.3l2.3 1.2 2-.9zM12 8.5a3.5 3.5 0 1 0 .01 0"/></svg>System</button></nav>
     <div class="side-info">
       <div class="muted">Processing profiles</div>
       <label class="switch-row"><strong id="enabled-text">Unavailable</strong><input id="enabled" class="switch" type="checkbox" aria-label="Enable processing profiles" disabled></label>
@@ -191,31 +195,39 @@
                   </div>
                 </div>
                 <button id="fold-base" type="button" aria-expanded="true" aria-labelledby="base-mapping-heading"
-                        aria-controls="compressor-controls dynamic-compression-controls dynamic-expansion-controls adaptation-speed-control sdr-output-gamma-control expansion-start-control"></button>
+                        aria-controls="compressor-controls dynamic-compression-controls dynamic-expansion-controls adaptation-speed-control expansion-start-control"></button>
                 <div class="recipe-fields" id="base-fields">
                   <div class="output-peak-fields">
-                    <label class="compact" for="output-peak-nits">Output peak</label>
-                    <div class="recipe-adjust"><span class="recipe-value"><input type="number" id="output-peak-nits" min="20" max="10000" step="any" aria-label="Output peak in nits" aria-describedby="output-peak-source output-peak-status"><span>nits</span></span></div>
-                    <span id="output-peak-source" class="muted"></span>
+                    <div>
+                      <label class="compact" for="output-peak-nits">Output peak</label>
+                      <div class="recipe-adjust"><span class="recipe-value"><input type="number" id="output-peak-nits" min="20" max="10000" step="any" aria-label="Output peak in nits" aria-describedby="output-peak-source output-peak-status"><span>nits</span></span></div>
+                      <span id="output-peak-source" class="muted"></span>
+                    </div>
+                    <div id="sdr-output-gamma-control" hidden>
+                      <label class="compact" for="sdr-output-gamma">SDR Output Gamma</label>
+                      <div class="recipe-adjust"><span class="recipe-value"><select id="sdr-output-gamma"></select></span></div>
+                    </div>
                   </div>
                   <div id="compressor-controls" class="compressor-fields" hidden></div>
                   <div id="dynamic-compression-controls" class="compressor-fields" hidden></div>
                   <div id="dynamic-expansion-controls" class="compressor-fields" hidden>
                     <div class="compressor-field">
                       <label for="dynamic-expansion-start">Start</label>
+                      <input type="range" id="dynamic-expansion-range-start" min="0" max="100" step="1">
                       <div class="recipe-adjust"><span class="recipe-value">
                         <input type="number" id="dynamic-expansion-start" min="0" max="100" step="1"><span>%</span>
                       </span></div>
                     </div>
                     <div class="compressor-field">
                       <label for="dynamic-expansion-strength">Strength</label>
+                      <input type="range" id="dynamic-expansion-range-strength" min="0" max="100" step="1">
                       <div class="recipe-adjust"><span class="recipe-value">
                         <input type="number" id="dynamic-expansion-strength" min="0" max="100" step="1"><span>%</span>
                       </span></div>
                     </div>
                     <div class="compressor-field">
-                      <label for="dynamic-expansion-limiter">Limit</label>
-                      <input type="checkbox" id="dynamic-expansion-limiter">
+                      <label for="dynamic-expansion-limiter">Limit highlights</label>
+                      <input type="checkbox" class="switch" id="dynamic-expansion-limiter">
                     </div>
                   </div>
                   <div id="adaptation-speed-control" class="compressor-field" hidden>
@@ -224,7 +236,7 @@
                       <button id="adaptation-speed-info" type="button" class="setting-info-trigger"
                               aria-controls="adaptation-speed-help" aria-expanded="false"><span>i</span></button>
                     </div>
-                                        <div class="recipe-adjust"><span class="recipe-value">
+                    <div class="recipe-adjust"><span class="recipe-value">
                       <input type="number" id="adaptation-speed" min="0.5" max="2" step="0.1"><span>×</span>
                     </span></div>
                     <div id="adaptation-speed-help" popover="auto" aria-labelledby="adaptation-speed-title">
@@ -263,10 +275,6 @@
                         <p id="dtm-look-ahead-benefit" data-i18n="Look-ahead helps tone mapping react sooner to scene changes and apply flash correction to the frame where it belongs.">Look-ahead helps tone mapping react sooner to scene changes and apply flash correction to the frame where it belongs.</p>
                       </section>
                     </div>
-                  </div>
-                  <div class="expansion-start-fields" id="sdr-output-gamma-control" hidden>
-                    <label class="compact" for="sdr-output-gamma">SDR Output Gamma</label>
-                    <div class="recipe-adjust"><span class="recipe-value"><select id="sdr-output-gamma"></select></span></div>
                   </div>
                   <div class="expansion-start-fields" id="expansion-start-control" hidden>
                     <label class="compact" for="expansion-start-nits">Expansion start</label>
@@ -389,6 +397,7 @@
       <span id="live-status" role="status"></span>
     </section>
     <section id="assignments" class="page" hidden><div class="page-heading"><div><h1>Circuit Profiles</h1><p>Choose how processing profiles are assigned to each circuit.</p></div></div><div id="assignment-list"></div></section>
+    <section id="omniphony" class="page" hidden></section>
     <section id="playback-settings" class="page" hidden>
       <div class="page-heading"><div><h1>Playback Settings</h1><p>Native CB1 playback preferences shared with Kodi.</p></div><div class="actions settings-actions"><span id="settings-status" role="status" class="muted">Loading settings…</span><button id="refresh-settings">Refresh</button></div></div>
       <div id="settings-groups" class="settings-grid"></div>
@@ -444,7 +453,8 @@
       </div>
     </section>
     <section id="logs" class="page log-page" hidden>
-      <div class="page-heading"><div><h1>Logs</h1><p>Kodi log · raw text</p></div></div>
+      <div class="page-heading"><div><h1>Logs</h1><p>Kodi log · raw text</p></div><button id="log-omni" hidden aria-pressed="false">Omniphony</button></div>
+      <p id="log-omni-note" hidden></p>
       <div class="log-actions"><select id="log-source" aria-label="Log source"><option value="current">kodi.log — Current</option><option value="previous">kodi.old.log — Previous</option></select><button id="log-pause">Pause</button><button id="log-copy">Copy</button><button id="log-download">Download</button><input id="log-search" type="search" placeholder="Find in log…" aria-label="Find in log"><button id="share-log" class="primary">Create share link</button></div>
       <div class="log-frame" id="log-frame" tabindex="0" aria-label="Raw Kodi log"><pre id="log-text">Loading…</pre></div>
       <div class="log-footer"><span id="log-status" role="status" class="status">Loading</span><button id="log-older" class="text-button" disabled>Load earlier lines</button><span id="log-matches" class="muted"></span><label class="compact"><input id="log-wrap" type="checkbox"> Wrap</label></div>

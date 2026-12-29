@@ -39,6 +39,10 @@
 #endif
 #include "cores/VideoPlayer/CB1ToneCurveRuntime.h"
 #include "cores/VideoPlayer/VideoRenderers/ExternalUpscaler.h"
+#include "dialogs/OmniphonyScope.h"
+#include "cores/VideoPlayer/OmniphonyTuning.h"
+#include "cores/VideoPlayer/OmniphonyCalibration.h"
+#include "filesystem/SpecialProtocol.h"
 #include "cb1_circuit.h"
 #include "messaging/ApplicationMessenger.h"
 #include "powermanagement/PowerManager.h"
@@ -90,9 +94,9 @@ bool IsStudioAsset(const std::string& path)
 {
   return path == "/cb1" || path == "/cb1/" || path == "/cb1/index.html" ||
       path == "/cb1/remote" || path == "/cb1/remote/" || path == "/cb1/remote.js" ||
-      path == "/cb1/remote.css" || path == "/cb1/layout.css" ||
+      path == "/cb1/remote.css" || path == "/cb1/layout.css" || path == "/cb1/theme.css" ||
       path == "/cb1/studio.js" || path == "/cb1/studio.css" ||
-      path == "/cb1/studio-language.js" || path == "/cb1/studio-analyzer.js" || LocaleAsset(path);
+      path == "/cb1/studio-room.js" || path == "/cb1/studio-audio.js" || path == "/cb1/studio-language.js" || path == "/cb1/studio-analyzer.js" || LocaleAsset(path);
 }
 Json Error(const char* reason) { return {{"version",1},{"ok",false},{"reason",reason}}; }
 #if defined(HAVE_DVBRIDGE)
@@ -174,7 +178,8 @@ Json BuildInfo()
           {"kodiVersion",CSysInfo::GetVersionShort()},
           {"kernel",CSysInfo::GetKernelVersionFull()},{"cb1Engine",cb1_engine_version()},
           {"nscale",KODI::VIDEO::UPSCALER::ExternalNScaleVersion(KODI::VIDEO::UPSCALER::EXTERNAL_FIRST)},
-          {"nscaleFast",KODI::VIDEO::UPSCALER::ExternalNScaleVersion(KODI::VIDEO::UPSCALER::EXTERNAL_LAST)}};
+          {"nscaleFast",KODI::VIDEO::UPSCALER::ExternalNScaleVersion(KODI::VIDEO::UPSCALER::EXTERNAL_LAST)},
+          {"omniphony",KODI::AUDIO::OMNIPHONY::Version()}};
 }
 
 Json Capture(bool framePeak, bool fastPreview)
@@ -214,12 +219,21 @@ Json Capture(bool framePeak, bool fastPreview)
     response["dynamicPeakNits"] = result.dynamicPeak;
   return response;
 }
-Json PlayerState(bool remote = false)
+Json PlayerState(bool remote = false, uint64_t transportSerial = 0)
 {
   const auto player=CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
   if(!player || !player->IsPlayingVideo() || player->GetCurrentPlayer()!="VideoPlayer" || player->CurvePreviewToken())
     return {{"playing",false}};
   const auto serial=player->PlaybackOpenSerial();
+  if (remote && transportSerial && transportSerial == serial)
+  {
+    // A transport refresh does not need to enumerate tracks and chapters again.
+    const bool menu = player->IsInMenu();
+    return {{"playing",true},{"serial",serial},{"transportOnly",true},
+            {"paused",player->IsPausedPlayback()},{"time",player->GetTime()/1000.0},
+            {"duration",player->GetTotalTime()/1000.0},{"canPause",!menu && player->CanPause()},
+            {"canSeek",!menu && player->CanSeek()}};
+  }
   Json audio=Json::array(),subs=Json::array();
   for(int i=0;i<std::min(64,player->GetAudioStreamCount());++i)
   {
@@ -551,6 +565,11 @@ Json StudioAudioOutput(const Json& playback)
           {"codec",AE::SinkCodec(format)}};
 }
 
+int StudioPalette()
+{
+  return CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(CSettings::SETTING_CB1_PALETTE);
+}
+
 Json StudioState()
 {
   using namespace CB1::ToneCurves;
@@ -567,7 +586,9 @@ Json StudioState()
   const auto playback=CDVPlaybackModes::HandleProcessingRequest({{"op","state"},{"version",1}},true);
   const auto player=PlayerState();
   const auto observation=ObservationState(playback,player);
-  return {{"version",1},{"ok",true},{"enabled",DVBRIDGE::ProcessingTweaksEnabled()},{"defaults",defaults},
+  return {{"version",1},{"ok",true},{"palette",StudioPalette()},
+          {"omniphony",!KODI::AUDIO::OMNIPHONY::Version().empty()},
+          {"enabled",DVBRIDGE::ProcessingTweaksEnabled()},{"defaults",defaults},
           {"playback",playback},{"observation",observation},{"videoInfo",StudioVideoInfo(player,observation)},
           {"player",player},{"audioOutput",StudioAudioOutput(player)},{"display",CDVPlaybackModes::StudioDisplayState()},
           {"target",CDVPlaybackModes::StudioTargetState()}};
@@ -688,11 +709,74 @@ Json ReadVideoAnalyzer(uint64_t since, uint64_t picture, bool freeze, AnalyzerRg
   return result;
 }
 
+#ifdef CB1_HAS_OMNIPHONY
+Json OmniStatus()
+{
+  using namespace KODI::AUDIO::OMNIPHONY;
+  if (!Library().Compatible())
+    return Error("audio-unavailable");
+  const auto scene = Read();
+  const auto signal = GetSignal(scene.serial);
+  const int layout = CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(
+      CSettings::SETTING_AUDIOOUTPUT_CHANNELS);
+  return {{"version",1}, {"ok",true}, {"serial",scene.serial}, {"active",scene.active},
+          {"default",DefaultMode()}, {"requested",scene.requested}, {"reason",scene.reason},
+          {"renderer",Version()}, {"input",signal.input}, {"output",signal.output},
+          {"switchable",signal.switchable && !Busy()}, {"busy",Busy()},
+          {"generation",scene.generation}, {"tracking",TrackingState(scene.serial,scene.generation)},
+          {"room",scene.correction}, {"renderChannels",scene.channels},
+          {"roomDevice",SpeakerDevice(layout == AE_CH_LAYOUT_5_1 ? 6 : 8)},
+          {"roomChannels",layout == AE_CH_LAYOUT_5_1 ? 6 : layout == AE_CH_LAYOUT_7_1 ? 8 : 0}};
+}
+
+// No player, audio sink or settings access on the meter sampling thread.
+Json OmniLevels()
+{
+  using namespace KODI::AUDIO::OMNIPHONY;
+  const auto scene = Read(true);
+  Json objects = Json::array(), meters = Json::array();
+  for (size_t i = 0; i < scene.count; ++i)
+  {
+    const auto& item = scene.objects[i];
+    const auto p = Coordinates(item);
+    objects.push_back({{"index",item.id}, {"x",p.x}, {"y",p.y}, {"z",p.z},
+                       {"active",Audible(item)}, {"peak",item.peak}, {"gain",item.gain_db}});
+  }
+  for (size_t i = 0; i < scene.channels; ++i)
+    meters.push_back({{"channel",channels.at(scene.labels[i])}, {"peak",scene.levels[i]}});
+  return {{"version",1}, {"ok",true}, {"serial",scene.serial}, {"generation",scene.generation},
+          {"seq",scene.sequence}, {"active",scene.active}, {"rate",scene.rate},
+          {"latency",scene.latency}, {"rms",scene.rms}, {"objects",std::move(objects)},
+          {"meters",std::move(meters)}, {"audible",scene.audible}};
+}
+
+Json OmniSet(const Json& request)
+{
+  using namespace KODI::AUDIO::OMNIPHONY;
+  const int mode = request.at("mode").get<int>();
+  if (request.at("scope") == "default")
+  {
+    if (DefaultMode() != request.at("expected").get<int>())
+      return Error("stale-settings");
+    if (!SaveDefault(mode))
+      return Error("settings-error");
+  }
+  else if (!Choose(mode, request.at("serial").get<uint64_t>()))
+    return Error("stale-player");
+  return OmniStatus();
+}
+#endif
+
 Json Dispatch(const Json& request)
 {
   const auto op=request.value("op",std::string{});
   if (op == "remoteState")
-    return OnNativeOwner([] { return CB1::Studio::RemoteState(PlayerState(true)); });
+    return OnNativeOwner([serial = request.value("transportOnly", false) ?
+                                       request.value("serial", uint64_t{}) : uint64_t{}] {
+      auto state = CB1::Studio::RemoteState(PlayerState(true, serial));
+      state["palette"] = StudioPalette();
+      return state;
+    });
   if (op == "remoteAction")
     return OnNativeOwner([request] { return CB1::Studio::RemoteAction(request); });
   if (op == "remoteService")
@@ -701,6 +785,64 @@ Json Dispatch(const Json& request)
   if(op=="circuitChoices" || op=="circuitSwitch")
     return OnNativeOwner([request]{return CDVPlaybackModes::StudioCircuitRequest(request);});
   if(op=="buildInfo")return OnNativeOwner([]{return BuildInfo();});
+#ifdef CB1_HAS_OMNIPHONY
+  if (op == "omniTuning" || op == "omniSaveTuning")
+  {
+    namespace tune = KODI::AUDIO::OMNIPHONY::TUNING;
+    const int n = request.at("channels").get<int>();
+    const auto base = CSpecialProtocol::TranslatePath("special://profile/");
+    if (!KODI::AUDIO::OMNIPHONY::Library().Compatible())
+      return Error("audio-unavailable");
+    const bool tracker = KODI::AUDIO::OMNIPHONY::Library().TrackerAvailable();
+    if (op == "omniSaveTuning" && n == 2 && !tracker &&
+        request.at("tuning").at("controls").value("tracking","off") != "off")
+      return Error("audio-unavailable");
+    if (op == "omniSaveTuning" && !tune::Store(base,n,request.at("tuning")))
+      return Error("invalid-or-stale-tuning");
+    const auto current = tune::Load(base,n);
+    if (!current.is_object())
+      return Error("invalid-or-stale-tuning");
+    return {{"ok",true},{"version",1},{"tuning",current},{"defaults",tune::Default(n)},
+            {"tracker",tracker},{"sofa",tune::HasFile(base,false)},{"brir",tune::HasFile(base,true)},
+            {"channels",KODI::AUDIO::OMNIPHONY::ROOM::Names(n)}};
+  }
+  if (op == "omniRoom" || op == "omniSaveRoom")
+  {
+    namespace room = KODI::AUDIO::OMNIPHONY::ROOM;
+    const auto channels = request.at("channels").get<int>();
+    const auto base = CSpecialProtocol::TranslatePath("special://profile/");
+    if (!KODI::AUDIO::OMNIPHONY::Library().Compatible())
+      return Error("audio-unavailable");
+    if (op == "omniSaveRoom")
+    {
+      const auto& bank = request.at("bank");
+      const auto device = KODI::AUDIO::OMNIPHONY::SpeakerDevice(channels);
+      if (!bank.contains("filters") || !bank.contains("device") ||
+          (!bank.at("filters").empty() && (device.empty() || !bank.at("device").is_string() ||
+                                         device != bank.at("device").get<std::string>())) ||
+          !room::Store(base, channels, bank))
+        return Error("invalid-or-stale-room");
+    }
+    const auto bank = room::Load(base,channels);
+    room::Bank checked;
+    if (!room::Decode(bank,channels,checked))
+      return Error("invalid-or-stale-room");
+    return {{"ok",true},{"version",1},{"bank",bank},{"channels",room::Names(channels)}};
+  }
+  if (op == "omniStatus")
+    return OnNativeOwner(OmniStatus);
+  if (op == "omniLevels")
+    return OmniLevels();
+  if (op == "omniRecenter")
+    return OnNativeOwner([request] {
+      if (!KODI::AUDIO::OMNIPHONY::Recenter(request.at("serial").get<uint64_t>(),
+                                           request.at("generation").get<uint64_t>()))
+        return Error("stale-player");
+      return OmniStatus();
+    });
+  if (op == "omniSet")
+    return OnNativeOwner([request] { return OmniSet(request); });
+#endif
   if(op=="systemStatus")
   {
     auto status=CB1::Studio::SystemStatus();
@@ -932,6 +1074,18 @@ MHD_RESULT CHTTPStudioHandler::HandleRequest()
       }
       else if (!CB1::Studio::AllowedOperation(op) || !CB1::Studio::DecodeRequestIdentifiers(request))
         return Reply(Error("invalid-request").dump(),"application/json",MHD_HTTP_BAD_REQUEST);
+#ifdef CB1_HAS_COMPANION
+      if (op=="omniMeasure")
+      {
+        const auto* cookie=MHD_lookup_connection_value(m_request.connection,MHD_COOKIE_KIND,"cb1_session");
+        if (!cookie || !m_request.webserver->HasStudioSession(m_request))
+          return Reply(Error("studio-session-required").dump(),"application/json",MHD_HTTP_FORBIDDEN);
+        const auto result=OnNativeOwner([request,owner=std::string(cookie)] {
+          return KODI::AUDIO::OMNIPHONY::Calibration::Request(request,owner);
+        });
+        return Reply(result.dump(),"application/json");
+      }
+#endif
       auto result=Dispatch(request);CB1::Studio::EncodeIdentifiers(result);return Reply(result.dump(),"application/json");
     }
     catch(const Json::exception&){return Reply(Error("invalid-request").dump(),"application/json",MHD_HTTP_BAD_REQUEST);}
@@ -942,10 +1096,13 @@ MHD_RESULT CHTTPStudioHandler::HandleRequest()
   else if(path=="/cb1/remote" || path=="/cb1/remote/"){asset="remote.html";type="text/html; charset=utf-8";}
   else if(path=="/cb1/remote.js"){asset="remote.js";type="text/javascript; charset=utf-8";}
   else if(path=="/cb1/remote.css"){asset="remote.css";type="text/css; charset=utf-8";}
+  else if(path=="/cb1/theme.css"){asset="theme.css";type="text/css; charset=utf-8";}
   else if(path=="/cb1/layout.css"){asset="layout.css";type="text/css; charset=utf-8";}
   else if(path=="/cb1/studio.js"){asset="studio.js";type="text/javascript; charset=utf-8";}
   else if(path=="/cb1/studio.css"){asset="studio.css";type="text/css; charset=utf-8";}
   else if(path=="/cb1/studio-analyzer.js"){asset="studio-analyzer.js";type="text/javascript; charset=utf-8";}
+  else if(path=="/cb1/studio-room.js"){asset="studio-room.js";type="text/javascript; charset=utf-8";}
+  else if(path=="/cb1/studio-audio.js"){asset="studio-audio.js";type="text/javascript; charset=utf-8";}
   else if(path=="/cb1/studio-language.js"){asset="studio-language.js";type="text/javascript; charset=utf-8";}
   else if(LocaleAsset(path)){asset=path.substr(LOCALE_PREFIX.size(),path.size()-LOCALE_PREFIX.size()-3);type="text/plain; charset=utf-8";}
   else return Reply("Not found","text/plain",MHD_HTTP_NOT_FOUND);

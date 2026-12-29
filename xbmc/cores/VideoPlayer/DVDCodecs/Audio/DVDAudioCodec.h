@@ -92,6 +92,8 @@ public:
    * returns if the codec requests to use passthrough
    */
   virtual bool NeedPassthrough() { return false; }
+  virtual bool IsOmniphony() const { return false; }
+  virtual void EndInput() {}
 
   /*
    * should return codecs name

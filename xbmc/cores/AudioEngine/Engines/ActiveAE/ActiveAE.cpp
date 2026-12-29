@@ -7,6 +7,7 @@
  */
 
 #include "ActiveAE.h"
+#include "cores/AudioEngine/Utils/AEMeasurement.h"
 
 #include "ActiveAEDeviceChange.h"
 #include "ActiveAESettings.h"
@@ -27,6 +28,7 @@
 #include "windowing/WinSystem.h"
 
 #include <algorithm>
+#include <cstring>
 #include <chrono>
 #include <memory>
 #include <mutex>
@@ -291,11 +293,13 @@ bool CEngineStats::IsSuspended()
   return m_suspended;
 }
 
-void CEngineStats::SetCurrentSinkFormat(const AEAudioFormat& SinkFormat, AE::SinkMode mode)
+void CEngineStats::SetCurrentSinkFormat(const AEAudioFormat& SinkFormat, AE::SinkMode mode,
+                                        const std::string& device)
 {
   std::unique_lock lock(m_lock);
   m_sinkFormat = SinkFormat;
   m_sinkMode = mode;
+  m_sinkDevice = device;
 }
 
 AEAudioFormat CEngineStats::GetCurrentSinkFormat()
@@ -307,7 +311,7 @@ AEAudioFormat CEngineStats::GetCurrentSinkFormat()
 AE::SinkInfo CEngineStats::GetCurrentSinkInfo()
 {
   std::unique_lock lock(m_lock);
-  return {m_sinkFormat, m_sinkMode};
+  return {m_sinkFormat, m_sinkMode, m_sinkDevice, m_sinkCacheTotal};
 }
 
 void CEngineStats::InvalidateCurrentSinkInfo()
@@ -394,6 +398,9 @@ int AE_parentStates[] = {
 
 void CActiveAE::StateMachine(int signal, Protocol *port, Message *msg)
 {
+  if (port == &m_controlPort && (signal == CActiveAEControlProtocol::DEVICECHANGE ||
+                               signal == CActiveAEControlProtocol::DEFAULTDEVICECHANGE))
+    Measurement::Invalidate();
   for (int state = m_state; ; state = AE_parentStates[state])
   {
     switch (state)
@@ -893,7 +900,7 @@ void CActiveAE::StateMachine(int signal, Protocol *port, Message *msg)
           sound = *(CActiveAESound**)msg->data;
           if (sound)
           {
-            if (m_settings.guisoundmode == AE_SOUND_OFF ||
+            if (Measurement::reserved || m_settings.guisoundmode == AE_SOUND_OFF ||
                (m_settings.guisoundmode == AE_SOUND_IDLE && !m_streams.empty()))
               return;
 
@@ -1300,6 +1307,8 @@ AEAudioFormat CActiveAE::GetInputFormat(AEAudioFormat *desiredFmt)
 
 void CActiveAE::Configure(AEAudioFormat *desiredFmt)
 {
+  if (Measurement::running)
+    Measurement::Invalidate();
   bool initSink = false;
 
   AEAudioFormat sinkInputFormat, inputFormat;
@@ -1619,6 +1628,9 @@ void CActiveAE::Configure(AEAudioFormat *desiredFmt)
 
 CActiveAEStream* CActiveAE::CreateStream(MsgStreamNew *streamMsg)
 {
+  if ((streamMsg->options & AESTREAM_MEASUREMENT) &&
+      (!Measurement::reserved || !m_streams.empty() || !m_sounds_playing.empty()))
+    return nullptr;
   // we only can handle a single pass through stream
   bool hasRawStream = false;
   bool hasStream = false;
@@ -2060,7 +2072,9 @@ bool CActiveAE::InitSink()
       m_stats.SetSinkLatency(data->latency);
       m_stats.SetCurrentSinkFormat(m_sinkFormat,
           m_mode == MODE_RAW ? AE::SinkMode::Passthrough :
-          m_mode == MODE_TRANSCODE ? AE::SinkMode::Transcoded : AE::SinkMode::PCM);
+          m_mode == MODE_TRANSCODE ? AE::SinkMode::Transcoded : AE::SinkMode::PCM,
+          data->device && !IsDefaultDevice(CAESinkFactory::ParseDevice(*data->device))
+              ? *data->device : std::string{});
       m_stats.SetSinkNeedIec(m_sink.NeedIecPack());
     }
     reply->Release();
@@ -3119,6 +3133,7 @@ void CActiveAE::EnumerateOutputDevices(AEDeviceList &devices, bool passthrough)
 
 void CActiveAE::OnSettingsChange()
 {
+  Measurement::Invalidate();
   m_controlPort.SendOutMessage(CActiveAEControlProtocol::RECONFIGURE);
 }
 
@@ -3280,6 +3295,7 @@ void CActiveAE::Shutdown()
 
 bool CActiveAE::Suspend()
 {
+  Measurement::Invalidate();
   return m_controlPort.SendOutMessage(CActiveAEControlProtocol::SUSPEND);
 }
 
@@ -3343,12 +3359,14 @@ float CActiveAE::GetVolume()
 
 void CActiveAE::SetVolume(const float volume)
 {
+  Measurement::Invalidate();
   m_aeVolume = std::max( 0.0f, std::min(1.0f, volume));
   m_controlPort.SendOutMessage(CActiveAEControlProtocol::VOLUME, &m_aeVolume, sizeof(float));
 }
 
 void CActiveAE::SetMute(const bool enabled)
 {
+  Measurement::Invalidate();
   m_aeMuted = enabled;
   m_controlPort.SendOutMessage(CActiveAEControlProtocol::MUTE, &m_aeMuted, sizeof(bool));
 }
@@ -3387,6 +3405,20 @@ bool CActiveAE::GetCurrentSinkFormat(AEAudioFormat &SinkFormat)
   return true;
 }
 
+// NEWSTREAM acknowledges creation before Configure() finishes. A round
+// trip through the engine thread observes the result of that Configure.
+bool CActiveAE::ConfirmSinkConfiguration()
+{
+  Message* reply;
+  if (!m_controlPort.SendOutMessageSync(CActiveAEControlProtocol::GETSTATE, &reply, 5s))
+    return false;
+  int state = AE_TOP_ERROR;
+  if (reply->signal == CActiveAEControlProtocol::ACC && reply->data)
+    std::memcpy(&state, reply->data, sizeof(state));
+  reply->Release();
+  return state == AE_TOP_CONFIGURED_PLAY || state == AE_TOP_CONFIGURED_IDLE;
+}
+
 bool CActiveAE::GetCurrentSinkInfo(AE::SinkInfo& info)
 {
   info = m_stats.GetCurrentSinkInfo();
@@ -3395,6 +3427,7 @@ bool CActiveAE::GetCurrentSinkInfo(AE::SinkInfo& info)
 
 void CActiveAE::OnLostDisplay()
 {
+  Measurement::Invalidate();
   Message *reply;
   if (m_controlPort.SendOutMessageSync(CActiveAEControlProtocol::DISPLAYLOST, &reply, 5s))
   {
@@ -3413,6 +3446,7 @@ void CActiveAE::OnLostDisplay()
 
 void CActiveAE::OnResetDisplay()
 {
+  Measurement::Invalidate();
   m_controlPort.SendOutMessage(CActiveAEControlProtocol::DISPLAYRESET);
 }
 
@@ -3748,6 +3782,8 @@ IAE::StreamPtr CActiveAE::MakeStream(AEAudioFormat& audioFormat,
                                      unsigned int options,
                                      IAEClockCallback* clock)
 {
+  if (!(options & AESTREAM_MEASUREMENT) && !Measurement::YieldToPlayback())
+    return nullptr;
   if (audioFormat.m_dataFormat <= AE_FMT_INVALID || audioFormat.m_dataFormat >= AE_FMT_MAX)
   {
     return nullptr;

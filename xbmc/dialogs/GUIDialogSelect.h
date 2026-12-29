@@ -12,6 +12,7 @@
 #include "view/GUIViewControl.h"
 
 #ifdef HAVE_DVBRIDGE
+#include "CB1PlaybackMotion.h"
 #include "DVPlaybackCurveMenu.h"
 #endif
 
@@ -54,6 +55,7 @@ public:
   void SetMultiSelection(bool multiSelection);
   void SetButtonFocus(bool buttonFocus);
 #ifdef HAVE_DVBRIDGE
+  void TransitionFrom(CGUIWindow& source) { m_motion.From(source); }
   void SetPlaybackUpscalers(const CFileItemList& items,
                             int selected,
                             const std::string& input,
@@ -61,6 +63,7 @@ public:
                             std::function<void(int)> selectUpscaler);
   bool IsPlaybackUpscalerPage() const { return m_cb1ShowingUpscalers; }
   bool HasPlaybackUpscalers() const { return m_cb1ShowingUpscalers || m_cb1OtherItems != nullptr; }
+  void OpenOnPlaybackAudio(bool open) { m_openOnPlaybackAudio = open; }
   void OpenOnPlaybackUpscalers(bool open) { m_openOnPlaybackUpscalers = open; }
 #endif
 
@@ -104,6 +107,10 @@ private:
   bool m_focusToButton{};
 
 #ifdef HAVE_DVBRIDGE
+  CB1::PanelMotion m_motion;
+  bool m_continuingQuickSwitch{false};
+  void Process(unsigned int currentTime, CDirtyRegionList& dirtyregions) override;
+  void Render() override;
   bool NavigatePlaybackModes(int action);
   CB1::ToneCurves::QuickSwitchPage m_playbackPage{CB1::ToneCurves::QuickSwitchPage::None};
   int m_playbackFocus{-1};
@@ -119,6 +126,17 @@ private:
   std::string m_cb1OtherInput, m_cb1OtherOutput;
   int m_cb1OtherFocus{};
   bool m_cb1ShowingUpscalers{};
+  void ShowPlaybackAudio(bool show);
+  void RefreshPlaybackAudio();
+  bool m_openOnPlaybackAudio{};
+  uint64_t m_audioOwner{}, m_audioGeneration{};
+  int64_t m_audioRefresh{};
+  bool m_audioBusy{};
+  int m_audioFocus{};
+  int m_audioCurrent{-1};
+  int m_audioDefault{-1};
+  std::string m_audioInput, m_audioOutput;
+  std::unique_ptr<CFileItemList> m_audioCircuits;
 #endif
   std::vector<int> m_selectedItems;
 };

@@ -156,7 +156,7 @@ bool CDVDAudioCodecFFmpeg::AddData(const DemuxPacket &packet)
   if (!m_pCodecContext)
     return false;
 
-  if (m_eof)
+  if (m_eof || m_endInput)
   {
     Reset();
   }
@@ -248,6 +248,18 @@ void CDVDAudioCodecFFmpeg::GetData(DVDAudioFrame &frame)
 
 int CDVDAudioCodecFFmpeg::GetData(uint8_t** dst)
 {
+  // Only hosts explicitly finishing an input request FFmpeg draining.
+  // EAGAIN means the next receive must free space before retrying the flush.
+  if (m_endInput && !m_eof)
+  {
+    const int sent = avcodec_send_packet(m_pCodecContext, nullptr);
+    if (sent != AVERROR(EAGAIN))
+    {
+      m_eof = true;
+      if (sent < 0 && sent != AVERROR_EOF)
+        CLog::Log(LOGWARNING, "Audio: FFmpeg decoder flush failed ({})", sent);
+    }
+  }
   int ret = avcodec_receive_frame(m_pCodecContext, m_pFrame);
   if (!ret)
   {
@@ -292,6 +304,7 @@ int CDVDAudioCodecFFmpeg::GetData(uint8_t** dst)
 void CDVDAudioCodecFFmpeg::Reset()
 {
   if (m_pCodecContext) avcodec_flush_buffers(m_pCodecContext);
+  m_endInput = false;
   m_eof = false;
 }
 

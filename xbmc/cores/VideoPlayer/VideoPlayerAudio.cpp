@@ -7,6 +7,7 @@
  */
 
 #include "VideoPlayerAudio.h"
+#include "DVDCodecs/Audio/DVDAudioCodecOmniphony.h"
 
 #include "DVDCodecs/Audio/DVDAudioCodec.h"
 #include "DVDCodecs/DVDFactoryCodec.h"
@@ -34,13 +35,16 @@ using namespace std::chrono_literals;
 class CDVDMsgAudioCodecChange : public CDVDMsg
 {
 public:
-  CDVDMsgAudioCodecChange(const CDVDStreamInfo& hints, std::unique_ptr<CDVDAudioCodec> codec)
-    : CDVDMsg(GENERAL_STREAMCHANGE), m_codec(std::move(codec)), m_hints(hints)
+  CDVDMsgAudioCodecChange(const CDVDStreamInfo& hints, std::unique_ptr<CDVDAudioCodec> codec,
+                          std::string fallback)
+    : CDVDMsg(GENERAL_STREAMCHANGE), m_codec(std::move(codec)), m_hints(hints),
+      m_fallback(std::move(fallback))
   {}
   ~CDVDMsgAudioCodecChange() override = default;
 
   std::unique_ptr<CDVDAudioCodec> m_codec;
   CDVDStreamInfo  m_hints;
+  std::string m_fallback;
 };
 
 CVideoPlayerAudio::CVideoPlayerAudio(CDVDClock* pClock,
@@ -88,8 +92,16 @@ bool CVideoPlayerAudio::OpenStream(CDVDStreamInfo hints)
 
   CAEStreamInfo::DataType streamType =
       m_audioSink.GetPassthroughStreamType(hints.codec, hints.samplerate, hints.profile);
-  std::unique_ptr<CDVDAudioCodec> codec = CDVDFactoryCodec::CreateAudioCodec(
-      hints, m_processInfo, allowpassthrough, m_processInfo.AllowDTSHDDecode(), streamType);
+  std::unique_ptr<CDVDAudioCodec> codec;
+  std::string fallback;
+#ifdef CB1_HAS_OMNIPHONY
+  codec = CDVDAudioCodecOmniphony::Create(hints, m_processInfo);
+  if (!codec && KODI::AUDIO::OMNIPHONY::Requested() != KODI::AUDIO::OMNIPHONY::KODI_AUDIO)
+    fallback = m_processInfo.IsRealtimeStream() ? "realtime" : "unavailable";
+#endif
+  if (!codec)
+    codec = CDVDFactoryCodec::CreateAudioCodec(
+        hints, m_processInfo, allowpassthrough, m_processInfo.AllowDTSHDDecode(), streamType);
   if(!codec)
   {
     CLog::Log(LOGERROR, "Unsupported audio codec");
@@ -97,10 +109,10 @@ bool CVideoPlayerAudio::OpenStream(CDVDStreamInfo hints)
   }
 
   if(m_messageQueue.IsInited())
-    m_messageQueue.Put(std::make_shared<CDVDMsgAudioCodecChange>(hints, std::move(codec)), 0);
+    m_messageQueue.Put(std::make_shared<CDVDMsgAudioCodecChange>(hints, std::move(codec), std::move(fallback)), 0);
   else
   {
-    OpenStream(hints, std::move(codec));
+    OpenStream(hints, std::move(codec), std::move(fallback));
     m_messageQueue.Init();
     CLog::Log(LOGINFO, "Creating audio thread");
     Create();
@@ -108,9 +120,15 @@ bool CVideoPlayerAudio::OpenStream(CDVDStreamInfo hints)
   return true;
 }
 
-void CVideoPlayerAudio::OpenStream(CDVDStreamInfo& hints, std::unique_ptr<CDVDAudioCodec> codec)
+void CVideoPlayerAudio::OpenStream(CDVDStreamInfo& hints, std::unique_ptr<CDVDAudioCodec> codec, std::string fallback)
 {
   m_pAudioCodec = std::move(codec);
+#ifdef CB1_HAS_OMNIPHONY
+  if (auto* omni = dynamic_cast<CDVDAudioCodecOmniphony*>(m_pAudioCodec.get()))
+    omni->Installed();
+  else
+    KODI::AUDIO::OMNIPHONY::OpenTrack(KODI::AUDIO::OMNIPHONY::KODI_AUDIO, std::move(fallback));
+#endif
 
   m_processInfo.ResetAudioCodecInfo();
 
@@ -167,7 +185,12 @@ void CVideoPlayerAudio::CloseStream(bool bWaitForBuffers)
 
   // wait until buffers are empty
   if (bWait)
+  {
+#ifdef CB1_HAS_OMNIPHONY
+    m_messageQueue.Put(std::make_shared<CDVDMsg>(CDVDMsg::AUDIO_DRAIN_DECODER), 0);
+#endif
     m_messageQueue.WaitUntilEmpty();
+  }
 
   // send abort message to the audio queue
   m_messageQueue.Abort();
@@ -250,6 +273,10 @@ void CVideoPlayerAudio::Process()
   m_disconAdjustCounter = 0;
 
   bool onlyPrioMsgs = false;
+#ifdef CB1_HAS_OMNIPHONY
+  bool discontinuity = false;
+  std::chrono::steady_clock::time_point poseWaitStart{};
+#endif
 
   while (!m_bStop)
   {
@@ -280,7 +307,48 @@ void CVideoPlayerAudio::Process()
       timeout = pendingSink ? 10ms : 0ms;
     }
 
+#ifdef CB1_HAS_OMNIPHONY
+    bool hasRenderLead = false;
+    // At EOF there are no new submissions to clock the last buffered
+    // meters. Keep watching the sink while the rest of the film drains.
+    if (!m_paused && m_speed == DVD_PLAYSPEED_NORMAL &&
+        m_syncState == IDVDStreamPlayer::SYNC_INSYNC && m_pAudioCodec &&
+        m_pAudioCodec->IsOmniphony())
+    {
+      auto* omni = dynamic_cast<CDVDAudioCodecOmniphony*>(m_pAudioCodec.get());
+      // A binaural block uses the orientation at decode time. Bound only
+      // this stream's render lead, excluding device and transport delays.
+      // Keep at least one full ActiveAE buffer in reserve.
+      // GENERAL_RESYNC sets SYNC_INSYNC before the sink finishes catching up.
+      hasRenderLead = omni && m_syncTimer.IsTimePast() &&
+                      audioframe.nb_frames <= audioframe.framesOut &&
+                      omni->HasLivePose() && m_audioSink.IsValidFormat(audioframe) &&
+                      m_audioSink.GetCacheTime() > 0.105;
+      if (omni && omni->HasMeterTail())
+      {
+        omni->PresentMeters(m_audioSink.GetDelay() / DVD_TIME_BASE);
+        timeout = std::min(timeout, 10ms);
+      }
+    }
+    if (!hasRenderLead)
+      poseWaitStart = {};
+    else if (poseWaitStart == std::chrono::steady_clock::time_point{})
+      poseWaitStart = std::chrono::steady_clock::now();
+
+    // If the device stops draining, allow normal sink recovery to proceed.
+    const bool pacePose = hasRenderLead &&
+                          std::chrono::steady_clock::now() - poseWaitStart < 800ms;
+    if (pacePose)
+    {
+      priority = 1;
+      timeout = 5ms;
+    }
+#endif
     MsgQueueReturnCode ret = m_messageQueue.Get(pMsg, timeout, priority);
+#ifdef CB1_HAS_OMNIPHONY
+    if (pacePose && ret == MSGQ_TIMEOUT)
+      continue;
+#endif
 
     onlyPrioMsgs = false;
 
@@ -338,6 +406,10 @@ void CVideoPlayerAudio::Process()
       if (pts > m_audioClock - delay + 0.5 * DVD_TIME_BASE)
       {
         m_audioSink.Flush();
+#ifdef CB1_HAS_OMNIPHONY
+        if (auto* omni = dynamic_cast<CDVDAudioCodecOmniphony*>(m_pAudioCodec.get()))
+          omni->ResetMeters();
+#endif
       }
       m_audioClock = pts + delay;
       if (m_speed != DVD_PLAYSPEED_PAUSE)
@@ -376,8 +448,31 @@ void CVideoPlayerAudio::Process()
       if (m_pAudioCodec)
         m_pAudioCodec->Reset();
     }
-    else if (pMsg->IsType(CDVDMsg::GENERAL_EOF))
+    else if (pMsg->IsType(CDVDMsg::GENERAL_EOF) || pMsg->IsType(CDVDMsg::AUDIO_DRAIN_DECODER))
     {
+#ifdef CB1_HAS_OMNIPHONY
+      if (auto* wrapper = dynamic_cast<CDVDAudioCodecOmniphony*>(m_pAudioCodec.get()))
+      {
+        wrapper->EndInput();
+        // A stopped or suspended sink must not block shutdown.
+        const auto limit = std::chrono::steady_clock::now() + 2s;
+        while (!m_bStop && !m_messageQueue.ReceivedAbortRequest() &&
+               !m_messageQueue.GetPacketCount(CDVDMsg::GENERAL_FLUSH) &&
+               std::chrono::steady_clock::now() < limit &&
+               ProcessDecoderOutput(audioframe))
+        {
+          if (audioframe.framesOut < audioframe.nb_frames)
+            CThread::Sleep(2ms);
+        }
+      }
+      // A short final buffer can never fill 75% of the sink cache.
+      if (pMsg->IsType(CDVDMsg::AUDIO_DRAIN_DECODER) &&
+          m_syncState == IDVDStreamPlayer::SYNC_STARTING && m_audioSink.GetCacheTime() > 0 &&
+          m_audioSink.IsValidFormat(audioframe) && !m_messageQueue.GetPacketCount(CDVDMsg::GENERAL_FLUSH))
+        SignalStarted(audioframe);
+#endif
+      if (pMsg->IsType(CDVDMsg::AUDIO_DRAIN_DECODER))
+        continue;
       m_audioSink.Drain();
       // ActiveAE drains its stream before the device finishes playing the submitted samples.
       const auto tail = std::chrono::ceil<std::chrono::milliseconds>(
@@ -412,7 +507,7 @@ void CVideoPlayerAudio::Process()
     {
       auto msg = std::static_pointer_cast<CDVDMsgAudioCodecChange>(pMsg);
       audioframe.nb_frames = audioframe.framesOut = 0;
-      OpenStream(msg->m_hints, std::move(msg->m_codec));
+      OpenStream(msg->m_hints, std::move(msg->m_codec), std::move(msg->m_fallback));
       msg->m_codec = NULL;
     }
     else if (pMsg->IsType(CDVDMsg::GENERAL_PAUSE))
@@ -435,6 +530,9 @@ void CVideoPlayerAudio::Process()
 
       if (bPacketDrop)
       {
+#ifdef CB1_HAS_OMNIPHONY
+        discontinuity = true;
+#endif
         if (m_syncState != IDVDStreamPlayer::SYNC_STARTING)
         {
           m_audioSink.Drain();
@@ -449,9 +547,43 @@ void CVideoPlayerAudio::Process()
       if (!m_processInfo.IsTempoAllowed(static_cast<float>(m_speed) / DVD_PLAYSPEED_NORMAL) &&
           m_syncState == IDVDStreamPlayer::SYNC_INSYNC)
       {
+#ifdef CB1_HAS_OMNIPHONY
+        discontinuity = true;
+#endif
         continue;
       }
 
+#ifdef CB1_HAS_OMNIPHONY
+      if (auto* omni = dynamic_cast<CDVDAudioCodecOmniphony*>(m_pAudioCodec.get()))
+      {
+        if (discontinuity)
+          omni->Reset();
+        if (omni->HasCorrection())
+        {
+          DVDAudioFrame output{};
+          output.format = omni->GetFormat();
+          output.bits_per_sample = 32;
+          output.passthrough = false;
+          bool configured = m_audioSink.IsValidFormat(output);
+          if (!configured)
+          {
+            if (m_speed)
+              m_audioSink.Drain();
+            m_audioSink.Destroy(false);
+            if (m_audioSink.Create(output, m_streaminfo.codec, m_synctype == SYNC_RESAMPLE))
+            {
+              configured = CServiceBroker::GetActiveAE()->ConfirmSinkConfiguration();
+              m_prevsynctype = -1;
+              if (m_syncState == IDVDStreamPlayer::SYNC_INSYNC)
+                m_audioSink.Resume();
+            }
+          }
+          omni->CheckOutput(configured);
+        }
+        omni->Remember(std::static_pointer_cast<CDVDMsgDemuxerPacket>(pMsg));
+      }
+      discontinuity = false;
+#endif
       if (!m_pAudioCodec->AddData(*pPacket))
       {
         m_messageQueue.PutBack(pMsg);
@@ -554,7 +686,7 @@ bool CVideoPlayerAudio::ProcessDecoderOutput(DVDAudioFrame &audioframe)
     }
 
     // demuxer reads metatags that influence channel layout
-    if (m_streaminfo.codec == AV_CODEC_ID_FLAC && m_streaminfo.channellayout)
+    if (!m_pAudioCodec->IsOmniphony() && m_streaminfo.codec == AV_CODEC_ID_FLAC && m_streaminfo.channellayout)
       audioframe.format.m_channelLayout = CAEUtil::GetAEChannelLayout(m_streaminfo.channellayout);
 
     // downmix
@@ -574,6 +706,10 @@ bool CVideoPlayerAudio::ProcessDecoderOutput(DVDAudioFrame &audioframe)
       m_audioSink.Drain();
 
     m_audioSink.Destroy(false);
+#ifdef CB1_HAS_OMNIPHONY
+    if (auto* omni = dynamic_cast<CDVDAudioCodecOmniphony*>(m_pAudioCodec.get()))
+      omni->ResetMeters();
+#endif
 
     if (!m_audioSink.Create(audioframe, m_streaminfo.codec, m_synctype == SYNC_RESAMPLE))
     {
@@ -619,8 +755,17 @@ bool CVideoPlayerAudio::ProcessDecoderOutput(DVDAudioFrame &audioframe)
 
   audioframe.framesOut += framesOutput;
   if (framesOutput > 0 && audioframe.framesOut == audioframe.nb_frames)
+  {
     PublishDialnorm(audioframe.passthrough ? audioframe.format.m_streamInfo.m_dialnorm
                                            : AE::DialnormReport{});
+#ifdef CB1_HAS_OMNIPHONY
+    if (m_pAudioCodec->IsOmniphony() && KODI::AUDIO::OMNIPHONY::Monitoring())
+    {
+      if (auto* omni = dynamic_cast<CDVDAudioCodecOmniphony*>(m_pAudioCodec.get()))
+        omni->Submitted(audioframe.nb_frames, m_audioSink.GetDelay() / DVD_TIME_BASE);
+    }
+#endif
+  }
 
   // signal to our parent that we have initialized
   if (m_syncState == IDVDStreamPlayer::SYNC_STARTING)
@@ -629,26 +774,31 @@ bool CVideoPlayerAudio::ProcessDecoderOutput(DVDAudioFrame &audioframe)
     double cachetime = m_audioSink.GetCacheTime();
     if (cachetime >= cachetotal * 0.75)
     {
-      m_syncState = IDVDStreamPlayer::SYNC_WAITSYNC;
-      m_stalled = false;
-      SStartMsg msg;
-      msg.player = VideoPlayer_AUDIO;
-      msg.cachetotal = m_audioSink.GetMaxDelay() * DVD_TIME_BASE;
-      msg.cachetime = m_audioSink.GetDelay();
-      msg.timestamp =
-          (audioframe.hasTimestamp || m_hasAudioTimestamp) ? audioframe.pts : DVD_NOPTS_VALUE;
-      m_messageParent.Put(std::make_shared<CDVDMsgType<SStartMsg>>(CDVDMsg::PLAYER_STARTED, msg));
-
-      m_streaminfo.channels = audioframe.format.m_channelLayout.Count();
-      m_processInfo.SetAudioChannels(audioframe.format.m_channelLayout);
-      m_processInfo.SetAudioSampleRate(audioframe.format.m_sampleRate);
-      m_processInfo.SetAudioBitsPerSample(audioframe.bits_per_sample);
-      m_processInfo.SetAudioDecoderName(m_pAudioCodec->GetName());
-      m_messageParent.Put(std::make_shared<CDVDMsg>(CDVDMsg::PLAYER_AVCHANGE));
+      SignalStarted(audioframe);
     }
   }
 
   return true;
+}
+
+void CVideoPlayerAudio::SignalStarted(const DVDAudioFrame& audioframe)
+{
+  m_syncState = IDVDStreamPlayer::SYNC_WAITSYNC;
+  m_stalled = false;
+  SStartMsg msg;
+  msg.player = VideoPlayer_AUDIO;
+  msg.cachetotal = m_audioSink.GetMaxDelay() * DVD_TIME_BASE;
+  msg.cachetime = m_audioSink.GetDelay();
+  msg.timestamp =
+      (audioframe.hasTimestamp || m_hasAudioTimestamp) ? audioframe.pts : DVD_NOPTS_VALUE;
+  m_messageParent.Put(std::make_shared<CDVDMsgType<SStartMsg>>(CDVDMsg::PLAYER_STARTED, msg));
+
+  m_streaminfo.channels = audioframe.format.m_channelLayout.Count();
+  m_processInfo.SetAudioChannels(audioframe.format.m_channelLayout);
+  m_processInfo.SetAudioSampleRate(audioframe.format.m_sampleRate);
+  m_processInfo.SetAudioBitsPerSample(audioframe.bits_per_sample);
+  m_processInfo.SetAudioDecoderName(m_pAudioCodec->GetName());
+  m_messageParent.Put(std::make_shared<CDVDMsg>(CDVDMsg::PLAYER_AVCHANGE));
 }
 
 void CVideoPlayerAudio::SetSyncType(bool passthrough)
@@ -697,6 +847,7 @@ void CVideoPlayerAudio::SetSpeed(int speed)
 void CVideoPlayerAudio::Flush(bool sync)
 {
   m_messageQueue.Flush();
+  m_messageQueue.Flush(CDVDMsg::AUDIO_DRAIN_DECODER);
   m_messageQueue.Put(std::make_shared<CDVDMsgBool>(CDVDMsg::GENERAL_FLUSH, sync), 1);
 
   m_audioSink.AbortAddPackets();
@@ -722,6 +873,10 @@ bool CVideoPlayerAudio::SwitchCodecIfNeeded()
     CLog::Log(LOGDEBUG, "CVideoPlayerAudio: stream props changed, checking for passthrough");
 
   m_displayReset = false;
+#ifdef CB1_HAS_OMNIPHONY
+  if (m_pAudioCodec && m_pAudioCodec->IsOmniphony())
+    return false;
+#endif
 
   bool allowpassthrough = !CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(CSettings::SETTING_VIDEOPLAYER_USEDISPLAYASCLOCK);
   if (m_processInfo.IsRealtimeStream() || m_synctype == SYNC_RESAMPLE)

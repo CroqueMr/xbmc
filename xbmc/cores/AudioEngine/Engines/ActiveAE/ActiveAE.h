@@ -17,6 +17,7 @@
 #include "threads/SystemClock.h"
 #include "threads/Thread.h"
 
+#include <atomic>
 #include <list>
 #include <memory>
 #include <queue>
@@ -202,7 +203,8 @@ public:
   float GetWaterLevel();
   void SetSuspended(bool state);
   void SetCurrentSinkFormat(const AEAudioFormat& SinkFormat,
-                            AE::SinkMode mode = AE::SinkMode::Unknown);
+                            AE::SinkMode mode = AE::SinkMode::Unknown,
+                            const std::string& device = {});
   AE::SinkInfo GetCurrentSinkInfo();
   void InvalidateCurrentSinkInfo();
   void SetSinkCacheTotal(float time) { m_sinkCacheTotal = time; }
@@ -211,7 +213,7 @@ public:
   bool IsSuspended();
   AEAudioFormat GetCurrentSinkFormat();
 protected:
-  float m_sinkCacheTotal;
+  std::atomic<float> m_sinkCacheTotal{};
   float m_sinkLatency;
   int m_bufferedSamples;
   unsigned int m_sinkSampleRate;
@@ -219,6 +221,7 @@ protected:
   bool m_suspended;
   AEAudioFormat m_sinkFormat;
   AE::SinkMode m_sinkMode{AE::SinkMode::Unknown};
+  std::string m_sinkDevice;
   bool m_pcmOutput;
   bool m_sinkNeedIecPack{false};
   CCriticalSection m_lock;
@@ -280,6 +283,7 @@ public:
   void DefaultDeviceChange() override;
   void DeviceCountChange(const std::string& driver) override;
   bool GetCurrentSinkFormat(AEAudioFormat &SinkFormat) override;
+  bool ConfirmSinkConfiguration() override;
   bool GetCurrentSinkInfo(AE::SinkInfo& info) override;
 
   void RegisterAudioCallback(IAudioCallback* pCallback) override;

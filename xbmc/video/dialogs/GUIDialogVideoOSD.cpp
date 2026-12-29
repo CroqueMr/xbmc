@@ -49,6 +49,9 @@ void CGUIDialogVideoOSD::FrameMove()
       // extend show time by original value
       SetAutoClose(m_showDuration);
   }
+#ifdef HAVE_DVBRIDGE
+  m_seekCursor.Update(*this);
+#endif
   CGUIDialog::FrameMove();
 }
 

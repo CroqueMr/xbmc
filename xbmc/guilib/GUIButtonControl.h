@@ -79,6 +79,8 @@ public:
 
 protected:
   friend class CGUISpinControlEx;
+  friend class CGUIControlGroupList;
+  friend class CGUITabStrip;
   EVENT_RESULT OnMouseEvent(const CPoint& point, const KODI::MOUSE::CMouseEvent& event) override;
   void OnFocus() override;
   void OnUnFocus() override;

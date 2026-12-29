@@ -22,8 +22,8 @@ inline constexpr std::array<std::string_view,26> SERVICE_OPERATIONS{
   "list","profile","advancedPreset","importSettings","previewQuick","importClf","exportClf",
   "create","update","duplicate","delete","capabilities","assign","saveProfileRules","resolve","validate","state","apply","receipt","cancel",
   "liveStart","liveUpdate","liveCompare","liveRestore","liveReceipt","liveSave"};
-inline constexpr std::array<std::string_view,18> STUDIO_OPERATIONS{
-  "remoteState","remoteAction","remoteService","studioState","catalogue","capture","videoAnalyzer","playback","bypass","logRead","logDownload","sharePrepare","shareCreate","settingsRead","settingsApply","buildInfo","circuitChoices","circuitSwitch"};
+inline constexpr std::array<std::string_view,27> STUDIO_OPERATIONS{
+  "remoteState","remoteAction","remoteService","studioState","catalogue","capture","videoAnalyzer","playback","bypass","logRead","logDownload","sharePrepare","shareCreate","settingsRead","settingsApply","buildInfo","omniMeasure","omniStatus","omniLevels","omniSet","omniRecenter","omniRoom","omniSaveRoom","omniTuning","omniSaveTuning","circuitChoices","circuitSwitch"};
 inline bool RemoteOperation(std::string_view op)
 {
   return op == "remoteState" || op == "remoteAction" || op == "remoteService" || op == "playback";
@@ -92,6 +92,59 @@ inline bool DecodeRequestIdentifiers(Json& request)
   // profile ID. Keep the existing numeric identifier contract everywhere else.
   const auto op=request.value("op",std::string{});
   if (op=="settingsRead" || op=="buildInfo") return request.size()==2;
+  if (op=="omniMeasure")
+  {
+    if (!request.contains("action") || !request.at("action").is_string())
+      return false;
+    const auto& action=request.at("action");
+    if (action=="scan" || action=="resume")
+      return request.size()==3;
+    if (!request.contains("job") || !request.at("job").is_string() ||
+        request.at("job").get_ref<const std::string&>().size()>20)
+      return false;
+    if (action=="poll" || action=="cancel" || action=="done")
+      return request.size()==4;
+    if (action=="prepare")
+      return request.size()==7 && request.contains("input") && request.at("input").is_string() &&
+             request.at("input").get_ref<const std::string&>().size()<=256 &&
+             request.contains("channel") && request.at("channel").is_number_integer() &&
+             request.at("channel")>=1 && request.at("channel")<=64 &&
+             request.contains("channels") && request.at("channels").is_number_integer() &&
+             (request.at("channels")==6 || request.at("channels")==8);
+    return (action=="start" || action=="apply" || action=="restore") && request.size()==5 &&
+           request.contains("confirmed") && request.at("confirmed")==true;
+  }
+  if (op=="omniStatus" || op=="omniLevels")
+    return request.size() == 2;
+  if (op=="omniTuning" || op=="omniSaveTuning")
+    return request.contains("channels") && request.at("channels").is_number_integer() &&
+           (request.at("channels")==2 || request.at("channels")==6 || request.at("channels")==8) &&
+           (op=="omniTuning" ? request.size()==3 : request.size()==4 &&
+            request.contains("tuning") && request.at("tuning").is_object() &&
+            request.at("tuning").contains("revision") &&
+            DecodeIdentifier(request.at("tuning").at("revision")));
+  if (op=="omniRoom" || op=="omniSaveRoom")
+    return request.contains("channels") && request.at("channels").is_number_integer() &&
+           (request.at("channels")==6 || request.at("channels")==8) &&
+           (op=="omniRoom" ? request.size()==3 : request.size()==4 &&
+            request.contains("bank") && request.at("bank").is_object() &&
+            request.at("bank").contains("revision") &&
+            DecodeIdentifier(request.at("bank").at("revision")));
+  if (op=="omniRecenter")
+    return request.size()==4 && request.contains("serial") && request.contains("generation") &&
+           DecodeIdentifier(request["serial"]) && request["serial"] != 0 &&
+           DecodeIdentifier(request["generation"]) && request["generation"] != 0;
+  if (op=="omniSet")
+  {
+    if (request.size() != 5 || !request.contains("mode") || !request["mode"].is_number_integer() ||
+        request["mode"] < 0 || request["mode"] > 2 || !request.contains("scope"))
+      return false;
+    if (request["scope"] == "default")
+      return request.contains("expected") && request["expected"].is_number_integer() &&
+             request["expected"] >= 0 && request["expected"] <= 2;
+    return request["scope"] == "movie" && request.contains("serial") &&
+           DecodeIdentifier(request["serial"]) && request["serial"] != 0;
+  }
   if (op=="videoAnalyzer")
   {
     if (!request.contains("seq") || !DecodeIdentifier(request["seq"]))

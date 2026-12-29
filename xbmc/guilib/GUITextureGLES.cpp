@@ -8,6 +8,7 @@
 
 #include "GUITextureGLES.h"
 
+#include "GUICoverage.h"
 #include "ServiceBroker.h"
 #include "Texture.h"
 #include "guilib/TextureFormats.h"
@@ -124,7 +125,7 @@ void CGUITextureGLES::Begin(KODI::UTILS::COLOR::Color color)
     // coverage alpha; HDR FBO composite uses a compensated squared-alpha
     // blend because the FBO is color-transformed to PQ/HLG before composite,
     // and alpha blending in non-linear space is mathematically wrong.
-    if (!CServiceBroker::GetWinSystem()->UseGuiCoverageAlpha())
+    if (!CScopedGUICoverage::Active() && !CServiceBroker::GetWinSystem()->UseGuiCoverageAlpha())
       glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_SRC_ALPHA,
                           GL_ONE_MINUS_SRC_ALPHA);
     else
@@ -330,7 +331,7 @@ void CGUITextureGLES::DrawQuadInternal(const CRect& rect,
   }
   else if (blending)
   {
-    if (CServiceBroker::GetWinSystem()->UsesPremultipliedGui())
+    if (CScopedGUICoverage::Active() || CServiceBroker::GetWinSystem()->UsesPremultipliedGui())
       glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
     else
       glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);

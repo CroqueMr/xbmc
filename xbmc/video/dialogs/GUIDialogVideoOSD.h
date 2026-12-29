@@ -9,6 +9,9 @@
 #pragma once
 
 #include "guilib/GUIDialog.h"
+#ifdef HAVE_DVBRIDGE
+#include "dialogs/CB1PlaybackMotion.h"
+#endif
 
 class CGUIDialogVideoOSD : public CGUIDialog
 {
@@ -22,4 +25,8 @@ public:
   bool OnAction(const CAction &action) override;
 protected:
   EVENT_RESULT OnMouseEvent(const CPoint& point, const KODI::MOUSE::CMouseEvent& event) override;
+#ifdef HAVE_DVBRIDGE
+private:
+  CB1::SeekCursor m_seekCursor;
+#endif
 };
