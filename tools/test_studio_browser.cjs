@@ -33,7 +33,7 @@ async function fixture(t) {
       const asset = file === 'remote/' ? 'remote.html' : file || 'index.html';
       return route.fulfill({path: path.join(assets, asset)});
     }
-    const {op, command, start} = route.request().postDataJSON();
+    const {op, command, start, kind, item} = route.request().postDataJSON();
     if (op.startsWith('remote')) assert.equal(file, 'remote/api');
     if (file === 'remote/api') assert.ok(['remoteAction','remoteService','remoteState','playback'].includes(op));
     const key = command || op;
@@ -60,7 +60,15 @@ async function fixture(t) {
         output: 'Dolby Vision', current: 1,
         options: [{value: 1, label: circuit.label, circuit: circuit.key, enabled: true}]});
       case 'remoteState': return ok({player, volume: 40, muted: false, passthrough: false});
-      case 'library': return ok({items: [{title: 'Film ' + start, item: start + 1}], total: 2});
+      case 'library':
+        if (kind === 'continue') return ok({items: [
+          {kind:'episode', show:'A show', item:7, title:'Pilot', season:1, episode:1, resume:321, duration:1800}]});
+        if (kind === 'tvshow') return ok({items:[{kind, item:12, title:'A show'}], total:1});
+        if (kind === 'season') return ok({items:[{kind, item:2, showId:12, title:'Season one', season:1}], total:1});
+        if (kind === 'episode' && !item) return ok({items:[
+          {kind, item:7, show:'A show', title:'Pilot', season:1, episode:1, resume:321, duration:1800}], total:1});
+        if (item) return ok({plot: 'A compact synopsis'});
+        return ok({items: [{kind, title: 'Film ' + start, item: start + 1}], total: 2});
       case 'open': await new Promise(resolve => setTimeout(resolve, 350)); return ok();
       default: return ok({available: false});
     }
@@ -179,9 +187,30 @@ test('Remote keeps the list on failure and sends one play request per double tap
   assert.ok(await page.isVisible('[data-do=item-0]'));
   await page.click('[data-do=more]');
   await page.click('[data-do=item-1]');
-  await page.dblclick('[data-do=open-1]');
+  await page.getByText('A compact synopsis').waitFor();
+  await page.dblclick('[data-do=open]');
   await page.waitForSelector('dialog', {state: 'hidden'});
   assert.equal(requests.filter(key => key === 'open').length, 1);
+});
+
+test('Remote browses seasons and resumes an episode from the mixed shelf', async t => {
+  const {page} = await fixture(t);
+  await page.setViewportSize({width:360,height:800});
+  await page.addInitScript(() => localStorage.setItem('cb1-studio-language', 'fr_fr'));
+  await page.goto(studio + 'remote/');
+  await page.click('main [data-do=library]');
+  await page.click('[data-do=tvshow]');
+  await page.locator('#results').getByText('A show').click();
+  await page.locator('#results').getByText('Season one').click();
+  await page.locator('#results').getByText('Pilot').click();
+  await page.locator('.synopsis').getByText('A compact synopsis').waitFor();
+  for (let i=0; i<3; ++i) await page.click('dialog [data-do=return]');
+  await page.getByText('Continue watching').waitFor();
+  await page.click('[data-do=recent-0]');
+  const request = page.waitForRequest(r => r.method()==='POST' && r.postDataJSON().command==='open');
+  await page.click('[data-do=resume]');
+  const data = (await request).postDataJSON();
+  assert.deepEqual([data.kind,data.item,data.resume], ['episode',7,true]);
 });
 
 test('Remote leaves the controls when Kodi disables the shared setting', async t => {

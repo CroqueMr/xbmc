@@ -43,11 +43,8 @@ const $ = selector => document.querySelector(selector);
 const each = (selector, fn) => document.querySelectorAll(selector).forEach(fn);
 const safe = value => String(value ?? '').replace(/[&<>"']/g, c =>
   ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'})[c]);
-let locale = document.documentElement.dataset.kodiLanguage;
-try { locale = localStorage.getItem('cb1-studio-language') || locale; } catch {}
-const french = /^fr/i.test(locale);
-const t = (en, fr) => french ? fr : en;
-document.documentElement.lang = t('en','fr');
+// Remote uses English independently of the language selected in Studio.
+const t = en => en;
 
 function icon(key) {
   if (key === 'omniphony')
@@ -329,6 +326,10 @@ function refreshProgress() {
 let searchTimer, searchId = 0, kind = 'movie', results = [], query = '';
 function closeSheet() {
   trail = [];
+  shelf.length = 0;
+  selected = null;
+  recent = [];
+  query = '';
   screen = '';
   searchId++;
   clearTimeout(searchTimer);
@@ -336,6 +337,7 @@ function closeSheet() {
   body.replaceChildren();
 }
 function goBack() {
+  if (shelf.length) return previousShelf();
   if (trail.length) openSheet(trail.pop(), false);
   else closeSheet();
 }
@@ -485,9 +487,12 @@ function showBody() {
       body.innerHTML = `<label class="search">${icon('search')}<input id="query" type="search" maxlength="120"
         value="${safe(query)}" aria-label="${t('Search your library','Rechercher dans la bibliothèque')}"
         placeholder="${t('Search','Rechercher')}"></label>
+        <div id="recent"></div>
         <div class="segments">${button('movie','',t('Movies','Films'))}
+          ${button('tvshow','',t('TV shows','Séries'))}
           ${button('episode','',t('Episodes','Épisodes'))}</div><div id="results"></div>`;
       search();
+      loadRecent($('#recent'));
       break;
     case 'tracks': body.innerHTML = tracks(); syncTracks(); break;
     case 'settings': body.innerHTML = settings(); break;
@@ -509,11 +514,42 @@ function rerender() {
   showBody();
   body.scrollTop = scroll;
 }
+const shelf = [];
+let recent = [], selected;
+function progress(item) {
+  if (!item.resume || !(item.duration > item.resume)) return '';
+  return '<progress value="'+Number(item.resume)+'" max="'+Number(item.duration)+'"></progress>';
+}
+function episodeNo(item) {
+  return item.kind === 'episode' ? 'S'+item.season+' · E'+item.episode : '';
+}
+function detail(item) {
+  if (item.kind === 'season' || item.kind === 'tvshow')
+    return [item.year, item.episode && item.episode+(item.episode === 1 ? ' episode' : ' episodes')].filter(Boolean).join(' · ');
+  return [episodeNo(item) && item.show,episodeNo(item),item.year,item.duration && fmt(item.duration),
+    item.resume && t('Resume at ','Reprendre à ')+fmt(item.resume)].filter(Boolean).join(' · ');
+}
+async function loadRecent(target) {
+  try {
+    const data = await service('library',{kind:'continue'});
+    if (!target.isConnected || !data.items.length) return;
+    recent = data.items;
+    target.innerHTML = '<h3>'+t('Continue watching','Reprendre la lecture')+'</h3><div class="recent-strip">'+
+      recent.map((item,i) => '<button data-do="recent-'+i+'">'+libraryCover(item.cover)+
+        '<span><strong>'+safe(item.show || item.title)+'</strong><small>'+
+        safe([episodeNo(item),fmt(item.resume)].filter(Boolean).join(' · '))+'</small>'+
+        progress(item)+'</span></button>').join('')+'</div>';
+  } catch {
+    // Browsing is still available when Kodi has no playback history.
+  }
+}
 function search(delay = 0) {
   const id = ++searchId;
   clearTimeout(searchTimer);
   each('.segments button', b => b.setAttribute('aria-pressed', b.dataset.do === kind));
   results = [];
+  $('#recent').hidden = !!query.trim();
+  body.scrollTop = 0;
   $('#results').textContent = '…';
   searchTimer = setTimeout(() => loadItems(id),delay);
 }
@@ -521,15 +557,18 @@ async function loadItems(id) {
   const target = $('#results');
   if (screen !== 'library' || searchId !== id || !target) return;
   const start = results.length;
+  const parent = shelf.at(-1)?.item;
+  const filter = !parent ? {kind,query:query.trim()} : parent.kind === 'tvshow'
+    ? {kind:'season',showId:parent.item}
+    : {kind:'episode',showId:parent.showId,season:parent.season};
   try {
-    const data = await service('library',{kind,query:query.trim(),start});
+    const data = await service('library',{...filter,start});
     if (screen !== 'library' || searchId !== id || !target.isConnected) return;
     if (!start) target.replaceChildren();
     target.querySelector('[data-do=more]')?.remove();
-    const entries = data.items.map((item, i) => {
-      const detail = kind === 'episode' ? item.show+' · S'+item.season+' E'+item.episode : item.year;
-      return row('item-'+(i+start),item.title,[detail,item.duration && fmt(item.duration),
-        item.resume && t('Resume at ','Reprendre à ')+fmt(item.resume)].filter(Boolean).join(' · '),false,libraryCover(item.cover));
+    const entries = data.items.map((item,i) => {
+      const title = item.kind === 'season' ? seasonName(item) : item.title;
+      return row('item-'+(i+start),title,detail(item),item.watched,libraryCover(item.cover || parent?.cover));
     });
     results.push(...data.items);
     if (!results.length) target.textContent = t('No results','Aucun résultat');
@@ -545,16 +584,63 @@ async function loadItems(id) {
     }
   }
 }
-function selectItem(index) {
-  const item = results[index];
-  if (!item) return;
-  trail.push('library');
-  screen = 'item';
-  $('dialog header').innerHTML = button('return','left',labels.back)+'<h2 id="heading">'+safe(item.title)+'</h2>'+
-    button('close','close',labels.close);
-  body.innerHTML = (player.playing ? '<p>'+t('Replaces ','Remplace ')+safe(player.title)+'</p>' : '')+
-    (item.resume ? row('resume-'+index,t('Resume at ','Reprendre à ')+fmt(item.resume)) : '')+
-    row('open-'+index,t('Play from start','Lire depuis le début'));
+function seasonName(item) {
+  return item.title || (item.season === 0 ? t('Specials','Hors-série') : t('Season ','Saison ')+item.season);
+}
+function previousShelf() {
+  const previous = shelf.pop();
+  searchId++;
+  selected = null;
+  screen = 'library';
+  results = previous.results;
+  $('dialog header').replaceChildren(...previous.header);
+  body.replaceChildren(...previous.nodes);
+  body.scrollTop = previous.scroll;
+  previous.focus?.focus({preventScroll:true});
+  if (!results.length && $('#results')?.textContent === '…') loadItems(searchId);
+  if ($('#recent') && !recent.length) loadRecent($('#recent'));
+}
+async function selectItem(item) {
+  if (!item || screen !== 'library') return;
+  const header = $('dialog header'), id = ++searchId;
+  clearTimeout(searchTimer);
+  shelf.push({item,results,scroll:body.scrollTop,focus:document.activeElement,
+    header:[...header.childNodes],nodes:[...body.childNodes]});
+  results = [];
+  selected = item;
+  const series = item.kind === 'tvshow', season = item.kind === 'season';
+  const playable = !series && !season;
+  screen = playable ? 'item' : 'library';
+  const title = season ? seasonName(item) : item.title;
+  header.innerHTML = button('return','left',labels.back)+'<h2 id="heading">'+
+    safe((episodeNo(item) || season) ? item.show : series ? t('TV shows','Séries') : t('Movie','Film'))+
+    '</h2>'+button('close','close',labels.close);
+  const art = item.cover || shelf.at(-2)?.item.cover;
+  body.innerHTML = '<div class="feature">'+libraryCover(art)+'<div><h2>'+safe(title)+'</h2>'+
+    '<small>'+safe(detail({...item,show:'',resume:0}))+'</small><small class="genres"></small>'+
+    progress(item)+'</div></div><p class="synopsis"></p>'+
+    (playable ? (player.playing ? '<small>'+t('Replaces ','Remplace ')+safe(player.title)+'</small>' : '')+
+      '<div class="play-choices">'+
+      (item.resume ? button('resume','play',t('Resume at ','Reprendre à ')+fmt(item.resume),true) : '')+
+      button('open',item.resume ? 'refresh' : 'play',item.resume ? t('Start over','Depuis le début') : t('Play','Lire'),true)+'</div>'
+      : '<h3>'+(series ? t('Seasons','Saisons') : t('Episodes','Épisodes'))+'</h3><div id="results">…</div>');
+  body.scrollTop = 0;
+  if (!playable) loadItems(id);
+  if (season) return;
+  const genres = $('.genres'), synopsis = $('.synopsis'), poster = $('.feature .library-cover');
+  try {
+    const data = await service('library',{kind:item.kind,item:item.item});
+    genres.textContent = [data.genre, data.rating > 0 && '★ '+Number(data.rating).toFixed(1)].filter(Boolean).join(' · ');
+    if (data.cover) poster.outerHTML = libraryCover(data.cover);
+    const plot = data.plot || '';
+    if (plot.length > 260) {
+      const first = plot.slice(0,240).replace(/\s+\S*$/, '');
+      synopsis.innerHTML = safe(first)+'… <button type="button">More</button>';
+      synopsis.querySelector('button').onclick = () => { synopsis.textContent = plot; };
+    } else synopsis.textContent = plot;
+  } catch (error) {
+    if (id === searchId) notify(errors[error.message] || t('Details unavailable','Détails indisponibles'));
+  }
 }
 const option = (v, label, active) => `<option value="${safe(v)}"${active ? ' selected' : ''}>${safe(label)}</option>`;
 const toggle = (name, label) => `<label class="row">${label}<input type="checkbox" data-config="${name}"
@@ -805,20 +891,21 @@ async function action(key) {
     input.dispatchEvent(new Event('change',{bubbles:true}));
     return;
   }
-  if (key === 'movie' || key === 'episode') { kind = key; return search(); }
+  if (['movie','episode','tvshow'].includes(key)) { kind = key; return search(); }
   if (key === 'more') {
     const more = $('[data-do=more]');
     more.disabled = true;
     try { await loadItems(searchId); } finally { more.disabled = false; }
     return;
   }
-  if (type === 'item') return selectItem(index);
+  if (type === 'item') return selectItem(results[index]);
+  if (type === 'recent') return selectItem(recent[index]);
   if (type === 'open' || type === 'resume') {
-    const choices = body.querySelectorAll('button.row');
-    if (screen !== 'item' || !choices.length || choices[0].disabled) return;
+    const choices = body.querySelectorAll('.play-choices button');
+    if (!selected || screen !== 'item' || !choices.length || choices[0].disabled) return;
     choices.forEach(b => b.disabled = true);
     try {
-      await service('open',{kind,item:results[index].item,resume:type === 'resume'});
+      await service('open',{kind:selected.kind,item:selected.item,resume:type === 'resume'});
       if (choices[0].isConnected) closeSheet();
       openingUntil = performance.now()+5000;
       schedule(120);
