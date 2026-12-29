@@ -388,7 +388,8 @@ bool Run(const Plan& plan,Json& state,Json& bank)
     format.m_channelLayout+=AE_CH_SR;
   }
   Sink sink{engine->MakeStream(format,AESTREAM_MEASUREMENT)};
-  if (!sink.stream || !engine->ConfirmSinkConfiguration() || !Watch(plan) || !Route(plan))
+  if (!sink.stream || !Watch(plan) || !engine->ConfirmSinkConfiguration() ||
+      !Watch(plan) || !Route(plan))
     return false;
   AE::SinkInfo confirmed;
   if (!engine->GetCurrentSinkInfo(confirmed) || confirmed.device!=plan.device ||
@@ -410,6 +411,7 @@ bool Run(const Plan& plan,Json& state,Json& bank)
   Json proposal;
   const auto start=Clock::now();
   auto due=start;
+  auto lastWrite=start;
   auto check=start;
   auto hold=start;
   unsigned pending=0;
@@ -429,7 +431,9 @@ bool Run(const Plan& plan,Json& state,Json& bank)
     // retain unsent samples when a buffer accepts a partial write.
     if (now>=due)
     {
-      if (now-due>100ms)
+      // Waiting for the queue to drain also moves due. A stalled output
+      // must time out even if it reports a plausible but frozen delay.
+      if (now-due>100ms || now-lastWrite>250ms)
       {
         state={{"phase","refused"},{"reason","timing"}};
         return false;
@@ -456,6 +460,8 @@ bool Run(const Plan& plan,Json& state,Json& bank)
         const auto written=sink.stream->AddData(&data,FRAMES-pending,pending,nullptr);
         if (written>pending)
           return false;
+        if (written)
+          lastWrite=now;
         pending-=written;
         if (!pending)
           due=std::max(now-20ms,due)+((delay<0.08 && now-start<2s) ? 5ms : 10ms);

@@ -30,7 +30,9 @@ inline bool YieldToPlayback()
   if (!reserved)
     return true;
   std::unique_lock guard(lock);
-  return available.wait_for(guard, std::chrono::seconds(2), [] { return !reserved; });
+  // Playback cancels calibration. Allow its in-flight NEWSTREAM (10 s)
+  // and FLUSHSTREAM / FREESTREAM (1 s each) to release the device.
+  return available.wait_for(guard, std::chrono::seconds(13), [] { return !reserved; });
 }
 
 // Only the fully negotiated endpoint may receive measurement audio.
