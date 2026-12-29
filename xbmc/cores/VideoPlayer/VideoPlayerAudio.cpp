@@ -405,9 +405,9 @@ void CVideoPlayerAudio::Process()
     else if (pMsg->IsType(CDVDMsg::GENERAL_EOF) || pMsg->IsType(CDVDMsg::AUDIO_DRAIN_DECODER))
     {
 #ifdef CB1_HAS_OMNIPHONY
-      if (m_pAudioCodec && m_pAudioCodec->IsOmniphony())
+      if (auto* wrapper = dynamic_cast<CDVDAudioCodecOmniphony*>(m_pAudioCodec.get()))
       {
-        m_pAudioCodec->EndInput();
+        wrapper->EndInput();
         // A stopped or suspended sink must not block shutdown.
         const auto limit = std::chrono::steady_clock::now() + 2s;
         while (!m_bStop && !m_messageQueue.ReceivedAbortRequest() &&

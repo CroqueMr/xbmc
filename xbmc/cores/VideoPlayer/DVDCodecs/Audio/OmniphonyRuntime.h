@@ -58,10 +58,14 @@ public:
 
   bool Compatible() const
   {
-    return version_major && version_major() == 0 && version_minor && version_minor() >= 15 &&
+#if ORENDER_ABI_MINOR < 15
+    return false;
+#else
+    return prepare_filters && ear_status && read_log && version_major && version_major() == 0 && version_minor && version_minor() >= 15 &&
            build_id && create && destroy && channel_count && channel_layout && set_channel_mode &&
            set_channel_mapping && set_option && process && drain && reset && output_latency_samples &&
            object_count && source_label && render_pcm && render_rate && read_objects;
+#endif
   }
 };
 

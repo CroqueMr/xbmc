@@ -214,6 +214,8 @@ void CDVDAudioCodecOmniphony::Reset()
   m_pendingBytes = 0;
   m_timeline = {};
   m_slice = 0;
+  m_inputSamples = m_outputSamples = 0;
+  m_loggedDrain = false;
   m_live.rms = 0;
   ++m_live.generation;
   m_live.sequence = 0;
@@ -250,6 +252,8 @@ void CDVDAudioCodecOmniphony::NativeData(DVDAudioFrame& frame)
 {
   for (;;)
   {
+    if (m_ending && m_probe.empty())
+      m_native->EndInput();
     m_native->GetData(frame);
     if (frame.nb_frames || m_probe.empty())
       return;
@@ -329,12 +333,56 @@ void CDVDAudioCodecOmniphony::GetData(DVDAudioFrame& frame)
   if (m_bypass)
     return NativeData(frame);
   frame.nb_frames = frame.framesOut = 0;
-  if (!m_slice && m_ending)
+  if (!m_slice && !m_ready && !m_raw)
   {
+    if (m_ending)
+      m_native->EndInput();
+    // Never expose the decoder buffer during renderer priming. Even at EOF,
+    // a short block can be absorbed in full before the next block is ready.
+    for (;;)
+    {
+      DVDAudioFrame decoded{};
+      m_native->GetData(decoded);
+      if (!decoded.nb_frames)
+        break;
+      const double usPerSample = static_cast<double>(DVD_TIME_BASE) / m_renderer.Rate();
+      m_timeline.Observe(decoded.pts == DVD_NOPTS_VALUE ? std::nan("") : decoded.pts,
+                         decoded.nb_frames * usPerSample, m_renderer.Consumed() * usPerSample);
+      if (m_flacLayout)
+      {
+        auto layout = CAEUtil::GetAEChannelLayout(m_flacLayout);
+        if (layout.Count() == decoded.format.m_channelLayout.Count())
+          decoded.format.m_channelLayout = layout;
+      }
+      if (!RenderPCM(decoded))
+      {
+        Revert("layout");
+        frame = decoded;
+        return;
+      }
+      m_inputSamples += decoded.nb_frames;
+      if (m_renderer.Frames())
+      {
+        m_ready = true;
+        break;
+      }
+    }
+  }
+  if (!m_slice && !m_ready)
+  {
+    if (!m_ending)
+      return;
     if (!m_renderer.Finish() || (!m_proved && !m_probe.empty() && !m_renderer.Frames()))
     {
       Revert("drain");
       return NativeData(frame);
+    }
+    if (!m_loggedDrain && !m_renderer.Frames())
+    {
+      CLog::Log(LOGINFO, "CB1 Omniphony: drained {} input={} output={} latency={} rate={}",
+                m_raw ? "bridge" : "PCM", m_inputSamples, m_outputSamples, m_renderer.Latency(),
+                m_renderer.Rate());
+      m_loggedDrain = true;
     }
     if (m_renderer.Frames())
     {
@@ -342,28 +390,6 @@ void CDVDAudioCodecOmniphony::GetData(DVDAudioFrame& frame)
       m_probe.clear();
     }
   }
-  else if (!m_slice && !m_raw)
-  {
-    m_native->GetData(frame);
-    if (!frame.nb_frames)
-      return;
-    const double usPerSample = static_cast<double>(DVD_TIME_BASE) / m_renderer.Rate();
-    m_timeline.Observe(frame.pts == DVD_NOPTS_VALUE ? std::nan("") : frame.pts,
-                       frame.nb_frames * usPerSample, m_renderer.Consumed() * usPerSample);
-    if (m_flacLayout)
-    {
-      auto layout = CAEUtil::GetAEChannelLayout(m_flacLayout);
-      if (layout.Count() == frame.format.m_channelLayout.Count())
-        frame.format.m_channelLayout = layout;
-    }
-    if (!RenderPCM(frame))
-    {
-      Revert("layout");
-      return;
-    }
-  }
-  else if (!m_slice && !m_ready)
-    return;
   m_ready = false;
   if (!m_renderer.Frames())
     return;
@@ -383,6 +409,7 @@ void CDVDAudioCodecOmniphony::GetData(DVDAudioFrame& frame)
   frame.hasDownmix = false;
   frame.duration = frame.nb_frames * static_cast<double>(DVD_TIME_BASE) / m_renderer.Rate();
   Monitor(m_slice,frame.nb_frames);
+  m_outputSamples += frame.nb_frames;
   m_slice += frame.nb_frames;
   if (m_slice == m_renderer.Frames())
     m_slice = 0;

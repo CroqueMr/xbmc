@@ -232,6 +232,8 @@ private:
       m_skip = m_delay = static_cast<uint32_t>(latency);
       m_primed = true;
     }
+    else if (m_headphones && m_api.output_latency_samples(m_handle) != m_delay)
+      return false;
     m_offset = std::min<size_t>(m_skip, frames);
     m_skip -= m_offset;
     m_frames = frames - m_offset;

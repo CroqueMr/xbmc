@@ -50,6 +50,8 @@ private:
   KODI::AUDIO::OMNIPHONY::Timeline m_timeline;
   uint64_t m_track{};
   int m_profile{};
+  uint64_t m_inputSamples{}, m_outputSamples{};
+  bool m_loggedDrain{};
   bool m_raw{}, m_bypass{}, m_ready{}, m_ending{}, m_listening{};
 };
 #endif
