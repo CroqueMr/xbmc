@@ -1310,9 +1310,15 @@ CGUIControl* CGUIControlFactory::Create(int parentID,
       CScroller scroller;
       GetScroller(pControlNode, "scrolltime", scroller);
 
-      control =
-          new CGUIControlGroupList(parentID, id, posX, posY, width, height, buttonGap, pageControl,
-                                   orientation, useControlCoords, labelInfo.align, scroller);
+      int activeTab = 0;
+      if (orientation == HORIZONTAL && XMLUtils::GetInt(pControlNode, "activetab", activeTab) &&
+          activeTab > 0 && !textureFocus.filename.empty())
+        control = new CGUITabStrip(parentID, id, posX, posY, width, height, buttonGap, labelInfo.align,
+                                   scroller, activeTab, textureFocus);
+      else
+        control = new CGUIControlGroupList(parentID, id, posX, posY, width, height, buttonGap,
+                                           pageControl, orientation, useControlCoords,
+                                           labelInfo.align, scroller);
       static_cast<CGUIControlGroup*>(control)->SetDefaultControl(defaultControl, defaultAlways);
       static_cast<CGUIControlGroup*>(control)->SetRenderFocusedLast(renderFocusedLast);
       static_cast<CGUIControlGroupList*>(control)->SetMinSize(minWidth, minHeight);

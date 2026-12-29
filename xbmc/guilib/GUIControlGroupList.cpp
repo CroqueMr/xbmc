@@ -9,6 +9,7 @@
 #include "GUIControlGroupList.h"
 
 #include "GUIAction.h"
+#include "GUIButtonControl.h"
 #include "GUIControlProfiler.h"
 #include "GUIFont.h" // for XBFONT_* definitions
 #include "GUIMessage.h"
@@ -810,4 +811,124 @@ CGUIControl* CGUIControlGroupList::GetLastFocusableControl() const
   const auto it = std::ranges::find_if(m_children.rbegin(), m_children.rend(),
                                        [](const auto* child) { return child->CanFocus(); });
   return it != m_children.rend() ? *it : nullptr;
+}
+
+CGUITabStrip::CGUITabStrip(int parent, int id, float x, float y, float width, float height, float gap,
+                           uint32_t alignment, const CScroller& scroller, int active,
+                           const CTextureInfo& texture)
+  : CGUIControlGroupList(parent, id, x, y, width, height, gap, 0, HORIZONTAL, false, alignment, scroller),
+    m_active(active),
+    m_indicator(CGUITexture::CreateTexture(x, y, width, height, texture))
+{
+}
+
+CGUITabStrip::CGUITabStrip(const CGUITabStrip& other)
+  : CGUIControlGroupList(other), m_active(other.m_active), m_indicator(other.m_indicator->Clone())
+{
+}
+
+CGUITabStrip::~CGUITabStrip() = default;
+
+void CGUITabStrip::FreeResources(bool immediately)
+{
+  m_previous = 0;
+  m_indicator->FreeResources(immediately);
+  CGUIControlGroupList::FreeResources(immediately);
+}
+
+void CGUITabStrip::Process(unsigned int currentTime, CDirtyRegionList& dirtyregions)
+{
+  // Resolve auto widths before centring the row, including its first frame.
+  for (auto* child : m_children)
+  {
+    if (auto* button = dynamic_cast<CGUIButtonControl*>(child); button && button->m_minWidth &&
+        !button->m_label.GetTextWidth())
+      button->m_label.SetText(button->m_info.GetLabel(button->GetParentID()));
+  }
+  CGUIControlGroupList::Process(currentTime, dirtyregions);
+  const int selected = HasFocus() ? GetFocusedControlID() : m_active;
+  bool samePage = false;
+  CGUIControl* target = nullptr;
+  for (auto* child : m_children)
+  {
+    if (!child->IsVisible())
+      continue;
+    if (child->GetID() == selected)
+      target = child;
+    if (child->GetID() == m_previous)
+      samePage = true;
+  }
+  if (!target)
+  {
+    m_previous = 0;
+    return;
+  }
+
+  // Interpolate both edges from the on-screen position, even on key repeat.
+  const float left = GetAlignOffset() + GetControlOffset(target) - GetScrollOffset();
+  const CPoint edges{left, left + target->GetWidth()};
+  if (!samePage || edges != m_target || selected != m_previous)
+  {
+    m_from = samePage && m_previous != selected ? m_current : edges;
+    m_target = edges;
+    m_previous = selected;
+    m_start = currentTime;
+    MarkDirtyRegion();
+  }
+  const float t = std::min(1.0f, (currentTime - m_start) / 175.0f);
+  const float weight = (1 - t) * (1 - t) * (1 - t);
+  const CPoint next{edges.x + (m_from.x - edges.x) * weight,
+                    edges.y + (m_from.y - edges.y) * weight};
+  if (next != m_current)
+    MarkDirtyRegion();
+  m_current = next;
+  m_indicator->SetPosition(m_posX + next.x, m_posY);
+  m_indicator->SetWidth(next.y - next.x);
+  if (m_indicator->Process(currentTime))
+    MarkDirtyRegion();
+}
+
+void CGUITabStrip::Render()
+{
+  if (!m_previous)
+    return CGUIControlGroupList::Render();
+
+  auto& gfx = CServiceBroker::GetWinSystem()->GetGfxContext();
+  if (gfx.GetRenderOrder() == RENDER_ORDER_FRONT_TO_BACK)
+    return;
+  if (!gfx.SetClipRegion(m_posX, m_posY, m_width, m_height))
+    return;
+  m_indicator->Render();
+  float pos = GetAlignOffset() - GetScrollOffset();
+  for (auto* child : m_children)
+  {
+    if (!child->IsVisible())
+      continue;
+    auto* button = dynamic_cast<CGUIButtonControl*>(child);
+    const float end = pos + child->GetWidth();
+    gfx.SetOrigin(m_posX + pos, m_posY);
+    if (button)
+    {
+      // Split only the glyphs crossed by the moving edge so contrast is
+      // correct throughout the transition, not just at its endpoints.
+      auto paint = [&](float left, float right, CGUILabel::COLOR color)
+      {
+        if (right <= left || !gfx.SetClipRegion(left - pos, 0, right - left, m_height))
+          return;
+        button->m_label.SetColor(color);
+        button->RenderText();
+        gfx.RestoreClipRegion();
+      };
+      paint(pos, std::min(end, m_current.x), CGUILabel::COLOR_DISABLED);
+      paint(std::max(pos, m_current.x), std::min(end, m_current.y), CGUILabel::COLOR_SELECTED);
+      paint(std::max(pos, m_current.y), end, CGUILabel::COLOR_DISABLED);
+      button->m_label.SetColor(button->GetTextColor());
+    }
+    else
+      child->DoRender();
+    gfx.RestoreOrigin();
+    pos = end + m_itemGap;
+  }
+  gfx.RestoreClipRegion();
+  CGUIControl::Render();
 }
