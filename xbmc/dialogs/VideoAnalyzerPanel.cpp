@@ -1236,6 +1236,7 @@ void Panel::Draw(Tab tab, const StudioVideoAnalyzer::Page& page, int limit, bool
   const auto* b = page.scope->output ? &*page.scope->output : nullptr;
   const auto& signal = b ? *b : *a;
   const bool pair = a && b;
+  int inputRight = 294;
   const auto legend = [&](int x, int y)
   {
     const auto& caption = Text(b ? 40879 : 41781);
@@ -1250,7 +1251,8 @@ void Panel::Draw(Tab tab, const StudioVideoAnalyzer::Page& page, int limit, bool
     if (pair && space() > available)
     {
       // Keep both translated names when their line samples do not fit.
-      LabelAt(x - TextWidth(caption, font) - 16, y, Text(41654), input, XBFONT_RIGHT, font);
+      inputRight = x - TextWidth(caption, font) - 16;
+      LabelAt(inputRight, y, Text(41654), input, XBFONT_RIGHT, font);
       LabelAt(x, y, caption, output, XBFONT_RIGHT, font);
       return;
     }
@@ -1258,9 +1260,37 @@ void Panel::Draw(Tab tab, const StudioVideoAnalyzer::Page& page, int limit, bool
     {
       const int pitch = tab == Overview ? TextWidth(caption, font) + 52
                                         : std::max(149, TextWidth(caption, font) + 45);
-      Legend(x - pitch, y, Text(41654), input, font);
+      inputRight = x - pitch;
+      Legend(inputRight, y, Text(41654), input, font);
     }
     Legend(x, y, caption, b ? output : input, font);
+  };
+  const auto levels = [&](int right, bool compare)
+  {
+    constexpr int first = 150, second = 222;
+    const auto column = [&](int x, const AnalyzerScope& scope)
+    {
+      // Only a mixed-precision column needs a spare digit to align the decimal points.
+      const auto subNit = [](float n) { return n > 0.f && n < 1.f; };
+      const int digit =
+          subNit(scope.peak) != subNit(scope.mean) ? TextWidth("0", "CB1.InfoLead") : 0;
+      const int units = compare ? 0 : TextWidth(" nits", "CB1.InfoLead");
+      const auto number = [&](int y, float n)
+      {
+        const int pad = subNit(n) ? 0 : digit;
+        Title(x - units - pad, y, Number(n), white, XBFONT_RIGHT);
+        if (!compare)
+          Title(x, y, "nits", white, XBFONT_RIGHT);
+      };
+      number(first, scope.peak);
+      number(second, scope.mean);
+    };
+    Title(28, first, Text(41777));
+    Title(28, second, Text(41778));
+    if (compare)
+      column(inputRight, *a);
+    column(right, signal);
+    Line(27, (first + second) / 2, right, (first + second) / 2, grid);
   };
   if (tab == Overview)
   {
@@ -1319,28 +1349,16 @@ void Panel::Draw(Tab tab, const StudioVideoAnalyzer::Page& page, int limit, bool
     }
     else
     {
-      for (int i = 0; i < 2; ++i)
-      {
-        int y = 150 + i * 54;
-        Title(28, y, Text(41777 + i));
-        auto value = [i](const AnalyzerScope& s) { return Number(i ? s.mean : s.peak); };
-        if (pair)
-          Title(294, y, value(*a), white, XBFONT_RIGHT);
-        Title(443, y, value(signal) + (pair ? "" : " nits"), white, XBFONT_RIGHT);
-      }
-      Line(27, 177, 444, 177, grid);
+      levels(443, pair);
       History({553, 80, 1818, 232}, page.history, limit, false);
     }
   }
   else if (tab == Waveform)
   {
     Line(395, 69, 395, 258, grid);
-    Title(28, 93, Text(41780) + "  ·  " + Text(b ? 40879 : 41781));
-    Line(28, 117, 370, 117, grid);
-    Title(28, 152, Text(41777));
-    Title(28, 196, Text(41778));
-    Title(370, 152, Number(signal.peak) + " nits", white, XBFONT_RIGHT);
-    Title(370, 196, Number(signal.mean) + " nits", white, XBFONT_RIGHT);
+    Title(28, 92, Text(41780) + "  ·  " + Text(b ? 40879 : 41781));
+    Line(27, 114, 370, 114, grid);
+    levels(370, false);
     Signal({482, 78, 1818, 232}, signal, -1, limit, false);
   }
   else
