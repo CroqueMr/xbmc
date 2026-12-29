@@ -299,6 +299,7 @@ public:
    * \return Returns true on success, else false.
    */
   virtual bool GetCurrentSinkFormat(AEAudioFormat &SinkFormat) { return false; }
+  virtual bool ConfirmSinkConfiguration() { return false; }
   virtual bool GetCurrentSinkInfo(AE::SinkInfo& info) { return false; }
 
 private:

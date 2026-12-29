@@ -282,6 +282,7 @@ public:
   void DefaultDeviceChange() override;
   void DeviceCountChange(const std::string& driver) override;
   bool GetCurrentSinkFormat(AEAudioFormat &SinkFormat) override;
+  bool ConfirmSinkConfiguration() override;
   bool GetCurrentSinkInfo(AE::SinkInfo& info) override;
 
   void RegisterAudioCallback(IAudioCallback* pCallback) override;

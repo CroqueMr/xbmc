@@ -27,6 +27,7 @@
 #include "windowing/WinSystem.h"
 
 #include <algorithm>
+#include <cstring>
 #include <chrono>
 #include <memory>
 #include <mutex>
@@ -3388,6 +3389,20 @@ bool CActiveAE::GetCurrentSinkFormat(AEAudioFormat &SinkFormat)
 {
   SinkFormat = m_stats.GetCurrentSinkFormat();
   return true;
+}
+
+// NEWSTREAM acknowledges creation before Configure() finishes. A round
+// trip through the engine thread observes the result of that Configure.
+bool CActiveAE::ConfirmSinkConfiguration()
+{
+  Message* reply;
+  if (!m_controlPort.SendOutMessageSync(CActiveAEControlProtocol::GETSTATE, &reply, 5s))
+    return false;
+  int state = AE_TOP_ERROR;
+  if (reply->signal == CActiveAEControlProtocol::ACC && reply->data)
+    std::memcpy(&state, reply->data, sizeof(state));
+  reply->Release();
+  return state == AE_TOP_CONFIGURED_PLAY || state == AE_TOP_CONFIGURED_IDLE;
 }
 
 bool CActiveAE::GetCurrentSinkInfo(AE::SinkInfo& info)
