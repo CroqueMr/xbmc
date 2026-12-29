@@ -19,19 +19,25 @@ void MergePeaks(Frame& kept, const Frame& next, uint64_t previous, uint32_t samp
   kept.rms = static_cast<float>(std::sqrt(energy / (previous + samples)));
   for (size_t i = 0; i < kept.levels.size(); ++i)
     kept.levels[i] = std::max(kept.levels[i], next.levels[i]);
+  const auto audible = [](const auto& object)
+  {
+    return !object.muted && object.peak > .00001f && object.gain_db > -128.f;
+  };
   kept.audible = 0;
   for (uint32_t i = 0; i < std::min(kept.count, next.count); ++i)
   {
     auto& object = kept.objects[i];
     const auto& candidate = next.objects[i];
-    if (object.id == candidate.id &&
-        (candidate.peak > object.peak || (object.muted && !candidate.muted)))
+    if (object.id != candidate.id)
+      continue;
+    // A larger pre-mute signal must not hide a short audible transient.
+    if (audible(candidate) != audible(object) ? audible(candidate) : candidate.peak > object.peak)
       object = candidate;
   }
   for (uint32_t i = 0; i < kept.count; ++i)
   {
     const auto& object = kept.objects[i];
-    if (!object.muted && object.peak > .00001f && object.gain_db > -128.f)
+    if (audible(object))
       ++kept.audible;
   }
 }
