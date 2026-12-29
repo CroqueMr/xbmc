@@ -60,6 +60,7 @@
 #include "cores/VideoPlayer/Interface/InputStreamConstants.h"
 #include "cores/VideoPlayer/Process/ProcessInfo.h"
 #include "cores/VideoPlayer/VideoRenderers/RenderManager.h"
+#include "cores/VideoSourceSideData.h"
 #include "GUIUserMessages.h"
 #include "guilib/GUIComponent.h"
 #include "guilib/GUIWindowManager.h"
@@ -7724,6 +7725,12 @@ void CVideoPlayer::GetVideoStreamInfo(int streamId, VideoStreamInfo& info) const
   if (streamId==m_content.m_videoIndex && info.hdrType==StreamHdrType::HDR_TYPE_HDR10 &&
       CServiceBroker::GetDataCacheCore().HasVideoHDR10PlusSource())
     info.hdrType=StreamHdrType::HDR_TYPE_HDR10PLUS;
+  if (streamId == m_content.m_videoIndex && s.dovi.dv_profile == 10)
+  {
+    const auto source = CServiceBroker::GetDataCacheCore().GetVideoSourceSideDataSnapshot();
+    if (source && source->HDR10BaseIsPrimary())
+      info.hdrType = StreamHdrType::HDR_TYPE_HDR10;
+  }
   const bool hybridHDR10Plus = streamId == m_content.m_videoIndex &&
       info.hdrType == StreamHdrType::HDR_TYPE_DOLBYVISION &&
       CServiceBroker::GetDataCacheCore().HasVideoHDR10PlusPrimary();

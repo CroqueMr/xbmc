@@ -166,6 +166,7 @@ protected:
 #endif
   CDVDCodecOptions m_options;
   bool m_exportDoviRpu = false;
+  bool m_av1HDR10Base = false;
   std::map<int64_t, std::vector<uint8_t>> m_av1DoviRpus; // by packet pts
 
   struct CDropControl

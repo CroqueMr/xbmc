@@ -231,6 +231,7 @@ std::shared_ptr<const VideoSourceSideData> VideoSourceSideData::Capture(
       return true;
     });
     result->m_hdr10PlusPrimary = hybrid == Hybrid::HDR10Plus;
+    result->m_hdr10BasePrimary = hybrid == Hybrid::HDR10Base;
     if (hybrid == Hybrid::ProbeHDR10Plus && frame && result->m_hdr10plus && !result->m_rpu.empty())
     {
       const auto* dv = av_frame_get_side_data(frame, AV_FRAME_DATA_DOVI_METADATA);
@@ -244,6 +245,7 @@ std::shared_ptr<const VideoSourceSideData> VideoSourceSideData::Capture(
 StreamHdrType VideoSourceSideData::PrimaryType(StreamHdrType stream) const
 {
   if (HDR10PlusIsPrimary()) return StreamHdrType::HDR_TYPE_HDR10PLUS;
+  if (HDR10BaseIsPrimary()) return StreamHdrType::HDR_TYPE_HDR10;
   // A carried RPU or HDR10+ SEI can occur on individual pictures of another primary stream.
   return !m_config.empty() ? StreamHdrType::HDR_TYPE_DOLBYVISION : stream;
 }
