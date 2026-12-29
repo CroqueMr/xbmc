@@ -32,7 +32,7 @@ using Colour = uint32_t;
 constexpr Colour input = 0xff64e5f4, output = 0xff65e18d, white = 0xfff2f5f6;
 constexpr Colour muted = 0xffb6c1c6, grid = 0xff384045;
 constexpr int width = 1856, height = 276, left = 32, top = 1080 - height - 24;
-constexpr int headingX = 83;
+constexpr int headingX = 83, expandedHeadingX = 91;
 enum Tab
 {
   Overview,
@@ -987,8 +987,7 @@ void Panel::Audio(const KODI::AUDIO::OMNIPHONY::Snapshot& scene,
   labels.clear();
   if (big)
   {
-    heading.Update("");
-    LabelAt(91, 46, "Omniphony", white, 0, "CB1.InfoHero");
+    heading.Update(Text(tabs[Objects]));
     Line(40, 91, width - 40, 91, grid);
     if (scene.active)
     {
@@ -1008,8 +1007,9 @@ void Panel::Audio(const KODI::AUDIO::OMNIPHONY::Snapshot& scene,
             Line(x + 10, y, x + span - 10, y, accent);
       }
     }
-    Line(298, 30, 298, 60, grid);
-    Title(325, 46, Text(!scene.active ? 44802 : headphones ? 44821 : 44813), muted);
+    const int divider = expandedHeadingX + static_cast<int>(std::ceil(heading.GetTextWidth())) + 26;
+    Line(divider, 30, divider, 60, grid);
+    Title(divider + 26, 46, Text(!scene.active ? 44802 : headphones ? 44821 : 44813), muted);
     Title(width-40, 46, signal.output, accent, XBFONT_RIGHT);
     Title(width-66-TextWidth(signal.output, "CB1.InfoLead"), 46,
           signal.input.empty() ? "" : signal.input + "    ›", muted, XBFONT_RIGHT);
@@ -1487,7 +1487,8 @@ void CVideoAnalyzerPanel::Render()
   // The default font clip uses physical pixels, but labels use the panel's GUI coordinates.
   if (!gfx.SetClipRegion(left, origin, width, rows))
     return;
-  v.panel.heading.Render(left + headingX, origin + (v.expanded ? 46 : 27), 0.0f, white, 0, XBFONT_CENTER_Y, 0);
+  v.panel.heading.Render(left + (v.expanded ? expandedHeadingX : headingX),
+                         origin + (v.expanded ? 46 : 27), 0.0f, white, 0, XBFONT_CENTER_Y, 0);
   for (const auto& label : v.panel.labels)
     if (auto* font = g_fontManager.GetFont(label.font))
       CGUITextLayout::DrawText(font, label.x, label.y, label.colour, 0, label.value, label.align);
