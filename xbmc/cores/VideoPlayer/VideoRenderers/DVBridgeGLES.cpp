@@ -115,6 +115,13 @@ void BackendLog(void*, pl_log_level level, const char* message)
   catch (...) {} // libplacebo invokes this as a C callback.
 }
 
+// Keep source timestamps intact for FEL pairing, presentation and HDR10+ replay.
+// Only authored DV layers still carry FFmpeg ticks at the renderer boundary.
+double EnginePtsSeconds(const CDVBridgeGLES::Layer& base)
+{
+  return base.sourceInfo.profile ? base.pts / AV_TIME_BASE : base.pts;
+}
+
 pl_chroma_location SourceChroma(AVChromaLocation source, unsigned profile)
 {
   const auto location = dvbridge_map_chroma(source);
@@ -2943,6 +2950,8 @@ bool CDVBridgeGLES::Prepare(const Layer& base, const Layer* enhancement,
     return Failure("renderer-unavailable");
   if (m_hdr10 && !m_hdr10Session)
     return Failure("hdr10-session-unavailable");
+  if (enhancement && enhancement->pts != base.pts)
+    return Failure("source-association");
   if (!metadata.Data())
     return Failure("metadata-unavailable");
   dvbridge_renderer_set_optimized_dv(m_renderer,m_requested.optimizedDV);
@@ -2951,7 +2960,8 @@ bool CDVBridgeGLES::Prepare(const Layer& base, const Layer* enhancement,
   dvbridge_gl_frame bl{}, el{};
   if (!ImportDVLayer(&bl,m_gl->gpu,base))
     return Failure("base-import");
-  double elPts = std::numeric_limits<double>::quiet_NaN();
+  const double ptsSeconds = EnginePtsSeconds(base);
+  const double elPts = enhancement ? ptsSeconds : std::numeric_limits<double>::quiet_NaN();
   if (enhancement)
   {
     if (!ImportDVLayer(&el,m_gl->gpu,*enhancement))
@@ -2960,7 +2970,6 @@ bool CDVBridgeGLES::Prepare(const Layer& base, const Layer* enhancement,
       return Failure("enhancement-import");
     }
     bl.frame.enhancement_layer = &el.frame;
-    elPts = enhancement->pts;
   }
   if (curve && geometry.ignore_l5 &&
       !dvbridge_profile_picture_area(m_renderer, &bl.frame, metadata.Data(), metadata.Size(), &geometry))
@@ -2978,7 +2987,7 @@ bool CDVBridgeGLES::Prepare(const Layer& base, const Layer* enhancement,
       geometry.width == geometry.target_width && geometry.height == geometry.target_height)
   {
     m_direct = dvbridge_render_hdr10_direct_curve(m_renderer, &*m_hdr10Session, &bl.frame,
-        metadata.Data(), metadata.Size(), base.pts, elPts, geometry, m_scanout,
+        metadata.Data(), metadata.Size(), ptsSeconds, elPts, geometry, m_scanout,
         true, m_hdr10Limited, m_outputBits, curve);
     if (!m_direct)
     {
@@ -2995,7 +3004,7 @@ bool CDVBridgeGLES::Prepare(const Layer& base, const Layer* enhancement,
     {
       auto renderMaster=m_effectiveMode == DVBRIDGE_MODE_REFERENCE_COMPACT ? dvbridge_render_reference_compact : m_requested.masterIPT ? dvbridge_render_master_reference_ipt : dvbridge_render_master_reference;
       const auto status=renderMaster(m_renderer,&bl.frame,metadata.Data(),metadata.Size(),
-          base.pts,elPts,geometry,m_scanout,true,m_nativeOverlayEnabled ? &m_nativeOverlay : nullptr);
+          ptsSeconds,elPts,geometry,m_scanout,true,m_nativeOverlayEnabled ? &m_nativeOverlay : nullptr);
       m_direct=status==CB1_MASTER_READY;
       if(!m_direct) Failure(status==CB1_MASTER_INVALID ? "master-reference-invalid-metadata" :
           status==CB1_MASTER_UNSUPPORTED ? "master-reference-unsupported-contract" :
@@ -3003,9 +3012,9 @@ bool CDVBridgeGLES::Prepare(const Layer& base, const Layer* enhancement,
     }
     else m_direct = m_nativeOverlayEnabled ?
         dvbridge_render_packed_overlay(m_renderer, &bl.frame, metadata.Data(), metadata.Size(),
-            base.pts, elPts, geometry, m_scanout, true, &m_nativeOverlay) :
+            ptsSeconds, elPts, geometry, m_scanout, true, &m_nativeOverlay) :
         dvbridge_render_packed(m_renderer, &bl.frame, metadata.Data(), metadata.Size(),
-            base.pts, elPts, geometry, m_scanout, true);
+            ptsSeconds, elPts, geometry, m_scanout, true);
     if (m_direct && m_nativeOverlayEnabled)
       m_nativeOverlayPrimed = true;
     if (!m_direct)
@@ -3021,15 +3030,15 @@ bool CDVBridgeGLES::Prepare(const Layer& base, const Layer* enhancement,
   }
   m_prepared = m_direct || (!dvbridge_mode_native_reference(m_effectiveMode) && (m_hdr10 && !hdr10plus ?
       dvbridge_render_hdr10_rgb_curve(m_renderer, &*m_hdr10Session, &bl.frame,
-          metadata.Data(), metadata.Size(), base.pts, elPts, geometry, curve) :
+          metadata.Data(), metadata.Size(), ptsSeconds, elPts, geometry, curve) :
       hdr10plus && m_hdr10plusGraded ?
       dvbridge_render_hdr10plus_rgb_curve(m_renderer, &bl.frame, metadata.Data(), metadata.Size(),
-          base.pts, elPts, geometry, curve) :
+          ptsSeconds, elPts, geometry, curve) :
       hdr10plus && m_hdr10plusCurveSource ?
       dvbridge_render_hdr10plus_probe(m_renderer, &bl.frame, metadata.Data(), metadata.Size(),
-          base.pts, elPts, geometry) :
+          ptsSeconds, elPts, geometry) :
       dvbridge_render_rgb(m_renderer, &bl.frame, metadata.Data(), metadata.Size(),
-          base.pts, elPts, geometry)));
+          ptsSeconds, elPts, geometry)));
   m_pendingInfo = 0;
   if (m_prepared)
   {
@@ -3458,7 +3467,8 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareFrame(const Layer& base, const 
     Failure("profile-picture-area");
     return FrameStatus::Failed;
   }
-  const double elPts = enhancement ? enhancement->pts : base.pts;
+  const double ptsSeconds = EnginePtsSeconds(base);
+  const double elPts = ptsSeconds;
   FrameStatus result = FrameStatus::Failed;
   std::string sdrAudit;
   m_prepared = m_packed = m_direct = false;
@@ -3530,7 +3540,7 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareFrame(const Layer& base, const 
     m_playerLedCircuit = !convertedPlayerLed ? CB1_DV_DV_LLDV :
         base.sdrInput ? CB1_SDR_LLDV : base.hlg ? CB1_HLG_LLDV :
         base.hdr10PlusSource ? CB1_HDR10PLUS_LLDV : CB1_HDR10_LLDV;
-    m_prepared = PreparePlayerLed(bl.frame, metadata, geometry, policy, base.pts, elPts, dtm);
+    m_prepared = PreparePlayerLed(bl.frame, metadata, geometry, policy, ptsSeconds, elPts, dtm);
     const bool fenced = m_context->FenceLastUse();
     m_pending = m_prepared && fenced;
     result = m_pending ? FrameStatus::Ready : FrameStatus::Failed;
@@ -3558,11 +3568,11 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareFrame(const Layer& base, const 
       {
         const dvbridge_identity prior{base.binding.stream,base.binding.picture,m_committedRevision};
         status = dvbridge_render_dv_reference_curve_reuse(m_renderer,&policy,&m_pendingIdentity,
-            &bl.frame,metadata.Data(),metadata.Size(),base.pts,elPts,geometry,dtm,&prior);
+            &bl.frame,metadata.Data(),metadata.Size(),ptsSeconds,elPts,geometry,dtm,&prior);
       }
       if (status == DVBRIDGE_DV_UNSUPPORTED)
         status = dvbridge_render_dv_reference_curve_prepare(m_renderer,&policy,&m_pendingIdentity,
-            &bl.frame,metadata.Data(),metadata.Size(),base.pts,elPts,geometry,dtm);
+            &bl.frame,metadata.Data(),metadata.Size(),ptsSeconds,elPts,geometry,dtm);
       if (allowPacked && m_directUsable && m_scanout && (m_nativeOverlayEnabled || !m_overlayVisible) &&
           (status == DVBRIDGE_DV_READY || status == DVBRIDGE_DV_PENDING))
       {
@@ -3574,7 +3584,7 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareFrame(const Layer& base, const 
     else if (allowPacked && m_directUsable && m_scanout && (fullRaster || placedRows))
     {
       status = dvbridge_render_dv_policy_prepare_packed(m_renderer,&policy,&m_pendingIdentity,
-          &bl.frame,metadata.Data(),metadata.Size(),base.pts,elPts,geometry,m_scanout,true,
+          &bl.frame,metadata.Data(),metadata.Size(),ptsSeconds,elPts,geometry,m_scanout,true,
           m_nativeOverlayEnabled && !(placedRows && emptyOverlay && !m_overlayVisible) ? &m_nativeOverlay : nullptr);
       m_direct = status == DVBRIDGE_DV_READY || status == DVBRIDGE_DV_PENDING;
       if (m_direct && m_nativeOverlayEnabled) m_nativeOverlayPrimed = true;
@@ -3598,7 +3608,7 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareFrame(const Layer& base, const 
     }
     if (!regradedDV && status == DVBRIDGE_DV_UNSUPPORTED)
       status = dvbridge_render_dv_policy_prepare(m_renderer,&policy,&m_pendingIdentity,
-          &bl.frame,metadata.Data(),metadata.Size(),base.pts,elPts,geometry);
+          &bl.frame,metadata.Data(),metadata.Size(),ptsSeconds,elPts,geometry);
     m_dvPolicyActive = status == DVBRIDGE_DV_PENDING || status == DVBRIDGE_DV_READY ||
         status == DVBRIDGE_DV_BUSY || status == DVBRIDGE_DV_FAILED;
     m_pending = status == DVBRIDGE_DV_PENDING || status == DVBRIDGE_DV_READY;
@@ -3623,16 +3633,16 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareFrame(const Layer& base, const 
     const bool attemptedSDR = policy.mode == DVBRIDGE_MODE_SDR &&
         (originalDV || originalHDR) && allowPacked && m_directUsable && m_scanout &&
         (directQuery=dvbridge_render_sdr_policy_direct_eligible(m_renderer,&policy,&m_pendingIdentity,
-            &bl.frame,metadata.Data(),metadata.Size(),base.pts,elPts,geometry,m_scanout,m_outputBits));
+            &bl.frame,metadata.Data(),metadata.Size(),ptsSeconds,elPts,geometry,m_scanout,m_outputBits));
     if (attemptedSDR)
       m_direct = dvbridge_render_sdr_policy_direct_curve(m_renderer,&policy,&m_pendingIdentity,
-          &bl.frame,metadata.Data(),metadata.Size(),base.pts,elPts,geometry,m_scanout,
+          &bl.frame,metadata.Data(),metadata.Size(),ptsSeconds,elPts,geometry,m_scanout,
           true,m_hdr10Limited,m_outputBits,dtm);
     if (policy.mode != DVBRIDGE_MODE_SDR && allowPacked && m_directUsable && m_scanout && !geometry.x && !geometry.y &&
         geometry.width == geometry.target_width && geometry.height == geometry.target_height)
     {
       m_direct = dvbridge_render_hdr10_policy_direct_curve(m_renderer,&policy,&m_pendingIdentity,
-          &bl.frame,metadata.Data(),metadata.Size(),base.pts,elPts,geometry,m_scanout,
+          &bl.frame,metadata.Data(),metadata.Size(),ptsSeconds,elPts,geometry,m_scanout,
           true,m_hdr10Limited,m_outputBits,dtm);
       if (!m_direct)
       {
@@ -3647,10 +3657,10 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareFrame(const Layer& base, const 
     {
       if (policy.mode == DVBRIDGE_MODE_SDR)
         m_prepared = dvbridge_render_sdr_policy_rgb(m_renderer,&policy,&m_pendingIdentity,
-            &bl.frame,metadata.Data(),metadata.Size(),base.pts,elPts,geometry);
+            &bl.frame,metadata.Data(),metadata.Size(),ptsSeconds,elPts,geometry);
       else
         m_prepared = dvbridge_render_hdr10_policy_rgb_curve(m_renderer,&policy,&m_pendingIdentity,
-            &bl.frame,metadata.Data(),metadata.Size(),base.pts,elPts,geometry,dtm);
+            &bl.frame,metadata.Data(),metadata.Size(),ptsSeconds,elPts,geometry,dtm);
     }
     if (m_prepared && policy.mode==DVBRIDGE_MODE_SDR && !m_direct)
     {
@@ -3666,7 +3676,7 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareFrame(const Layer& base, const 
     if (result==FrameStatus::Ready && policy.mode==DVBRIDGE_MODE_SDR && directQuery>=0 &&
         m_auditPreparedSerial!=m_auditSerial && DVBRIDGE::DetailedDiagnosticsEnabled())
       sdrAudit=SDRPreparationAudit(bl.frame,enhancement ? &el.frame : nullptr,metadata,
-          geometry,m_scanout,m_outputBits,m_hdr10Limited,base.pts,elPts,
+          geometry,m_scanout,m_outputBits,m_hdr10Limited,ptsSeconds,elPts,
           {int(originalDV)+2*int(originalHDR),allowPacked,m_directUsable,bool(m_scanout),
               directQuery,attemptedSDR,attemptedSDR ? int(m_prepared) : -1});
   }

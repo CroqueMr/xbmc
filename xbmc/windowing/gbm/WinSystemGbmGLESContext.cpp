@@ -6608,7 +6608,8 @@ bool CWinSystemGbmGLESContext::RenderDVBridge(const CDVBridgeGLES::Layer& layer,
   }
   m_cb1SourcePreparing = status == CDVBridgeGLES::FrameStatus::Pending ||
       status == CDVBridgeGLES::FrameStatus::Busy;
-  m_cb1FramePending = (metadata.Data() && (policy.mode == DVBRIDGE_MODE_ENHANCED_DV ||
+  // Retain the current regrade while the first DV modeset prevents async preparation.
+  m_cb1FramePending = (metadata.Data() && (referenceRegrade || policy.mode == DVBRIDGE_MODE_ENHANCED_DV ||
                                          policy.mode == DVBRIDGE_MODE_HDR10PLUS) && m_cb1SourcePreparing) ||
       (allowAsync && (m_dvBridge->PlayerLed() || m_dvContext->AsyncPreparation(layer.binding.stream)) &&
        (m_dvFrame || m_cb1SourcePreparing));
