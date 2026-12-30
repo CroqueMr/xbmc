@@ -6,6 +6,7 @@ on:
       - 'tools/test_fel_diagnostics.py'
       - 'tools/test_dv_renderer_clock.py'
       - 'xbmc/cores/VideoPlayer/VideoRenderers/DVBridgeGLES.cpp'
+      - 'xbmc/windowing/gbm/WinSystemGbmGLESContext.cpp'
       - 'tools/test_seek_preroll.py'
       - 'xbmc/cores/VideoPlayer/DVDMessage.h'
       - 'xbmc/cores/VideoPlayer/DVDDemuxers/DVDDemuxFFmpeg.cpp'
