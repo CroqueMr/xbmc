@@ -4554,13 +4554,18 @@ void CWinSystemGbmGLESContext::RefreshHDR10LinkDepth()
 
   // Native DV and LLDV temporarily own an 8-bit scanout. HDR10 setup stages
   // the saved connector depth when it releases that transport.
-  auto restored = m_dvState.Before("max bpc");
+  // The Dolby menu also borrows the connector. Ignore its snapshot after a hotplug.
+  const bool guiOwnsLink = !m_dvState.Captured() && m_guiDolbyState.Captured() &&
+                           GuiConnectorEpoch() ==
+                               std::pair{m_guiOutputDisplay.connector, m_guiOutputDisplay.edid};
+  const auto& dolby = guiOwnsLink ? m_guiDolbyState : m_dvState;
+  auto restored = dolby.Before("max bpc");
   // The temporary wide-SDR ceiling must not admit a different HDR circuit.
   if ((SDRBT2020DeepColorSupported() &&
        (connector->GetPropertyValue(SDR_BT2020_DEEP_COLOR).value_or(0) ||
-       m_dvState.Before(SDR_BT2020_DEEP_COLOR).value_or(0))) ||
+       dolby.Before(SDR_BT2020_DEEP_COLOR).value_or(0))) ||
       connector->GetPropertyValue(SDR_HDMI_FORMAT).value_or(0) ||
-      m_dvState.Before(SDR_HDMI_FORMAT).value_or(0) ||
+      dolby.Before(SDR_HDMI_FORMAT).value_or(0) ||
       m_cb1ConnectorState.Before(SDR_HDMI_FORMAT).value_or(0))
     restored = m_cb1ConnectorState.Before("max bpc").value_or(
         GetEffectiveMaxBpc(DefaultMaxBpc()));
