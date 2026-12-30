@@ -55,9 +55,13 @@ void CGUIColorManager::Load(const std::string &colorFile)
   // These indices are persisted by cb1.palette. The display order is independent.
   static constexpr std::array names{"Vert", "Ink", "Altair", "Frost", "Boreal"};
   m_cb1Palette = names[static_cast<size_t>(palette) < names.size() ? palette : 1];
-  const auto pathCB1 = URIUtils::AddFileToFolder("special://xbmc/media/cb1", m_cb1Palette + ".xml");
-  if (xmlDoc.LoadFile(CSpecialProtocol::TranslatePathConvertCase(pathCB1)))
-    LoadXML(xmlDoc);
+  // Player Info add-ons can mount over media/cb1 after the first skin load.
+  for (const auto* folder : {"special://xbmc/media/cb1", "special://xbmc/system/cb1/palettes"})
+  {
+    const auto pathCB1 = URIUtils::AddFileToFolder(folder, m_cb1Palette + ".xml");
+    if (xmlDoc.LoadFile(CSpecialProtocol::TranslatePathConvertCase(pathCB1)) && LoadXML(xmlDoc))
+      break;
+  }
 #endif
 
   // first load the default color map if it exists
