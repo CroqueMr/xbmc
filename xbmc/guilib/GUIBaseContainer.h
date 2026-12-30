@@ -65,6 +65,10 @@ public:
   std::string GetDescription() const override;
   void SaveStates(std::vector<CControlState> &states) override;
   virtual int GetSelectedItem() const;
+  int GetCursor() const { return m_cursor; }
+#ifdef HAVE_DVBRIDGE
+  void RestorePosterCursor(int cursor);
+#endif
 
   void DoProcess(unsigned int currentTime, CDirtyRegionList &dirtyregions) override;
   void Process(unsigned int currentTime, CDirtyRegionList &dirtyregions) override;
@@ -226,7 +230,6 @@ protected:
    this also marks the control as dirty (if needed)
    */
   virtual void SetCursor(int cursor);
-  inline int GetCursor() const { return m_cursor; }
 
   /*! \brief Set the container offset
    Should be used by all base classes rather than directly setting it, as
