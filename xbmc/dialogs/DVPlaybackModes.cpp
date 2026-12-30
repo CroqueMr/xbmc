@@ -79,6 +79,13 @@ struct LldvMenuChoice
 };
 std::optional<LldvMenuChoice> ChooseLldvFormatInMenu(int preference, bool forCircuit, bool inPlayback);
 void ChangeLldvDefault();
+enum class PeakPromptResult
+{
+  Ready,
+  Cancelled,
+  Unavailable
+};
+PeakPromptResult PromptHdr10ReferencePeak(uint64_t playbackSerial);
 DVBRIDGE::LldvConnectorStatus ReadLldvConnector();
 
 DVBRIDGE::OutputSelectors DisplayedDefaults(const DVBRIDGE::LldvConnectorStatus& display)
@@ -1846,6 +1853,18 @@ bool CDVPlaybackModes::ShowMenu(bool settingsMenu)
         return false;
       }
 
+      int method = choice.method;
+      if (settingsMenu && circuit == CurveCircuit::DvToHdr10Calibrated &&
+          (!playback || !playback->IsPlayingVideo()) &&
+          !DVBRIDGE::DefaultOutputSettings().ExpertProfileValid())
+      {
+        const auto result = PromptHdr10ReferencePeak(playbackSerial);
+        if (result == PeakPromptResult::Unavailable)
+          return false;
+        if (result == PeakPromptResult::Cancelled)
+          method = 0; // HDR10 Rendering shares the HDR10 output selector with LLDV Reference.
+      }
+
       bool reprime = false;
       {
         std::lock_guard lock(DVBRIDGE::OutputSettingsMutex());
@@ -1856,7 +1875,7 @@ bool CDVPlaybackModes::ShowMenu(bool settingsMenu)
           const int priorMethod=settings->GetInt("dvbridge.hdr10method");
           if (!((hdr10Source || hlgSource) ? settings->SetInt(sourceSetting,output) :
               (settings->SetInt("dvbridge.outputmode",output) &&
-               settings->SetInt("dvbridge.hdr10method",choice.method) &&
+               settings->SetInt("dvbridge.hdr10method",method) &&
                (!lldvFormat || settings->SetInt("dvbridge.lldvformatvalue", lldvFormat->preference)))))
           {
             settings->SetInt("dvbridge.outputmode",priorOutput);
@@ -3594,6 +3613,67 @@ std::string ActiveOutputSummary()
   return format;
 }
 
+bool SaveDisplayTarget(const StudioJson& snapshot, const StudioJson& value)
+{
+  const auto& row = snapshot["displayTarget"];
+  const auto result = CDVPlaybackModes::StudioSettingsRequest({{"op", "settingsApply"},
+      {"id", row["id"]}, {"value", value}, {"expected", row["value"]}, {"context", snapshot["context"]}});
+  if (result.value("ok", false))
+    return true;
+  CGUIDialogOK::ShowAndGetInput(CVariant{43877}, CVariant{40851});
+  return false;
+}
+
+PeakPromptResult PromptHdr10ReferencePeak(uint64_t playbackSerial)
+{
+  const auto snapshot = CDVPlaybackModes::StudioSettingsRequest({{"op", "settingsRead"}});
+  if (!snapshot.value("ok", false) || !snapshot["displayTarget"].value("enabled", false))
+    return PeakPromptResult::Unavailable;
+
+  const auto& stored = snapshot["displayTarget"]["value"];
+  if (!stored.is_null() && stored[0].get<double>() >= 50)
+    return PeakPromptResult::Ready;
+
+  const auto& strings = StudioStrings();
+  const auto heading = strings.Get(43877) + " · " + strings.Get(43880);
+  const auto player = CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
+  const auto idle = [&] {
+    return !player || (!player->IsPlayingVideo() && player->PlaybackOpenSerial() == playbackSerial);
+  };
+  while (idle())
+  {
+    std::string input;
+    const bool confirmed = CGUIDialogNumeric::ShowAndGetNumber(input, heading);
+    if (!idle())
+      return PeakPromptResult::Unavailable;
+    if (!confirmed)
+      return PeakPromptResult::Cancelled;
+
+    unsigned peak{};
+    const auto parsed = std::from_chars(input.data(), input.data() + input.size(), peak);
+    if (parsed.ec != std::errc{} || parsed.ptr != input.data() + input.size() ||
+        peak < 50 || peak > 10000)
+    {
+      CGUIDialogOK::ShowAndGetInput(CVariant{43877}, CVariant{strings.Get(43880) + " · 50–10000"});
+      continue;
+    }
+
+    auto target = stored;
+    if (target.is_null())
+    {
+      const auto settings = CServiceBroker::GetSettingsComponent()->GetSettings();
+      target = StudioJson::array({peak, settings->GetNumber("dvbridge.displaytargetblack"),
+                                 settings->GetInt("dvbridge.displaytargetgamut"),
+                                 settings->GetBool("dvbridge.displaytargetlldv")});
+    }
+    else
+      target[0] = peak;
+    return SaveDisplayTarget(snapshot, target) ? PeakPromptResult::Ready
+                                               : PeakPromptResult::Unavailable;
+  }
+  return PeakPromptResult::Unavailable;
+}
+
 void ShowDisplayTarget(CGUIDialogSelect& dialog, const StudioJson& snapshot)
 {
   const auto& row = snapshot["displayTarget"];
@@ -3605,12 +3685,6 @@ void ShowDisplayTarget(CGUIDialogSelect& dialog, const StudioJson& snapshot)
 
   const auto& stored = row["value"];
   const auto& values = stored;
-  const auto save = [&](const StudioJson& value) {
-    const auto result = CDVPlaybackModes::StudioSettingsRequest({{"op", "settingsApply"},
-        {"id", row["id"]}, {"value", value}, {"expected", stored}, {"context", snapshot["context"]}});
-    if (!result.value("ok", false))
-      CGUIDialogOK::ShowAndGetInput(CVariant{43877}, CVariant{40851});
-  };
   if (!stored.is_null())
   {
     dialog.Reset();
@@ -3623,7 +3697,7 @@ void ShowDisplayTarget(CGUIDialogSelect& dialog, const StudioJson& snapshot)
       return;
     if (dialog.GetSelectedItem() == 1)
     {
-      save(nullptr);
+      SaveDisplayTarget(snapshot, nullptr);
       return;
     }
     if (dialog.GetSelectedItem() != 0)
@@ -3675,7 +3749,7 @@ void ShowDisplayTarget(CGUIDialogSelect& dialog, const StudioJson& snapshot)
       return;
     manual = dialog.GetSelectedItem() == 1;
   }
-  save(StudioJson::array({peak, black, gamut, manual}));
+  SaveDisplayTarget(snapshot, StudioJson::array({peak, black, gamut, manual}));
 }
 
 void ShowOutputFormats()
