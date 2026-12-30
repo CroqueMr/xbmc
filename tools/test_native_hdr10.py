@@ -10,6 +10,44 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class NativeHDR10(unittest.TestCase):
+    def test_reference_peak_matches_display_target(self):
+        source = (ROOT / "xbmc/dialogs/DVPlaybackModes.cpp").read_text()
+        start = source.index("    unsigned peak{};", source.index("bool SaveDisplayTarget("))
+        end = source.index("    auto target = stored;", start)
+        program = r"""
+#include "utils/DVBridgeLldv.h"
+#include <cassert>
+#include <charconv>
+#include <string>
+struct CVariant { template<class T> CVariant(T) {} };
+struct CGUIDialogOK { static void ShowAndGetInput(CVariant, CVariant) {} };
+struct Strings { std::string Get(int) const { return {}; } } strings;
+bool accepts(const std::string& input)
+{
+  do
+  {
+""" + source[start:end] + r"""
+    return true;
+  } while (false);
+  return false;
+}
+int main()
+{
+  for (int nits = 0; nits <= 10001; ++nits)
+  {
+    DVBRIDGE::DisplayTarget target{double(nits), 0.01, 2};
+    assert(accepts(std::to_string(nits)) == target.Valid());
+  }
+  for (const auto* invalid : {"", "-100", "800x", "429496729600"})
+    assert(!accepts(invalid));
+}
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            binary = Path(tmp) / "peak"
+            subprocess.run(["g++", "-std=c++20", "-I", str(ROOT / "xbmc"), "-x", "c++",
+                            "-", "-o", str(binary)], input=program, text=True, check=True)
+            subprocess.run([binary], check=True)
+
     def test_native_curve_and_linked_shader_keys(self):
         renderer = ROOT / "xbmc/cores/VideoPlayer/VideoRenderers"
         header = (renderer / "LinuxRendererGLES.h").read_text()
