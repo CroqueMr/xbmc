@@ -29572,7 +29572,19 @@ msgid "Disable L5 metadata"
 msgstr ""
 
 msgctxt "#43927"
-msgid "Set Dolby Vision active area offsets to zero on all circuits."
+msgid "Choose when to zero the Dolby Vision TV-led L5 margins. With subtitles, the margins stay at zero between lines."
+msgstr ""
+
+msgctxt "#43928"
+msgid "Only with subtitles"
+msgstr ""
+
+msgctxt "#43929"
+msgid "Off"
+msgstr ""
+
+msgctxt "#43930"
+msgid "Always"
 msgstr ""
 
 msgctxt "#44800"
