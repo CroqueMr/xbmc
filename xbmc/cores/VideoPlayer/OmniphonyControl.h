@@ -2,6 +2,7 @@
 #pragma once
 #include "DVDCodecs/Audio/OmniphonyRuntime.h"
 #ifdef CB1_HAS_OMNIPHONY
+#include "cores/AudioEngine/Utils/AEStereoTrim.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -12,10 +13,23 @@ namespace KODI::AUDIO::OMNIPHONY
 {
 constexpr auto SETTING = "audiooutput.omniphony";
 enum Mode : int { KODI_AUDIO, SPEAKERS, BINAURAL };
+struct GainSettings
+{
+  uint64_t revision{};
+  float master{}, ceiling{-1};
+  bool automatic{};
+};
 struct Snapshot
 {
   uint64_t serial{}, generation{}, sequence{}, correction{};
   float rms{};
+  std::shared_ptr<CAEStereoTrim> stereo;
+  GainSettings gain;
+  float effective{}, weight{};
+  int route{}, clipChannel{-1}, dialnorm{INT32_MIN}, correctionDb{}, drc{};
+  uint32_t clips{};
+  bool dolby{}, gainValid{};
+  std::array<float,4> head{1,0,0,0};
   int requested{}, active{};
   bool virtualSpeakers{};
   uint32_t rate{}, latency{}, channels{}, count{}, audible{};
@@ -27,9 +41,12 @@ struct Snapshot
 struct Signal
 {
   std::string input, output;
-  bool switchable{};
+  bool switchable{}, stereoMix{};
+  int centre{};
 };
 Signal GetSignal(uint64_t serial);
+void QueueGain(int route, const GainSettings& gain);
+bool PendingGain(uint64_t track, int route, GainSettings& gain);
 int DefaultMode();
 std::string SpeakerDevice(int channels);
 bool SaveDefault(int mode);

@@ -29752,3 +29752,63 @@ msgstr ""
 msgctxt "#44843"
 msgid "active objects"
 msgstr ""
+
+msgctxt "#44844"
+msgid "Levels and gain"
+msgstr ""
+
+msgctxt "#44845"
+msgid "Master gain"
+msgstr ""
+
+msgctxt "#44846"
+msgid "Set"
+msgstr ""
+
+msgctxt "#44847"
+msgid "Applied"
+msgstr ""
+
+msgctxt "#44848"
+msgid "Headroom"
+msgstr ""
+
+msgctxt "#44849"
+msgid "Auto reduction"
+msgstr ""
+
+msgctxt "#44850"
+msgid "After clipping"
+msgstr ""
+
+msgctxt "#44851"
+msgid "Renderer PCM"
+msgstr ""
+
+msgctxt "#44852"
+msgid "Renderer clips"
+msgstr ""
+
+msgctxt "#44853"
+msgid "Centre mix"
+msgstr ""
+
+msgctxt "#44854"
+msgid "Standard"
+msgstr ""
+
+msgctxt "#44855"
+msgid "Heavy"
+msgstr ""
+
+msgctxt "#44856"
+msgid "On"
+msgstr ""
+
+msgctxt "#44857"
+msgid "Stereo downmix"
+msgstr ""
+
+msgctxt "#44858"
+msgid "Latency"
+msgstr ""

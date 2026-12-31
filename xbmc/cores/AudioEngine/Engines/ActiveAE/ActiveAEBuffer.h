@@ -11,13 +11,15 @@
 #include "cores/AudioEngine/Utils/AEAudioFormat.h"
 #include "cores/AudioEngine/Interfaces/AE.h"
 #include <cmath>
-#include <deque>
 #include <memory>
+#include <deque>
 
 extern "C" {
 #include <libavutil/avutil.h>
 #include <libswresample/swresample.h>
 }
+
+class CAEStereoTrim;
 
 namespace ActiveAE
 {
@@ -55,6 +57,7 @@ public:
   int pkt_start_offset = 0;
   int refCount = 0;
   double centerMixLevel;
+  std::shared_ptr<CAEStereoTrim> stereoTrim;
 };
 
 class CActiveAEBufferPool
@@ -108,6 +111,7 @@ protected:
   CSampleBuffer *m_procSample = nullptr;
   std::unique_ptr<IAEResample> m_resampler;
   double m_resampleRatio = 1.0;
+  std::shared_ptr<CAEStereoTrim> m_stereoTrim;
   double m_centerMixLevel = M_SQRT1_2;
   bool m_fillPackets = false;
   bool m_normalize = true;

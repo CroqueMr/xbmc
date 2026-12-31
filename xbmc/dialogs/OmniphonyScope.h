@@ -94,7 +94,7 @@ struct History
 
   uint64_t generation{}, sequence{};
   uint32_t objectSlots{};
-  struct Point { unsigned time; float peak, rms; };
+  struct Point { unsigned time; float peak, rms, mixPeak, mixRms; };
   std::deque<Point> points;
   std::array<Trail, std::tuple_size_v<decltype(Snapshot::objects)>> trails{};
   std::array<Peak, std::tuple_size_v<decltype(Snapshot::levels)>> peaks{};
@@ -122,8 +122,12 @@ struct History
         trails[i].size = 0;
       for (size_t i = 0; i < frame.channels; ++i)
         peaks[i].Update(time, frame.levels[i]);
-      points.push_back({time, *std::max_element(frame.levels.begin(), frame.levels.end()), frame.rms});
-      while (time - points.front().time > 5000 || points.size() > 200)
+      const float peak = *std::max_element(frame.levels.begin(), frame.levels.end());
+      const bool mix = frame.stereo && frame.stereo->blocks.load();
+      const float mixPeak = mix ? std::max(frame.stereo->channel[0].peak.load(),
+                                           frame.stereo->channel[1].peak.load()) : peak;
+      points.push_back({time, peak, frame.rms, mixPeak, mix ? frame.stereo->rms.load() : frame.rms});
+      while (time - points.front().time > 10000 || points.size() > 400)
         points.pop_front();
     }
     generation = frame.generation;

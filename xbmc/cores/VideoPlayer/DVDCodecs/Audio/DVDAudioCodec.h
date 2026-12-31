@@ -12,6 +12,7 @@
 #include "cores/VideoPlayer/Interface/DemuxPacket.h"
 #include "cores/VideoPlayer/Process/ProcessInfo.h"
 
+#include <memory>
 #include <vector>
 
 extern "C" {
@@ -20,6 +21,7 @@ extern "C" {
 
 struct AVStream;
 
+class CAEStereoTrim;
 class CDVDStreamInfo;
 class CDVDCodecOption;
 class CDVDCodecOptions;
@@ -92,6 +94,7 @@ public:
    * returns if the codec requests to use passthrough
    */
   virtual bool NeedPassthrough() { return false; }
+  virtual std::shared_ptr<CAEStereoTrim> StereoTrim() const { return {}; }
   virtual bool IsOmniphony() const { return false; }
   virtual void EndInput() {}
 

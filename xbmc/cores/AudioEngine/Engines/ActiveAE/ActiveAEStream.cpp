@@ -295,6 +295,7 @@ unsigned int CActiveAEStream::AddData(const uint8_t* const *data, unsigned int o
       }
       copied += minFrames;
 
+      m_currentBuffer->stereoTrim = extData ? extData->stereoTrim : nullptr;
       if (extData && extData->hasDownmix)
         m_currentBuffer->centerMixLevel = extData->centerMixLevel;
 

@@ -102,7 +102,7 @@ struct Panel
   void Audio(const KODI::AUDIO::OMNIPHONY::Snapshot& scene,
              const KODI::AUDIO::OMNIPHONY::History& history,
              const KODI::AUDIO::OMNIPHONY::Signal& signal,
-             bool layoutView);
+             int audioView);
 #endif
   std::vector<uint32_t> pixels = std::vector<uint32_t>(width * height);
   std::vector<uint16_t> exposure;
@@ -803,13 +803,19 @@ struct Room
       Stroke(point(-.4f, side * .82f), point(.5f, side * .82f), headphones ? accent : 0x91b1cf, 1);
   }
 
-  void Cabinet(Position speaker, bool sub) const
+  void Cabinet(Position speaker, size_t index) const
   {
-    const float s = sub ? .175f : .124f, h = sub ? .235f : .20f;
+    const bool sub = index == 3, tower = index == 0 || index == 2, centre = index == 1;
+    const float s = tower ? .156f : centre ? .388f : sub ? .197f : .124f;
+    const float h = tower ? .56f : centre ? .145f : sub ? .235f : .20f;
+    const float depth = centre ? .147f : s;
+    if (tower || centre)
+      speaker.z = tower ? .62f : .655f;
     const float length = std::hypot(speaker.x, speaker.y);
     const float sn = -speaker.x / length, cs = -speaker.y / length;
     const auto vertex = [&](float a, float b, float z)
     {
+      b *= depth / s;
       return Project(speaker.x + a * cs + b * sn, speaker.y - a * sn + b * cs, speaker.z + z);
     };
     const auto center = vertex(0, 0, 0);
@@ -828,15 +834,16 @@ struct Room
       Face({v[i], v[j], v[j + 4], v[i + 4]}, walls[i], edge, 1);
       if (i != 1)
         continue;
-      for (int k = 0; k < (sub ? 1 : 2); ++k)
+      for (int k = 0; k < (sub ? 1 : tower || centre ? 3 : 2); ++k)
       {
-        const float r = s * (k ? .24f : .63f);
-        const float z = sub ? 0.f : k ? .10f : -.05f;
+        const float r = centre ? (k==1 ? .036f : .084f) : tower ? (k==2 ? .041f : .092f)
+                                                        : s * (k ? .24f : .63f);
+        const float z = centre || sub ? 0.f : tower ? -.31f+k*.33f : k ? .10f : -.05f;
         std::array<Position, 16> cone;
         for (size_t n = 0; n < cone.size(); ++n)
         {
           const float angle = n * std::numbers::pi_v<float> / 8;
-          cone[n] = vertex(r * std::cos(angle), s, z + r * std::sin(angle));
+          cone[n] = vertex((centre ? (k-1)*.235f : 0.f) + r * std::cos(angle), s, z + r * std::sin(angle));
         }
         Face(cone, 0x0a1a2c, edge, 1);
       }
@@ -974,7 +981,7 @@ struct Room
       if (it->kind == Actor::HEAD)
         Listener(it->point, scene.active == BINAURAL);
       else if (it->kind == Actor::SPEAKER)
-        Cabinet(cabinets[it->index], it->index == 3);
+        Cabinet(cabinets[it->index], it->index);
       else
       {
         const auto& o = scene.objects[it->index];
@@ -989,7 +996,7 @@ struct Room
 void Panel::Audio(const KODI::AUDIO::OMNIPHONY::Snapshot& scene,
                   const KODI::AUDIO::OMNIPHONY::History& history,
                   const KODI::AUDIO::OMNIPHONY::Signal& signal,
-                  bool layoutView)
+                  int audioView)
 {
   using namespace KODI::AUDIO::OMNIPHONY;
   const bool big = rows != height;
@@ -1001,17 +1008,21 @@ void Panel::Audio(const KODI::AUDIO::OMNIPHONY::Snapshot& scene,
   {
     heading.Update(Text(tabs[Objects]));
     Line(40, 91, width - 40, 91, grid);
+    int tabStart = width / 2;
     if (scene.active)
     {
-      const std::array<unsigned, 2> views{44810, headphones && !scene.virtualSpeakers ? 44836u : 44839u};
-      const int span = std::max({200, TextWidth(Text(views[0]), "CB1.AnalyzerTab") + 48,
-                                 TextWidth(Text(views[1]), "CB1.AnalyzerTab") + 48});
-      Title(width / 2 - span - 8, 45, "‹", muted, XBFONT_RIGHT);
-      Title(width / 2 + span + 8, 45, "›", muted);
-      for (int i = 0; i < 2; ++i)
+      const std::array<unsigned, 3> views{44810, headphones && !scene.virtualSpeakers ? 44836u : 44839u, 44844};
+      int span = 200;
+      for (const auto id : views)
+        span = std::max(span, TextWidth(Text(id), "CB1.AnalyzerTab") + 32);
+      const int start = (width - 3 * span) / 2;
+      tabStart = start;
+      Title(start - 8, 45, "‹", muted, XBFONT_RIGHT);
+      Title(width - start + 8, 45, "›", muted);
+      for (int i = 0; i < 3; ++i)
       {
-        const int x = width / 2 + (i - 1) * span;
-        const bool selected = i == int(layoutView);
+        const int x = start + i * span;
+        const bool selected = i == audioView;
         LabelAt(x + span / 2, 46, Text(views[i]), selected ? accent : muted, XBFONT_CENTER_X,
                 "CB1.AnalyzerTab");
         if (selected)
@@ -1020,11 +1031,17 @@ void Panel::Audio(const KODI::AUDIO::OMNIPHONY::Snapshot& scene,
       }
     }
     const int divider = expandedHeadingX + static_cast<int>(std::ceil(heading.GetTextWidth())) + 26;
-    Line(divider, 30, divider, 60, grid);
-    Title(divider + 26, 46, Text(!scene.active ? 44802 : headphones ? 44821 : 44813), muted);
+    const auto& mode = Text(!scene.active ? 44802 : headphones ? 44821 : 44813);
+    if (divider + 64 + TextWidth(mode, "CB1.InfoLead") < tabStart)
+    {
+      Line(divider, 30, divider, 60, grid);
+      Title(divider + 26, 46, mode, muted);
+    }
     Title(width-40, 46, signal.output, accent, XBFONT_RIGHT);
-    Title(width-66-TextWidth(signal.output, "CB1.InfoLead"), 46,
-          signal.input.empty() ? "" : signal.input + "    ›", muted, XBFONT_RIGHT);
+    const int inputRight = width - 66 - TextWidth(signal.output, "CB1.InfoLead");
+    const auto source = signal.input + "    ›";
+    if (!signal.input.empty() && inputRight - TextWidth(source, "CB1.InfoLead") > width - tabStart + 32)
+      Title(inputRight, 46, source, muted, XBFONT_RIGHT);
   }
   else
   {
@@ -1060,29 +1077,6 @@ void Panel::Audio(const KODI::AUDIO::OMNIPHONY::Snapshot& scene,
   {
     LabelAt(x, y, title, white, 0, big ? "CB1.AnalyzerTitle" : "CB1.AnalyzerTab");
   };
-  const int margin = big ? 35 : 27;
-  Line(objX - margin, head - 22, objX - margin, bottom, grid);
-  Line(speakerX - margin, head - 22, speakerX - margin, big ? 380 : bottom, grid);
-  if (big && layoutView)
-    section(40, head, headphones ? (scene.virtualSpeakers ? Text(44835) + " 7.1" : Text(44821)) :
-        Text(44813) + (scene.channels == 8 ? " 7.1" : " 5.1"));
-  else
-    section(big ? 40 : 393, head, Text(big && headphones ? 44835 : 44810));
-  const auto& objectsLabel = ActiveObjects(count);
-  if (big)
-    LabelAt(objX - 69, head, std::to_string(count) + " " + objectsLabel, accent, XBFONT_RIGHT,
-            "CB1.AnalyzerTab");
-  else
-  {
-    LabelAt(393, 155, std::to_string(count), accent, 0, "CB1.ObjectCount");
-    LabelAt(393, 195, objectsLabel);
-  }
-  const Room room{*this, big, wide ? 33 : 0, accent};
-  if (big && layoutView)
-    room.Layout(scene, (40 + objX - 70) / 2);
-  else
-    room.Draw(scene, history);
-
   const auto value = [](float v)
   {
     return v > 0 ? StringUtils::FormatNumber(20.f * std::log10(v)) : std::string{"−∞"};
@@ -1108,6 +1102,120 @@ void Panel::Audio(const KODI::AUDIO::OMNIPHONY::Snapshot& scene,
       return Mix(0x96ed85, 0xffb649, (t - .73f) / .19f);
     return Mix(0xffb649, 0xed6e59, (t - .92f) / .08f);
   };
+  const Room room{*this, big, wide ? 33 : 0, accent};
+  if (big && audioView == 2)
+  {
+    constexpr int mid = 580, last = 1160;
+    const bool stereo = signal.stereoMix && scene.stereo && scene.stereo->blocks.load();
+    const auto db = [](float number) { return StringUtils::Format("{:.1f} dB", number); };
+    const auto metric = [&](int x, int end, int y, const std::string& label, const std::string& data)
+    {
+      LabelAt(x, y, label);
+      LabelAt(end, y, data, white, XBFONT_RIGHT);
+    };
+    Line(mid - 35, 115, mid - 35, bottom, grid);
+    Line(last - 35, 115, last - 35, bottom, grid);
+    section(40, head, Text(44845));
+    LabelAt(40, 199, Text(44846));
+    LabelAt(280, 199, Text(44847));
+    Title(40, 249, db(scene.gain.master));
+    Title(280, 249, scene.gainValid ? db(scene.effective) : "—", accent);
+    Line(40, 282, mid-70, 282, grid);
+    const auto detail = [&](int y, const std::string& label, const std::string& data)
+    {
+      metric(40,mid-70,y,label,data);
+    };
+    detail(325, Text(44849), scene.gainValid ? db(std::min(0.f, scene.effective-scene.gain.master)) : "—");
+    detail(382, Text(44850), scene.gain.automatic ? db(scene.gain.ceiling) + "FS" : "—");
+    detail(439, "DialNorm", scene.dialnorm != INT32_MIN ? db(scene.correctionDb) : "—");
+    detail(496, "DRC", scene.dolby && scene.drc ?
+        Text(scene.drc==2 ? 44855 : 44854) + StringUtils::Format(" · {:.0f}%",scene.weight) : "—");
+    if (stereo)
+      detail(553,Text(44853),db(signal.centre));
+    else
+      detail(553,Text(44831),scene.correction ? Text(44856) : "—");
+
+    section(mid,head,stereo ? "PCM 2.0" : Text(44851));
+    const auto peak = history.points.empty() ? 0.f : history.points.back().mixPeak;
+    LabelAt(mid,199,Text(44815));
+    LabelAt(mid+250,199,Text(44848));
+    Title(mid,249,value(peak)+" dBFS");
+    Title(mid+250,249,peak>0 ? db(-20.f * std::log10(peak)) : "—", 0xff52e9cd);
+    const int length = last-160-mid;
+    for (int level = -60; level <= 0; level+=12)
+      LabelAt(mid+64+length*(level+60)/60,306,std::to_string(level),muted,XBFONT_CENTER_X,"CB1.InfoBodyCompact");
+    const unsigned size = stereo ? 2 : std::min(scene.channels, 8u);
+    for (unsigned i=0;i<size;++i)
+    {
+      const int y = 352 + i * (size>6 ? 34 : 45);
+      const float amp = stereo ? scene.stereo->channel[i].peak.load() : scene.levels[i];
+      LabelAt(mid,y,stereo || headphones ? Text(44837+i) : channels[scene.labels[i]],white);
+      const int end = static_cast<int>(bar(amp)*length);
+      for (int dx=0;dx<length;++dx)
+      {
+        const int x=mid+64+dx;
+        Line(x,y-5,x,y+5,dx<end ? gradient(float(dx)/length,true) : grid);
+      }
+      LabelAt(last-61,y,value(amp),white,XBFONT_RIGHT);
+    }
+    if (stereo)
+      metric(mid,last-70,500,Text(44857),"5.1  ›  2.0");
+    section(last,head,"10 s");
+    LabelAt(width-180,head,Text(44815),accent,XBFONT_RIGHT);
+    LabelAt(width-40,head,"RMS",0xff52e9cd,XBFONT_RIGHT);
+    const Box chart{last+43,188,width-44,374};
+    for (int level : {0,-12,-24,-36,-48})
+      Grid(chart,chart.Y(1.f+level/48.f),std::to_string(level));
+    for (int i=0;i<=5;++i)
+      LabelAt(chart.X(i*.2f),406,std::to_string(2*i-10)+" s",muted,
+              i==5 ? XBFONT_RIGHT : 0,"CB1.InfoBodyCompact");
+    if (!history.points.empty())
+    {
+      const auto& latest=history.points.back();
+      auto prev=history.points.front();
+      const auto xAt=[&](unsigned time){return float(chart.X(1.f-float(latest.time-time)/10000.f));};
+      const auto yAt=[&](float v){return float(chart.Y(std::max(0.f,1.f+Level(v)/48.f)));};
+      for (const auto& point : history.points)
+      {
+        if (point.time-prev.time < 300)
+        {
+          room.Stroke({xAt(prev.time),yAt(prev.mixPeak),0},{xAt(point.time),yAt(point.mixPeak),0},accent,1);
+          room.Stroke({xAt(prev.time),yAt(prev.mixRms),0},{xAt(point.time),yAt(point.mixRms),0},0x52e9cd,1);
+        }
+        prev=point;
+      }
+      metric(last,width-40,458,"RMS",value(latest.mixRms)+" dBFS");
+    }
+    std::string clips = scene.gainValid ? std::to_string(scene.clips) : "—";
+    if (scene.clips && scene.clipChannel >= 0 && unsigned(scene.clipChannel)<scene.channels)
+      clips += std::string(" · ") + channels[scene.labels[scene.clipChannel]];
+    metric(last,width-40,516,Text(44852),clips);
+    metric(last,width-40,574,Text(44858),scene.rate ?
+        StringUtils::Format("{} Hz  ·  {:.1f} ms",scene.rate,1000.f*scene.latency/scene.rate) : "—");
+    return;
+  }
+  const int margin = big ? 35 : 27;
+  Line(objX - margin, head - 22, objX - margin, bottom, grid);
+  Line(speakerX - margin, head - 22, speakerX - margin, big ? 380 : bottom, grid);
+  if (big && audioView)
+    section(40, head, headphones ? (scene.virtualSpeakers ? Text(44835) + " 7.1" : Text(44821)) :
+        Text(44813) + (scene.channels == 8 ? " 7.1" : " 5.1"));
+  else
+    section(big ? 40 : 393, head, Text(big && headphones ? 44835 : 44810));
+  const auto& objectsLabel = ActiveObjects(count);
+  if (big)
+    LabelAt(objX - 69, head, std::to_string(count) + " " + objectsLabel, accent, XBFONT_RIGHT,
+            "CB1.AnalyzerTab");
+  else
+  {
+    LabelAt(393, 155, std::to_string(count), accent, 0, "CB1.ObjectCount");
+    LabelAt(393, 195, objectsLabel);
+  }
+  if (big && audioView)
+    room.Layout(scene, (40 + objX - 70) / 2);
+  else
+    room.Draw(scene, history);
+
   section(objX, head, Text(44812));
   LabelAt(objRight, head, Text(44815) + " · dBFS", muted, XBFONT_RIGHT);
   const int gap = dense ? (columns > 3 ? 5 : 14) : 0;
@@ -1216,7 +1324,7 @@ void Panel::Audio(const KODI::AUDIO::OMNIPHONY::Snapshot& scene,
   auto prev = history.points.front();
   for (const auto& p : history.points)
   {
-    if (p.time - prev.time < 300)
+    if (latest.time - prev.time <= 5000 && p.time - prev.time < 300)
     {
       const int a = xAt(prev.time), b = xAt(p.time);
       const int from = chart.Y(bar(prev.rms)), to = chart.Y(bar(p.rms));
@@ -1399,7 +1507,7 @@ struct CVideoAnalyzerPanel::View
   unsigned next{};
   Tab tab{Overview};
   bool expanded{};
-  bool layoutView{};
+  int audioView{};
 #ifdef CB1_HAS_OMNIPHONY
   KODI::AUDIO::OMNIPHONY::History audioHistory;
   KODI::AUDIO::OMNIPHONY::Signal signal;
@@ -1418,7 +1526,7 @@ void CVideoAnalyzerPanel::Move(int step)
 {
   if (m_view->expanded)
   {
-    m_view->layoutView = !m_view->layoutView;
+    m_view->audioView = (m_view->audioView + 3 + step) % 3;
     m_view->next = 0;
     return;
   }
@@ -1440,7 +1548,7 @@ void CVideoAnalyzerPanel::Select(bool audio, bool expanded)
   if (expanded != v.expanded)
   {
     v.expanded = expanded;
-    v.layoutView = false;
+    v.audioView = 0;
     v.texture.reset();
     v.panel.Resize(expanded ? 634 : height);
   }
@@ -1464,7 +1572,7 @@ bool CVideoAnalyzerPanel::Update(unsigned int time)
     v.audioHistory.Update(scene, time);
     // A 50 ms gate skips every other update at film rates.
     v.next = time + (scene.active ? 32 : 50);
-    v.panel.Audio(scene, v.audioHistory, v.signal, v.layoutView);
+    v.panel.Audio(scene, v.audioHistory, v.signal, v.audioView);
     v.dirty = true;
     return true;
   }
