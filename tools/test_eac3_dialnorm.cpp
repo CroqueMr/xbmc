@@ -96,6 +96,29 @@ int main()
   check(bluray, false, false, bluray, true);
   check(bluray, true, true, bluray);
   check(bluray, true, false, neutralBluray);
+  // The dependent may carry programme loudness in a skip field. Its channel
+  // map and mix metadata precede skipflde at bit 103.
+  auto withSkip = bluray;
+  const uint8_t sideRear[]{0x3a, 0x86, 0xe0, 0xf1, 0xa0, 0x0a, 0x49, 0x00, 0x01};
+  std::copy_n(sideRear, sizeof(sideRear), withSkip.begin() + 2564);
+  withSkip[2600] = 0x55;
+  withSkip[3582] = 0x95;
+  withSkip[3583] = 0xf1;
+  auto neutralSkip = withSkip;
+  std::copy_n(neutralBluray.begin(), 2560, neutralSkip.begin());
+  neutralSkip[2565] = 0x87;
+  neutralSkip[3582] = 0x2c;
+  neutralSkip[3583] = 0x6d;
+  check(withSkip, false, false, withSkip);
+  check(withSkip, true, false, neutralSkip);
+  check(withSkip, true, true, withSkip);
+
+  // The same layout with auxiliary data still rolls back the entire group.
+  withSkip[3581] = 0x02;
+  withSkip[3582] = 0x15;
+  withSkip[3583] = 0xfe;
+  check(withSkip, true, false, withSkip);
+
   bluray.back() ^= 1;
   check(bluray, true, false, bluray);
 }
