@@ -453,7 +453,7 @@ bool Eac3HasJoc(const uint8_t* data, unsigned int size)
 
 bool NeutralizeDolbyFrame(uint8_t* frame,
                           unsigned int size,
-                          bool dependent,
+                          const uint8_t* primary,
                           bool joc,
                           AE::DialnormReport& report)
 {
@@ -464,6 +464,7 @@ bool NeutralizeDolbyFrame(uint8_t* frame,
   if (bsid > 16)
     return false;
 
+  const bool dependent = frame != primary;
   const bool enhanced = bsid > 10;
   if (!enhanced)
   {
@@ -519,15 +520,30 @@ bool NeutralizeDolbyFrame(uint8_t* frame,
     const unsigned int blocks = rateCode == 3 ? 6 : AC3BlkCod[code];
     if (!joc)
     {
+      HeaderBits channelMap = bits;
       if (!ReadEac3BsiWithoutExtensions(bits, mode, (frame[4] & 1) != 0, rateCode,
                                        blocks, streamType))
         return false;
 
       // Skip fields and auxiliary data can carry protected EMDF even without JOC.
       // Recalculating CRC2 cannot repair protection that covers the original dialnorm.
-      if (!bits.Skip(blocks == 6 ? 10 : 8) || bits.Read(1) || !bits.Valid() ||
-          (frame[size - 3] & 0x02)) // skipflde and auxdatae, ETSI TS 102 366 Annex E
+      if (!bits.Skip(blocks == 6 ? 10 : 8) || (frame[size - 3] & 0x02)) // auxdatae
         return false;
+      const bool skipFields = bits.Read(1);
+      if (!bits.Valid())
+        return false;
+      if (skipFields)
+      {
+        // A single Blu-ray surround extension may carry programme loudness
+        // in audio blocks. Leave those blocks intact and update only the BSI.
+        const bool ac3FiveOne = dependent && (primary[5] >> 3) <= 10 &&
+                                 (primary[6] >> 5) == 7 && (primary[6] & 1);
+        const bool onlyDependent = substream == 0 && (frame[6] & 0x20);
+        constexpr unsigned int sideAndRear = 0x1a00; // Ls, Rs, Lrs, Rrs
+        if (!ac3FiveOne || !onlyDependent || AC3Channels[mode] != 4 || (frame[4] & 1) ||
+            !channelMap.Read(1) || channelMap.Read(16) != sideAndRear)
+          return false;
+      }
     }
   }
 
@@ -583,7 +599,7 @@ void NeutralizeDolbyDialnorm(uint8_t* packet,
     if (joc || rateCode == 3 || sizeCode > 37)
       return;
     offset = Ac3FrameSize(rateCode, sizeCode);
-    if (offset > size || !NeutralizeDolbyFrame(packet, offset, false, false, report))
+    if (offset > size || !NeutralizeDolbyFrame(packet, offset, packet, false, report))
       return;
   }
 
@@ -595,7 +611,7 @@ void NeutralizeDolbyDialnorm(uint8_t* packet,
     const unsigned int bytes = 2 * ((((frame[2] & 7) << 8) | frame[3]) + 1);
     const bool finalDependent = (frame[6] & 0x20) != 0; // compre, ETSI TS 102 366 E.2.8.5
     if (bytes > size - offset || (offset && finalDependent != (bytes == size - offset)) ||
-        !NeutralizeDolbyFrame(frame, bytes, offset != 0, joc, report))
+        !NeutralizeDolbyFrame(frame, bytes, packet, joc, report))
       break;
     offset += bytes;
   }
