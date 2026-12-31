@@ -29149,6 +29149,26 @@ msgctxt "#41791"
 msgid "No matching measurement"
 msgstr ""
 
+#. CB1 Player Info audio transport
+msgctxt "#41792"
+msgid "Passthrough"
+msgstr ""
+
+#. CB1 Player Info audio transport
+msgctxt "#41793"
+msgid "Transcoded"
+msgstr ""
+
+#. CB1 Player Info audio transport
+msgctxt "#41794"
+msgid "Native PCM"
+msgstr ""
+
+#. CB1 Player Info audio transport
+msgctxt "#41795"
+msgid "PCM decoded"
+msgstr ""
+
 msgctxt "#41312"
 msgid "Folder-specific upscaler"
 msgstr ""

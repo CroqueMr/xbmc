@@ -409,6 +409,13 @@ std::string SinkCodec(const AEAudioFormat& format)
   }
 }
 
+std::string PassthroughTitle(const AudioSourceInfo& source, const AEAudioFormat& format)
+{
+  const auto carrier = SinkCodec(format);
+  // A core-only DTS stream must not inherit the HD track's profile.
+  return !carrier.empty() && carrier == SourceCodec(source) ? SourceTitle(source) : carrier;
+}
+
 std::string FormatChannels(uint64_t mask, int channels)
 {
   if (mask && (!channels || std::popcount(mask) == channels))

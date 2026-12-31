@@ -106,6 +106,8 @@ Signal GetSignal(uint64_t serial)
     if (sink.mode == AE::SinkMode::PCM)
       signal.output = "PCM " + AE::FormatChannels(CAEUtil::GetAVChannelLayout(format.m_channelLayout),
                                                   format.m_channelLayout.Count());
+    else if (sink.mode == AE::SinkMode::Passthrough)
+      signal.output = AE::PassthroughTitle(info.source, format);
     else
       signal.output = AE::SinkCodec(format);
   }
