@@ -14,6 +14,7 @@ uniform sampler2D u_samp;       // GUI FBO texture (sRGB, rendered by GUI shader
 uniform sampler2D u_lutDegamma; // sRGB -> linear LUT (IEC 61966-2-1)
 uniform bool u_sdrBT2020;
 uniform bool u_unpremultiplyGui;
+uniform bool u_mergePQGui;
 uniform sampler2D u_lutTF;      // linear -> PQ LUT (256 entries, sdrPeak baked in)
 uniform float u_ootfGamma;      // HLG OOTF or negative SDR target gamma
                                 // PQ: 0.0 (use LUT path instead)
@@ -61,7 +62,7 @@ void main()
   }
 
   // Convert the native SDR GUI's straight colors before the final SRC_ALPHA blend.
-  vec3 rgb = u_unpremultiplyGui ? clamp(gui.rgb / gui.a, 0.0, 1.0) : gui.rgb;
+  vec3 rgb = (u_unpremultiplyGui || u_mergePQGui) ? clamp(gui.rgb / gui.a, 0.0, 1.0) : gui.rgb;
   // sRGB -> linear via LUT (IEC 61966-2-1 EOTF, replaces inline pow)
   vec3 degammaCoord = LutCoord(rgb);
   vec3 linear = vec3(
