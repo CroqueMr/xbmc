@@ -2670,7 +2670,7 @@ constexpr StudioSetting STUDIO_SETTINGS[] = {
     {"output-formats","dvbridge.hdr10reference42212","transport"},
     {"output-formats",SDR_HDMI_FORMAT_SETTING,"transport"},
     {"output-formats",SDR_HDMI_DEPTH_SETTING,"transport"},
-    {"dolby","dvbridge.disablel2","live"}, {"dolby","dvbridge.disablel5","live"},
+    {"dolby","dvbridge.disablel2","live"}, {"dolby","dvbridge.l5policy","live"},
     {"dolby","dvbridge.cmv40","live"},
     {"dolby","dvbridge.cmv40trigger","live"}, {"dolby","dvbridge.cmv40headroom","live"},
     {"dolby","dvbridge.felupscaling","live"},

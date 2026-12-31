@@ -2005,7 +2005,6 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareHDR10AIFrame(const Layer& base,
       !base.lease || prediction.id.stream != base.binding.stream ||
       prediction.id.picture != base.binding.picture || !std::isfinite(base.pts))
   { m_asyncEligible = false; return FrameStatus::Failed; }
-  geometry.ignore_l5 = preferences.disableL5;
   const auto* curve=m_context->ActiveHDR10AICurve();
   if (curve && (policy.mode!=DVBRIDGE_MODE_STANDARD || !m_context->HDR10AICurveSourceMatches(base) ||
       !dvbridge_reference_curve_geometry_supported(policy.mode,geometry) ||
@@ -2086,6 +2085,7 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareHDR10AIFrame(const Layer& base,
   {
     const bool sameAITransaction = base.binding == m_pendingBinding && prediction.id.revision == m_pendingIdentity.revision &&
         preferences.revision == m_requested.revision && m_requested.SameValues(preferences) &&
+        m_pendingOverlayRequiresFullRaster == m_overlayRequiresFullRaster &&
         sameGeometry && (!m_direct || allowPacked);
     if (sameAITransaction && policy.mode == DVBRIDGE_MODE_ENHANCED_DV && policy.mode == m_effectiveMode &&
         m_dvPolicyActive && !m_direct &&
@@ -2164,7 +2164,8 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareHDR10AIFrame(const Layer& base,
   m_requested = preferences;
   dvbridge_renderer_set_optimized_dv(m_renderer,preferences.optimizedDV);
   dvbridge_renderer_set_processing_optimizations(m_renderer,preferences.processingOptimizations);
-  dvbridge_renderer_set_overlay_visible(m_renderer,m_overlayVisible);
+  ApplyOverlayVisibility(policy.mode);
+  m_pendingOverlayRequiresFullRaster = m_overlayRequiresFullRaster;
   m_pendingOverlayRevision = m_nativeOverlayRevision;
   m_pendingOverlayVisible = m_overlayVisible;
   m_sourceGeometry = geometry;m_geometryKnown = true;
@@ -2702,7 +2703,8 @@ void CDVBridgeGLES::SetOverlayVisibility(bool visible, bool requiresFullRaster)
 void CDVBridgeGLES::ApplyOverlayVisibility(dvbridge_mode mode)
 {
 #if CB1_OVERLAY_METADATA_API >= 2
-  if (mode == DVBRIDGE_MODE_MASTER_REFERENCE)
+  if (dvbridge_mode_native_reference(mode) || mode == DVBRIDGE_MODE_STANDARD ||
+      mode == DVBRIDGE_MODE_ENHANCED_DV)
   {
     dvbridge_renderer_set_overlay_visibility(m_renderer, m_overlayVisible, m_overlayRequiresFullRaster);
     return;
@@ -3209,7 +3211,7 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareFrame(const Layer& base, const 
   uint64_t revision = std::max({preferences.revision, base.binding.revision, m_geometryRevision,
                                 curve ? curve->revision : 0});
   // Retire stale work before rekeying the displayed picture in pause.
-  if (m_pending && policy.mode == DVBRIDGE_MODE_MASTER_REFERENCE && m_hasCommitted &&
+  if (m_pending && m_hasCommitted &&
       policy.mode == m_committedMode && base.binding == m_committedBinding &&
       m_committedOverlayRequiresFullRaster != m_overlayRequiresFullRaster &&
       (m_pendingBinding != base.binding ||
@@ -3252,8 +3254,7 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareFrame(const Layer& base, const 
     const bool sameTransaction = base.binding == m_pendingBinding &&
         revision == m_pendingIdentity.revision && policy.mode == m_effectiveMode &&
         (allowPacked || !m_direct) &&
-        (m_effectiveMode != DVBRIDGE_MODE_MASTER_REFERENCE ||
-         m_pendingOverlayRequiresFullRaster == m_overlayRequiresFullRaster);
+        m_pendingOverlayRequiresFullRaster == m_overlayRequiresFullRaster;
     // GUI composition follows analysis; retain source work across GUI changes.
     if (sameTransaction && m_direct && m_dvPolicyActive &&
         (m_effectiveMode == DVBRIDGE_MODE_ENHANCED_DV ||

@@ -2668,7 +2668,6 @@ DVBRIDGE::OutputCapabilities CWinSystemGbmGLContext::GetDVOutputCapabilities(
   }
   const auto& metadata = picture->doviMetadata;
   auto importGeometry=m_dvImportGeometry;
-  importGeometry.ignore_l5 = preferences.disableL5;
   const bool paired = picture->doviEnhancement && picture->doviEnhancementBinding.Valid() &&
       picture->doviEnhancementBinding == metadata.Binding() &&
       picture->doviEnhancement->pts == picture->doviSourcePts;
@@ -4492,7 +4491,6 @@ bool CWinSystemGbmGLContext::RenderDVBridge(const CDVBridgeGLES::Layer& layer,
   const auto preferences = DVBRIDGE::FrameOutputSettings(
       !layer.sourceInfo.profile && layer.hdr10PlusSource,
       !layer.sourceInfo.profile && layer.hlg);
-  geometry.ignore_l5 = preferences.disableL5;
   const auto compositeRequests = capture ? capture->TakeActive(
       KODI::RENDERING::CAPTURE::CaptureContent::COMPOSITE) :
       std::vector<std::shared_ptr<KODI::RENDERING::CAPTURE::CaptureRequest>>{};
@@ -4576,11 +4574,11 @@ bool CWinSystemGbmGLContext::RenderDVBridge(const CDVBridgeGLES::Layer& layer,
           m_guiFboWidth,m_guiFboHeight,m_dvPQSubtitleDraws));
   const bool overlayVisible = (guiAvailable && GetGUIElementCount()) || m_dvOverlays;
   // Keep the TV's active area stable across subtitle cues, including authored bars.
-  const bool requiresFullRaster =
-      m_dvSelection.policy.mode == DVBRIDGE_MODE_MASTER_REFERENCE
-          ? (player && player->CanDrawSubtitles()) || m_dvOverlayRequiresFullRaster ||
-                (guiAvailable && GetGUIElementCount() > m_dvSubtitleDraws)
-          : overlayVisible;
+  const auto outputMode = m_dvSelection.policy.mode;
+  const bool tvLed = dvbridge_mode_native_reference(outputMode) ||
+      outputMode == DVBRIDGE_MODE_STANDARD || outputMode == DVBRIDGE_MODE_ENHANCED_DV;
+  const bool requiresFullRaster = tvLed && (preferences.l5Policy == 2 ||
+      (preferences.l5Policy == 1 && player && player->CanDrawSubtitles()));
   m_dvBridge->SetOverlayVisibility(overlayVisible, requiresFullRaster);
   // Prime the subtitle shader once; empty frames retain the lean native shader.
   // Captures and PQ subtitles still use the separate composition pass.

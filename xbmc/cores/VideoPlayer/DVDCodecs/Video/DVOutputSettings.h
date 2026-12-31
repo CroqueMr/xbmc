@@ -125,7 +125,7 @@ struct OutputPreferences
   bool optimizedDV{true};
   bool masterIPT{false};
   bool disableL2Trims{false};
-  bool disableL5{false};
+  int l5Policy{0}; // TV-led offsets: preserve, clear with subtitles, always clear
   int cmv40Mode{}, cmv40Trigger{}, cmv40Headroom{20};
   int felUpscaling{0};
   bool processingOptimizations{false};
@@ -179,7 +179,7 @@ struct OutputPreferences
         std::bit_cast<uint64_t>(sdrBlack) == std::bit_cast<uint64_t>(other.sdrBlack) && method == other.method &&
         panel == other.panel && gamut == other.gamut && optimizedDV == other.optimizedDV &&
         masterIPT == other.masterIPT &&
-        disableL2Trims == other.disableL2Trims && disableL5 == other.disableL5 &&
+        disableL2Trims == other.disableL2Trims && l5Policy == other.l5Policy &&
         cmv40Mode == other.cmv40Mode && cmv40Trigger == other.cmv40Trigger &&
         cmv40Headroom == other.cmv40Headroom &&
         felUpscaling == other.felUpscaling &&
@@ -1046,7 +1046,7 @@ inline OutputPreferences ReadOutputTuning()
     next.felUpscaling = settings->GetInt("dvbridge.felupscaling");
     next.masterIPT = settings->GetInt("dvbridge.masteroutput")==1;
     next.disableL2Trims = settings->GetBool("dvbridge.disablel2");
-    next.disableL5 = settings->GetBool("dvbridge.disablel5");
+    next.l5Policy = settings->GetInt("dvbridge.l5policy");
     next.cmv40Mode = settings->GetInt("dvbridge.cmv40");
     next.cmv40Trigger = settings->GetInt("dvbridge.cmv40trigger");
     next.cmv40Headroom = settings->GetInt("dvbridge.cmv40headroom");
