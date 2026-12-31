@@ -874,10 +874,6 @@ void CLinuxRendererGLES::UpdateActiveArea(int index)
   // The decoder retains only bounded metadata. Without L5, the whole frame is active.
   const auto* metadata =
       reinterpret_cast<const AVDOVIMetadata*>(m_buffers[index].doviMetadata.Data());
-#ifdef HAVE_DVBRIDGE
-  if (metadata && CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool("dvbridge.disablel5"))
-    metadata = nullptr; // Also clear any active area left by the preceding picture.
-#endif
   for (int i = 0; metadata && i < metadata->num_ext_blocks; ++i)
   {
     const AVDOVIDmData* block = av_dovi_get_ext(metadata, i);

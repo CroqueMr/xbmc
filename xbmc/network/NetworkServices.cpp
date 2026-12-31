@@ -132,7 +132,7 @@ CNetworkServices::CNetworkServices()
       this, {
 #if defined(HAVE_DVBRIDGE) && defined(HAS_WEB_SERVER)
              "dvbridge.studio", "dvbridge.studiourl", "dvbridge.remoteurl",
-             "dvbridge.studiopassword",
+             "dvbridge.studiopassword", "dvbridge.studiolocal",
 #endif
              CSettings::SETTING_SERVICES_WEBSERVER,
              CSettings::SETTING_SERVICES_WEBSERVERPORT,
@@ -209,8 +209,31 @@ bool SetConfirmedStudioBool(CSettings& settings, const char* id, bool value)
   return settings.SetBool(id, value);
 }
 
+bool LocalStudio(const CSettings& settings)
+{
+  return settings.GetBool("dvbridge.studiolocal") &&
+         settings.GetString(CSettings::SETTING_SERVICES_WEBSERVERPASSWORD).empty() &&
+         (!settings.GetBool(CSettings::SETTING_SERVICES_WEBSERVER) ||
+          !settings.GetBool(CSettings::SETTING_SERVICES_WEBSERVERAUTHENTICATION));
+}
+
+DialogResponse StudioProtection()
+{
+  const auto& strings = CServiceBroker::GetResourcesComponent().GetLocalizeStrings();
+  const auto label = [&](uint32_t id, const char* fallback) {
+    const auto& text = strings.GetAddonString("service.cb1.welcome", id);
+    return text.empty() ? std::string(fallback) : text;
+  };
+  return HELPERS::ShowYesNoDialogText(
+      42706, label(32066, "Use one password for both apps? Without it, anyone on your local "
+                          "network can change settings and control playback."),
+      label(32067, "Set password"), label(32068, "No password"));
+}
+
 int MissingStudioRequirement(const CSettings& settings)
 {
+  if (LocalStudio(settings))
+    return 0;
   if (!settings.GetBool(CSettings::SETTING_SERVICES_WEBSERVER))
     return 263; // Allow remote control via HTTP
   if (!settings.GetBool(CSettings::SETTING_SERVICES_WEBSERVERAUTHENTICATION))
@@ -255,18 +278,57 @@ bool ReadStudioPassword(std::string& password)
 }
 }
 
+bool CNetworkServices::ActivateLocalStudio()
+{
+  if (m_settings->GetBool("dvbridge.studio") ||
+      !m_settings->GetString(CSettings::SETTING_SERVICES_WEBSERVERPASSWORD).empty())
+    return false;
+
+  const bool running = IsWebserverRunning();
+  if (!SetConfirmedStudioBool(*m_settings, "dvbridge.studiolocal", true))
+    return false;
+  if (LocalStudio(*m_settings) && (!running || StopWebserver()) && StartWebserver() &&
+      m_webserver.HasLocalStudioListener() && m_settings->SetBool("dvbridge.studio", true) &&
+      m_settings->Save())
+    return true;
+
+  m_settings->SetBool("dvbridge.studio", false);
+  SetConfirmedStudioBool(*m_settings, "dvbridge.studiolocal", false);
+  if (m_webserver.HasLocalStudioListener())
+    StopWebserver();
+  if (running && !IsWebserverRunning())
+    StartWebserver();
+  m_settings->Save();
+  HELPERS::ShowOKDialogText(CVariant{42706}, CVariant{42720});
+  return false;
+}
+
 bool CNetworkServices::ActivateStudio(bool requireConfirmation)
 {
   if (m_settings->GetBool("dvbridge.studio"))
-    return m_webserver.HasAuthenticatedListener();
+    return m_webserver.HasAuthenticatedListener() || m_webserver.HasLocalStudioListener();
   const bool oldServer = m_settings->GetBool(CSettings::SETTING_SERVICES_WEBSERVER);
   const bool oldAuth = m_settings->GetBool(CSettings::SETTING_SERVICES_WEBSERVERAUTHENTICATION);
   const std::string oldPassword = m_settings->GetString(CSettings::SETTING_SERVICES_WEBSERVERPASSWORD);
   const bool wasRunning = IsWebserverRunning();
   const bool ready = oldServer && oldAuth && !oldPassword.empty() &&
                      m_webserver.HasAuthenticatedListener();
-  if ((requireConfirmation || !ready) &&
-      HELPERS::ShowYesNoDialogText(42706, 42716) != DialogResponse::CHOICE_YES)
+  if (oldPassword.empty())
+  {
+    const auto choice = StudioProtection();
+    if (choice == DialogResponse::CHOICE_YES)
+    {
+      if (oldServer != m_settings->GetBool(CSettings::SETTING_SERVICES_WEBSERVER) ||
+          oldAuth != m_settings->GetBool(CSettings::SETTING_SERVICES_WEBSERVERAUTHENTICATION) ||
+          oldPassword != m_settings->GetString(CSettings::SETTING_SERVICES_WEBSERVERPASSWORD))
+        return false;
+      return ActivateLocalStudio();
+    }
+    if (choice != DialogResponse::CHOICE_NO)
+      return false;
+  }
+  else if ((requireConfirmation || !ready) &&
+           HELPERS::ShowYesNoDialogText(42706, 42716) != DialogResponse::CHOICE_YES)
     return false;
 
   std::string password = oldPassword;
@@ -354,7 +416,7 @@ bool CNetworkServices::ActivateStudio(bool requireConfirmation)
 std::string CNetworkServices::StudioConnectionLabel(bool remote) const
 {
   const auto& strings = CServiceBroker::GetResourcesComponent().GetLocalizeStrings();
-  if (!m_webserver.HasAuthenticatedListener())
+  if (!m_webserver.HasAuthenticatedListener() && !m_webserver.HasLocalStudioListener())
     return strings.Get(42718);
 
   auto& network = CServiceBroker::GetNetwork();
@@ -434,7 +496,12 @@ void CNetworkServices::OnSettingAction(const std::shared_ptr<const CSetting>& se
   if (!setting || !m_settings->GetBool("dvbridge.studio"))
     return;
   if (setting->GetId() == "dvbridge.studiopassword")
-    ChangeStudioPassword();
+  {
+    if (!LocalStudio(*m_settings))
+      ChangeStudioPassword();
+    else if (m_settings->SetBool("dvbridge.studio", false) && !ActivateStudio())
+      ActivateLocalStudio();
+  }
   else if (setting->GetId() == "dvbridge.studiourl" || setting->GetId() == "dvbridge.remoteurl")
   {
     if (!IsWebserverRunning() && !MissingStudioRequirement(*m_settings))
@@ -453,15 +520,26 @@ bool CNetworkServices::OnSettingChanging(const std::shared_ptr<const CSetting>& 
   const std::string &settingId = setting->GetId();
 #ifdef HAS_WEB_SERVER
 #if defined(HAVE_DVBRIDGE)
+  if (settingId == "dvbridge.studiolocal")
+    return studioConfirmedSetting && settingId == studioConfirmedSetting;
   if (settingId == "dvbridge.studio")
   {
     if (!std::static_pointer_cast<const CSettingBool>(setting)->GetValue())
     {
       CHTTPStudioHandler::SetOwnerAccess(false);
       CDVPlaybackModes::SetStudioLiveAccess(false);
+      if (m_settings->GetBool("dvbridge.studiolocal"))
+      {
+        SetConfirmedStudioBool(*m_settings, "dvbridge.studiolocal", false);
+        if (m_webserver.HasLocalStudioListener() && StopWebserver() &&
+            m_settings->GetBool(CSettings::SETTING_SERVICES_WEBSERVER))
+          StartWebserver();
+      }
       return true;
     }
-    if (MissingStudioRequirement(*m_settings) || !m_webserver.HasAuthenticatedListener())
+    if (MissingStudioRequirement(*m_settings) ||
+        (LocalStudio(*m_settings) ? !m_webserver.HasLocalStudioListener()
+                                  : !m_webserver.HasAuthenticatedListener()))
       return false;
     CHTTPStudioHandler::SetOwnerAccess(true);
     CDVPlaybackModes::SetStudioLiveAccess(true);
@@ -794,6 +872,12 @@ void CNetworkServices::OnSettingChanged(const std::shared_ptr<const CSetting>& s
       settingId == CSettings::SETTING_SERVICES_WEBSERVERAUTHENTICATION ||
       settingId == CSettings::SETTING_SERVICES_WEBSERVERPASSWORD)
     SyncStudioSettings(*m_settings);
+  if (m_settings->GetBool("dvbridge.studio") && LocalStudio(*m_settings) &&
+      !IsWebserverRunning() && (settingId == CSettings::SETTING_SERVICES_WEBSERVERPORT ||
+                                settingId == CSettings::SETTING_SERVICES_WEBSERVERSSL ||
+                                settingId == CSettings::SETTING_SERVICES_WEBSERVERUSERNAME ||
+                                settingId == CSettings::SETTING_SERVICES_WEBSERVERAUTHENTICATION))
+    StartWebserver();
 #endif
 
   if (settingId == CSettings::SETTING_SMB_WINSSERVER ||
@@ -858,6 +942,9 @@ void CNetworkServices::Start()
 #ifdef HAS_WEB_SERVER
 #ifdef HAVE_DVBRIDGE
   SyncStudioSettings(*m_settings);
+  if (m_settings->GetBool("dvbridge.studio") && LocalStudio(*m_settings) &&
+      !m_settings->GetBool(CSettings::SETTING_SERVICES_WEBSERVER))
+    StartWebserver();
 #endif
   // Start web server after eventserver and JSON-RPC server, so users can use these interfaces
   // to confirm the warning message below if it is shown
@@ -978,10 +1065,15 @@ bool CNetworkServices::StartWebserver()
   if (!CServiceBroker::GetNetwork().IsAvailable())
     return false;
 
-  if (!m_settings->GetBool(CSettings::SETTING_SERVICES_WEBSERVER))
+#if defined(HAVE_DVBRIDGE)
+  const bool local = LocalStudio(*m_settings);
+#else
+  constexpr bool local = false;
+#endif
+  if (!local && !m_settings->GetBool(CSettings::SETTING_SERVICES_WEBSERVER))
     return false;
 
-  if (m_settings->GetBool(CSettings::SETTING_SERVICES_WEBSERVERAUTHENTICATION) &&
+  if (!local && m_settings->GetBool(CSettings::SETTING_SERVICES_WEBSERVERAUTHENTICATION) &&
       m_settings->GetString(CSettings::SETTING_SERVICES_WEBSERVERPASSWORD).empty())
   {
     CLog::Log(LOGERROR, "Tried to start webserver with invalid configuration (authentication "
@@ -1001,22 +1093,26 @@ bool CNetworkServices::StartWebserver()
 
   std::string username;
   std::string password;
-  if (m_settings->GetBool(CSettings::SETTING_SERVICES_WEBSERVERAUTHENTICATION))
+  if (!local && m_settings->GetBool(CSettings::SETTING_SERVICES_WEBSERVERAUTHENTICATION))
   {
     username = m_settings->GetString(CSettings::SETTING_SERVICES_WEBSERVERUSERNAME);
     password = m_settings->GetString(CSettings::SETTING_SERVICES_WEBSERVERPASSWORD);
   }
 
-  if (!m_webserver.Start(webPort, username, password))
+  if (!m_webserver.Start(webPort, username, password, local,
+                         m_settings->GetBool(CSettings::SETTING_SERVICES_WEBSERVER)))
     return false;
 
 #if defined(HAVE_DVBRIDGE)
   const bool studioEnabled = m_settings->GetBool("dvbridge.studio");
-  const bool studioAllowed = studioEnabled && m_webserver.HasAuthenticatedListener();
+  const bool studioAllowed = studioEnabled &&
+      (local ? m_webserver.HasLocalStudioListener() : m_webserver.HasAuthenticatedListener());
   if (studioEnabled && !studioAllowed && !password.empty())
     CLog::Log(LOGWARNING, "CB1 Studio could not confirm the HTTP listener on port {}", webPort);
   CDVPlaybackModes::SetStudioLiveAccess(studioAllowed);
   CHTTPStudioHandler::SetOwnerAccess(studioAllowed);
+  if (local && !m_settings->GetBool(CSettings::SETTING_SERVICES_WEBSERVER))
+    return true;
 #endif
 #ifdef HAS_ZEROCONF
   std::vector<std::pair<std::string, std::string> > txt;

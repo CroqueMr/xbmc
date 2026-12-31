@@ -201,6 +201,10 @@ MHD_RESULT CWebServer::HandlePartialRequest(struct MHD_Connection* connection,
   *con_cls = nullptr;
 
   const bool studio = CHTTPStudioHandler::MatchesPath(request.pathUrl);
+#ifdef HAVE_DVBRIDGE
+  if (m_studioOnly && !studio)
+    return SendErrorResponse(request, MHD_HTTP_NOT_FOUND, request.method);
+#endif
   if (!studio && !IsAuthenticated(request))
     return AskForAuthentication(request);
 
@@ -1300,7 +1304,11 @@ std::string FormatStudioURL(const std::string& address,
 #endif
 } // namespace
 
-bool CWebServer::Start(uint16_t port, const std::string& username, const std::string& password)
+bool CWebServer::Start(uint16_t port,
+                       const std::string& username,
+                       const std::string& password,
+                       bool localStudio,
+                       bool kodiWeb)
 {
   SetCredentials(username, password);
   if (!m_running)
@@ -1310,6 +1318,9 @@ bool CWebServer::Start(uint16_t port, const std::string& username, const std::st
       std::unique_lock lock(m_critSection);
       m_studioListener4 = {};
       m_studioListener6 = {};
+      // A local CB1 listener must never turn on Kodi's HTTP API.
+      m_localStudio = localStudio && password.empty();
+      m_studioOnly = !kodiWeb;
     }
 #endif
     // use a new logger containing the port in the name
@@ -1398,11 +1409,12 @@ bool CWebServer::Stop()
 }
 
 #ifdef HAVE_DVBRIDGE
-int CWebServer::LoginStudio(std::string_view password, std::string& token)
+int CWebServer::LoginStudio(std::string_view password, std::string& token, bool local)
 {
   const auto epoch = CHTTPStudioHandler::AccessEpoch();
   std::unique_lock lock(m_critSection);
-  if (!m_authenticationRequired)
+  if (local != m_localStudio || (!local && !m_authenticationRequired) ||
+      (!m_studioListener4.port && !m_studioListener6.port))
     return MHD_HTTP_NOT_FOUND;
 
   const auto now = std::chrono::steady_clock::now();
@@ -1458,7 +1470,7 @@ bool CWebServer::HasStudioSession(const HTTPRequest& request) const
   const auto epoch = CHTTPStudioHandler::AccessEpoch();
   const auto now = std::chrono::steady_clock::now();
   std::unique_lock lock(m_critSection);
-  return m_authenticationRequired && std::ranges::any_of(m_studioSessions, [&](const auto& session) {
+  return (m_authenticationRequired || m_localStudio) && std::ranges::any_of(m_studioSessions, [&](const auto& session) {
     return session.epoch == epoch && session.expires > now && session.token == cookie;
   });
 }
@@ -1473,6 +1485,12 @@ void CWebServer::LogoutStudio(const HTTPRequest& request)
   std::erase_if(m_studioSessions, [&](const auto& session) { return session.token == cookie; });
 }
 
+bool CWebServer::HasLocalStudioListener() const
+{
+  std::unique_lock lock(m_critSection);
+  return m_localStudio && !m_authenticationRequired && (m_studioListener4.port || m_studioListener6.port);
+}
+
 bool CWebServer::HasAuthenticatedListener() const
 {
   std::unique_lock lock(m_critSection);
@@ -1484,7 +1502,7 @@ std::string CWebServer::AuthenticatedStudioURL(const std::string& address, bool 
   StudioListener listener4, listener6;
   {
     std::unique_lock lock(m_critSection);
-    if (!m_authenticationRequired)
+    if (!m_authenticationRequired && !m_localStudio)
       return {};
     listener4 = m_studioListener4;
     listener6 = m_studioListener6;

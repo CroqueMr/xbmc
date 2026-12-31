@@ -988,7 +988,10 @@ int CHTTPStudioHandler::Preflight(const HTTPRequest& request)
   return MHD_HTTP_NOT_FOUND;
 #else
   const auto settings=CServiceBroker::GetSettingsComponent()->GetSettings();
-  if (!settings->GetBool("dvbridge.studio") || !request.webserver->HasAuthenticatedListener())
+  const bool local = request.webserver->HasLocalStudioListener();
+  if (local && (!settings->GetBool("dvbridge.studiolocal") || !LocalRemotePeer(request)))
+    return MHD_HTTP_FORBIDDEN;
+  if (!settings->GetBool("dvbridge.studio") || (!local && !request.webserver->HasAuthenticatedListener()))
     return MHD_HTTP_NOT_FOUND;
   const auto& path = request.pathUrl;
   if (IsStudioAsset(path))
@@ -999,6 +1002,8 @@ int CHTTPStudioHandler::Preflight(const HTTPRequest& request)
     return MHD_HTTP_METHOD_NOT_ALLOWED;
   if (path == REMOTE_API && !LocalRemotePeer(request))
     return MHD_HTTP_FORBIDDEN;
+  if (path == REMOTE_API && !request.webserver->HasStudioSession(request))
+    return MHD_HTTP_UNAUTHORIZED;
   if (path == "/cb1/api" && !request.webserver->HasStudioSession(request) &&
       !request.webserver->IsAuthenticated(request, true))
     return MHD_HTTP_UNAUTHORIZED;
@@ -1058,14 +1063,19 @@ MHD_RESULT CHTTPStudioHandler::HandleRequest()
     try
     {
       const auto body = Json::parse(m_body);
-      if (!body.is_object() || body.size() != 1 || !body.contains("password") ||
-          !body["password"].is_string())
+      const bool local = body == Json{{"local", true}};
+      if (local && m_request.webserver->HasLocalStudioListener() &&
+          m_request.webserver->HasStudioSession(m_request))
+        return Reply(R"({"ok":true})", "application/json");
+      if (!local && (!body.is_object() || body.size() != 1 || !body.contains("password") ||
+                     !body["password"].is_string()))
         return Reply(Error("invalid-request").dump(), "application/json", MHD_HTTP_BAD_REQUEST);
-      const auto& password = body["password"].get_ref<const std::string&>();
-      if (password.empty() || password.size() > 1024)
+      const std::string_view password =
+          local ? std::string_view{} : body["password"].get_ref<const std::string&>();
+      if ((!local && password.empty()) || password.size() > 1024)
         return Reply(Error("invalid-password").dump(), "application/json", MHD_HTTP_UNAUTHORIZED);
       std::string token;
-      const int login = m_request.webserver->LoginStudio(password, token);
+      const int login = m_request.webserver->LoginStudio(password, token, local);
       if (login != MHD_HTTP_OK)
         return Reply(Error(login == MHD_HTTP_TOO_MANY_REQUESTS ? "login-limited" : "invalid-password").dump(),
                      "application/json", login);
@@ -1155,6 +1165,11 @@ MHD_RESULT CHTTPStudioHandler::HandleRequest()
   }
   if (asset=="index.html" || asset=="remote.html")
   {
+    if (m_request.webserver->HasLocalStudioListener())
+    {
+      if (const auto i = content.find("<html "); i != std::string::npos)
+        content.insert(i + 6, "data-local-studio=\"true\" ");
+    }
     constexpr std::string_view fallback="data-kodi-language=\"en_gb\"";
     if (const auto i=content.find(fallback); i!=std::string::npos)
       content.replace(i, fallback.size(), "data-kodi-language=\""+StudioLanguage()+"\"");

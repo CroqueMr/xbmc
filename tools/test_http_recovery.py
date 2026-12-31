@@ -247,12 +247,13 @@ struct CSettings {
   static constexpr auto SETTING_SERVICES_WEBSERVER="server";
   static constexpr auto SETTING_SERVICES_WEBSERVERAUTHENTICATION="auth";
   static constexpr auto SETTING_SERVICES_WEBSERVERPASSWORD="password";
-  bool server=true, auth=true, studio=true;
+  bool server=true, auth=true, studio=true, local=false;
   std::string password="saved";
   int writes=0;
   bool GetBool(std::string id) const {
     if (id=="server") return server;
     if (id=="auth") return auth;
+    if (id=="dvbridge.studiolocal") return local;
     assert(id=="dvbridge.studio"); return studio;
   }
   std::string GetString(std::string id) const { assert(id=="password"); return password; }
@@ -272,12 +273,28 @@ struct CGUIDialogKaiToast {
   static inline std::string last;
   static void QueueNotification(int, std::string, std::string reason) { last=reason; }
 };
-''' + function(path, 'int MissingStudioRequirement(') + '\n' +
+''' + function(path, 'bool LocalStudio(') + '\n' +
+            function(path, 'int MissingStudioRequirement(') + '\n' +
             function(path, 'void SyncStudioSettings(') + r'''
 int main() {
   CSettings s;
   SyncStudioSettings(s);
   assert(s.studio && !s.writes && CGUIDialogKaiToast::last.empty());
+  s.local=true;
+  assert(!LocalStudio(s));
+  s.server=false;
+  assert(!LocalStudio(s));
+  s.password.clear();
+  assert(LocalStudio(s));
+  SyncStudioSettings(s);
+  assert(s.studio && !s.writes && !s.server);
+  s.server=true;
+  s.auth=false;
+  SyncStudioSettings(s);
+  assert(LocalStudio(s) && s.studio && !s.writes);
+  s.auth=true;
+  SyncStudioSettings(s);
+  assert(!LocalStudio(s) && !s.studio && s.writes==1);
   for (int missing : {1052, 263, 42708}) {
     s={};
     if (missing==1052) s.auth=false;

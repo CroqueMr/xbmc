@@ -394,6 +394,7 @@ bool CSettings::Load(const TiXmlElement* root, bool& updated)
 #ifdef HAVE_DVBRIDGE
   std::unique_ptr<TiXmlElement> migrated;
   bool hasHDR10PlusPreference = false;
+  bool hasL5Policy = false;
   bool hasSDRPreference = false;
   bool hasProcessingPreference=false,legacyProcessing=false;
   for (const auto* setting = root->FirstChildElement("setting"); setting;
@@ -402,6 +403,7 @@ bool CSettings::Load(const TiXmlElement* root, bool& updated)
     const char* id = setting->Attribute("id");
     if (!id) continue;
     hasHDR10PlusPreference |= std::string_view(id) == "dvbridge.hdr10plussource";
+    hasL5Policy |= std::string_view(id) == "dvbridge.l5policy";
     hasSDRPreference |= std::string_view(id) == "dvbridge.sdrpreset";
     hasProcessingPreference |= std::string_view(id)=="dvbridge.processingtweaks";
     legacyProcessing |= std::string_view(id).starts_with("dvbridge.") ||
@@ -414,6 +416,16 @@ bool CSettings::Load(const TiXmlElement* root, bool& updated)
     const char* id = setting->Attribute("id");
     const char* value = setting->GetText();
     if (!id || !value) continue;
+    if (!hasL5Policy && std::string_view(id) == "dvbridge.disablel5" &&
+        std::string_view(value) == "true")
+    {
+      if (!migrated) migrated.reset(root->Clone()->ToElement());
+      auto* policy = new TiXmlElement("setting");
+      policy->SetAttribute("id", "dvbridge.l5policy");
+      policy->LinkEndChild(new TiXmlText("2"));
+      migrated->LinkEndChild(policy);
+      hasL5Policy = true;
+    }
     const bool legacyHDR10Plus = std::string_view(id) == "dvbridge.hdr10source" &&
                                std::string_view(value) == "3";
     const bool retiredHDR10 = std::string_view(id) == "dvbridge.hdr10source" &&

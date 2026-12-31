@@ -27941,12 +27941,12 @@ msgstr ""
 
 #. CB1 Studio
 msgctxt "#42707"
-msgid "Studio requires a password. Anyone on the local network can use Remote without one, including LG TV controls if enabled."
+msgid "One optional password protects both apps. Without it, anyone on your local network can change settings, control playback and use LG TV controls if enabled."
 msgstr ""
 
 #. CB1 Studio
 msgctxt "#42708"
-msgid "Set a password for CB1 Studio."
+msgid "Set a password for CB1 Studio & Remote."
 msgstr ""
 
 #. CB1 Studio
@@ -27986,7 +27986,7 @@ msgstr ""
 
 #. CB1 Studio
 msgctxt "#42716"
-msgid "CB1 Studio uses the Kodi web server password. Other clients may need to sign in again. Continue?"
+msgid "CB1 Studio & Remote use the Kodi web server password. Other clients may need to sign in again. Continue?"
 msgstr ""
 
 #. CB1 Studio
@@ -29572,7 +29572,19 @@ msgid "Disable L5 metadata"
 msgstr ""
 
 msgctxt "#43927"
-msgid "Set Dolby Vision active area offsets to zero on all circuits."
+msgid "Choose when to zero the Dolby Vision TV-led L5 margins. With subtitles, the margins stay at zero between lines."
+msgstr ""
+
+msgctxt "#43928"
+msgid "Only with subtitles"
+msgstr ""
+
+msgctxt "#43929"
+msgid "Off"
+msgstr ""
+
+msgctxt "#43930"
+msgid "Always"
 msgstr ""
 
 msgctxt "#44800"
