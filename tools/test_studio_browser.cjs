@@ -337,7 +337,7 @@ test('LG discovery is optional and a manual LAN address survives failed pairing'
     document.querySelector('dialog section').clientWidth), true);
 });
 
-test('Studio and Remote follow the Kodi palette without mouse highlights on Studio tabs', async t => {
+test('Studio and Remote follow the Kodi palette and Studio tab hover changes only inactive text', async t => {
   const cases = [
     ['Vert', '#72e79d', '#72e79d', '#344655'],
     ['Ink', '#e4e9f1', '#8aaaca', '#29435f'],
@@ -361,7 +361,13 @@ test('Studio and Remote follow the Kodi palette without mouse highlights on Stud
         if (selected) assert.deepEqual(normal.slice(0,2), [rgb(accent), rgb(accent)]);
         assert.deepEqual(normal.slice(2), ['rgba(0, 0, 0, 0)', 'none']);
         await button.hover();
-        assert.deepEqual(await button.evaluate(readTab), normal);
+        const hovered = await button.evaluate(readTab);
+        if (selected) assert.deepEqual(hovered, normal);
+        else {
+          const text = await button.evaluate(el => getComputedStyle(el).getPropertyValue('--text').trim());
+          assert.notEqual(hovered[0], normal[0]);
+          assert.deepEqual(hovered, [rgb(text), ...normal.slice(1)]);
+        }
       };
       await checkTab('[data-tab=tone]', true);
       await checkTab('[data-tab=color]', false);

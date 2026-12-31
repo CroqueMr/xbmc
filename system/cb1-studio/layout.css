@@ -1118,6 +1118,7 @@ body.editing #studio-shell #main{height:100%}
   border-radius:0;background:none;padding:9px 0 12px;border-bottom:3px solid transparent
 }
 #omniphony .om-tabs button[aria-pressed=true]{color:var(--hi);border-color:currentColor}
+:is(#omniphony .om-tabs,#editor .tabs,#editor .scope-tabs) button:enabled:hover:not([aria-pressed=true],[aria-selected=true]){color:var(--text)}
 #audio-render{
   --mode-ink:color-mix(in srgb,var(--scope-input) 68%,var(--text));
   --mode-on:color-mix(in srgb,var(--active) 85%,var(--scope-input));
