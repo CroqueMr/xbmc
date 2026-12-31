@@ -189,7 +189,8 @@ public:
   bool HDR10AISourceHLG() const { return m_sourceHLG; }
   FrameStatus PrepareHDR10AIFrame(const Layer& base, dvbridge_geometry geometry,
       const DVBRIDGE::OutputPreferences& preferences, const cb1_ai_result& prediction,
-      dvbridge_policy policy, bool allowAsync = false, bool allowPacked = false);
+      dvbridge_policy policy, bool allowAsync = false, bool allowPacked = false,
+      bool allowFittedPacked = false);
 #endif
   FrameStatus PrepareFrame(const Layer& base, const Layer* enhancement,
                            const CDVMetadataBuffer& metadata, dvbridge_geometry geometry,
