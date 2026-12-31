@@ -343,7 +343,7 @@ test('Studio and Remote follow the Kodi palette and Studio tab hover changes onl
     ['Ink', '#e4e9f1', '#8aaaca', '#29435f'],
     ['Altair', '#d9b778', '#d9b778', '#293f5f'],
     ['Frost', '#71e7d2', '#8cb4e1', '#234969'],
-    ['Boreal', '#65e8c9', '#65e8c9', '#114d49']
+    ['Boreal', '#65e8c9', '#65e8c9', '#17546a']
   ];
   for (const [id, [name, accent, track, focus]] of cases.entries()) {
     await t.test(name, async t => {

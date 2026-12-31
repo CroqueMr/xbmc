@@ -24,7 +24,7 @@
   --back:linear-gradient(155deg,#0d2340,#061328 44%,#040b1b 93%);
 }
 :root[data-palette=Boreal] {
-  --nav:#0e2232;--bg:#040f21;--bar:#081b35;--panel:#0b2138;--active:#103b3b;--focus:#114d49;--surface-top:#1c415a;
+  --nav:#0e2232;--bg:#040f21;--bar:#081b35;--panel:#0b2138;--active:#18374c;--focus:#17546a;--surface-top:#1c415a;
   --text:#e1edfa;--muted:#98c5e1;--green:#65e8c9;--scope-input:#83b6ff;--track:var(--green);--filter-rail-color:#65e8c9aa;
   --dtm:#8af5ac;--dtm-start:#83b6ff;--dtm-mid:#50e6c6;--dtm-wash:#42cfc8;
   --back:radial-gradient(ellipse at 96% 0%,#103e3e,transparent 50%),linear-gradient(135deg,#11335a,#081b35 42%,#040f21 95%);
@@ -43,7 +43,7 @@
   color:var(--text);background:var(--bg);
   scrollbar-color:color-mix(in srgb,var(--muted) 45%,transparent) transparent;
 }
-:root[data-palette=Altair] {--highlight:color-mix(in srgb,#b7d6f5 10%,transparent)}
+:root:is([data-palette=Altair],[data-palette=Boreal]) {--highlight:color-mix(in srgb,var(--scope-input) 10%,transparent)}
 :root[data-palette=Ink] {--primary-hover:#d3e6fb}
 option,optgroup {color:var(--text);background:var(--panel)}
 ::selection {background:var(--focus);color:var(--text)}
