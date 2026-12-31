@@ -104,8 +104,7 @@ body.editing #studio-shell #main{height:100%}
 #curve-graph #curve-spectrum stop:last-child{stop-color:var(--dtm)}
 :root:is([data-palette=Frost],[data-palette=Boreal]) #editor .dynamic-graph #curve-graph .curve-line{stroke:url(#curve-spectrum)}
 #editor .dynamic-graph #curve-graph #curve-wash stop{stop-color:var(--dtm-wash,var(--dynamic-blue))}
-:root[data-palette=Boreal] #editor :is(.dynamic-base,#timeline){--rail-spectrum:linear-gradient(90deg,#7fadff,#48dece 65%,#8af5ac)}
-:root[data-palette=Frost] #editor .dynamic-base{--rail-fill:var(--track)}
+:root:is([data-palette=Altair],[data-palette=Boreal],[data-palette=Frost]) #editor .dynamic-base{--rail-fill:var(--track)}
 #main #editor{row-gap:0}
 @media(min-width:901px){
   #editor .editor-grid{margin-top:14px}
@@ -160,7 +159,7 @@ body.editing #studio-shell #main{height:100%}
   border-radius:12px;font-size:1rem;white-space:normal;text-align:start;border:0}
 #editor #base-curve-options .dynamic-base-group{grid-column:1/-1;color:var(--dynamic-blue)}
 #editor #base-curve-options [aria-selected=true]{background:var(--highlight)}
-#editor #base-curve-options .dynamic-base-option[aria-selected=true]{background:#a9d7f318;color:var(--dynamic-blue)}
+#editor #base-curve-options .dynamic-base-option[aria-selected=true]{background:var(--highlight);color:var(--dynamic-blue)}
 #editor #base-curve-options .dynamic-base-option svg,.dynamic-base #base-compressor-icon svg{color:var(--dynamic-blue)}
 #mobile-views,#profile-more{display:none}
 #profile-options:not([popover]){display:contents}
@@ -572,16 +571,15 @@ body.editing #studio-shell #main{height:100%}
 #editor .tone-controls .tonal-actions{margin:0;position:relative;display:flex;align-items:center;padding:0 0 0 var(--indent);min-height:48px}
 #editor .tonal-actions::before{content:"";position:absolute;inset:0 auto 50% var(--joint);
   width:calc(var(--indent) - var(--joint) - 7px);border:solid var(--wire);border-width:0 0 1px 1px;border-bottom-left-radius:var(--elbow)}
-#editor :is(.tonal-row,#dynamic-expansion-controls) input.switch{width:39px;height:23px;border:none;background:var(--focus)}
-#editor :is(.tonal-row,#dynamic-expansion-controls) input.switch:checked{background:var(--green)}
+#editor :is(.tonal-row,#dynamic-expansion-controls) input.switch{width:39px;height:23px;border:none}
 #editor :is(.tonal-row,#dynamic-expansion-controls) input.switch::after{width:17px;height:17px;top:3px;left:3px}
-#editor :is(.tonal-row,#dynamic-expansion-controls) input.switch:checked::after{left:19px;background:var(--bar)}
+#editor :is(.tonal-row,#dynamic-expansion-controls) input.switch:checked::after{left:19px}
 #editor .dynamic-base{--rail-fill:var(--dynamic-blue)}
 #editor input[type=range]{--fill:var(--rail-fill,var(--track,var(--green)))}
 #editor :is(.compressor-field,.tweak-track,.tonal-slider) input[type=range],#editor #timeline{
   appearance:none;background:transparent;border:0;cursor:pointer;min-width:0;padding:0}
 #editor :is(.compressor-field,.tweak-track,.tonal-slider) input[type=range]::-webkit-slider-runnable-track,#editor #timeline::-webkit-slider-runnable-track{
-  height:4px;border-radius:4px;background:var(--chapters,none),var(--rail-spectrum,linear-gradient(var(--fill),var(--fill))) left center/var(--progress) 100% no-repeat,var(--active)}
+  height:4px;border-radius:4px;background:var(--chapters,none),linear-gradient(var(--fill),var(--fill)) left center/var(--progress) 100% no-repeat,var(--active)}
 #editor :is(.compressor-field,.tweak-track,.tonal-slider) input[type=range]::-webkit-slider-thumb,#editor #timeline::-webkit-slider-thumb{
   appearance:none;width:15px;height:15px;border-radius:50%;background:var(--text);margin-top:-5.5px}
 #editor #timeline{--playhead:var(--green)}
@@ -589,7 +587,7 @@ body.editing #studio-shell #main{height:100%}
 #editor #timeline::-webkit-slider-thumb{background:var(--playhead);width:17px;height:17px;margin-top:-6.5px}
 #editor #timeline::-moz-range-thumb{background:var(--playhead);border:0;width:17px;height:17px}
 #editor :is(.compressor-field,.tweak-track,.tonal-slider) input[type=range]::-moz-range-track,#editor #timeline::-moz-range-track{
-  height:4px;border-radius:4px;background:var(--chapters,none),var(--rail-spectrum,linear-gradient(var(--fill),var(--fill))) left center/var(--progress) 100% no-repeat,var(--active)}
+  height:4px;border-radius:4px;background:var(--chapters,none),linear-gradient(var(--fill),var(--fill)) left center/var(--progress) 100% no-repeat,var(--active)}
 #editor :is(.compressor-field,.tweak-track,.tonal-slider) input[type=range]::-moz-range-thumb{background:var(--text);border:0}
 @media(max-width:620px),(min-width:901px) and (max-width:1139px){
   #tone-controls{--indent:31px;--joint:10px}
@@ -608,7 +606,7 @@ body.editing #studio-shell #main{height:100%}
 #editor .editor-actions #save-profile::after{content:none}
 #editor .tabs{gap:clamp(28px,3vw,52px);padding-bottom:0}
 #editor .tabs button{padding-inline:0;border-bottom:2px solid transparent;min-height:54px;font-size:.97rem;flex:none}
-#editor .tabs button[aria-selected=true]{color:var(--nav-focus,var(--green));border-bottom-color:currentColor}
+#editor .tabs button[aria-selected=true]{color:var(--green);border-bottom-color:currentColor}
 #editor .editor-grid .editor-work{padding-top:0}
 #editor .editor-grid #graph-panel{margin:0;padding:0;gap:0}
 #editor #graph-panel .panel-heading{min-height:42px;padding:0;margin:0}
@@ -740,7 +738,7 @@ body.editing #studio-shell #main{height:100%}
   #editor .editor-grid #video-analyzer:not(.detached){max-height:58dvh;padding-inline:max(5vw,calc((100vw - 634px)/2))}
   #editor .scope-tabs{display:flex;justify-content:space-between;gap:6px}
   #editor .scope-tabs button{font-size:.8rem;border:0;background:transparent;color:var(--muted);padding:0;min-height:38px;border-radius:0}
-  #editor .scope-tabs button[aria-pressed=true]{color:var(--nav-focus,var(--green));box-shadow:inset 0 -2px currentColor}
+  #editor .scope-tabs button[aria-pressed=true]{color:var(--green);box-shadow:inset 0 -2px currentColor}
   #editor #analyzer-body .analyzer-chart-list{display:block}
   #editor #analyzer-body .analyzer-chart header h3:not(:has(small)),
   #editor #analyzer-body .analyzer-chart header h3>span{display:none}
@@ -891,7 +889,7 @@ body.editing #studio-shell #main{height:100%}
 
 
 :root[data-palette=Ink] :is(#studio-shell,#studio-header){
-  --studio-button:#18324f;--studio-button-hover:#23486e;--active:#1b3958;--focus:#21517b;
+  --studio-button:#18324f;--studio-button-hover:var(--focus);
 }
 :root[data-palette] #editor #base-curve-options[popover]{background:var(--surface)}
 :root[data-palette]:not([data-palette=Vert]) #editor :is(select,input,button):focus-visible{outline-color:var(--track)}
@@ -899,7 +897,7 @@ body.editing #studio-shell #main{height:100%}
 :root[data-palette] :is(#studio-sidebar,#space-menu) [aria-current]{background:var(--focus)}
 :root[data-palette=Vert] #editor #curve-wash stop:first-child{stop-opacity:.13}
 :root[data-palette=Vert] #editor #curve-wash stop:last-child{stop-opacity:.008}
-[data-palette=Altair] :is(#studio-header .brand span,#playback-active,#studio-sidebar [aria-current],#space-menu [aria-current]){color:#ebc887}
+[data-palette=Altair] :is(#studio-header .brand span,#playback-active,#studio-sidebar [aria-current],#space-menu [aria-current]){color:var(--accent)}
 
 /* Keep the curve and the player still while the adjustment stack grows. */
 #editor .editor-grid .editor-work .tone-controls {
@@ -1060,7 +1058,7 @@ body.editing #studio-shell #main{height:100%}
 #studio-shell {
   --rail:color-mix(in srgb,var(--muted) 15%,var(--bg));
   --rail-edge:color-mix(in srgb,var(--muted) 26%,var(--bg));
-  --rail-selection:color-mix(in srgb,var(--active) 70%,var(--muted));
+  --rail-selection:var(--focus);
 }
 #editor .segmented:not(:where(.input-peak-mode,#compare-reference-menu *)),#editor .mobile-view-segments,#omniphony .om-seg{
   background:var(--rail);box-shadow:inset 0 0 0 1px var(--rail-edge)
@@ -1072,7 +1070,7 @@ body.editing #studio-shell #main{height:100%}
   #editor .segmented button[aria-pressed=true]{background:var(--rail-selection)}
 }
 #omniphony{
-  --hi:var(--nav-focus,var(--green));--om-gap:clamp(18px,4.7vw,100px);
+  --hi:var(--green);--om-gap:clamp(18px,4.7vw,100px);
   --om-row:clamp(53px,6.35dvh,68px);
   padding-block:clamp(8px,2dvh,26px) 20px;display:block;min-width:0;
   font-variant-numeric:tabular-nums;color:var(--text)
@@ -1104,7 +1102,7 @@ body.editing #studio-shell #main{height:100%}
   color:var(--hi);background:var(--studio-button,#ffffff0b);border-color:transparent
 }
 #omniphony button.om-main{background:var(--active);padding-inline:22px}
-#omniphony button:enabled:hover{background:var(--studio-button-hover,#ffffff12);color:var(--text)}
+#omniphony button:enabled:hover:not(:where(.om-tabs button)){background:var(--studio-button-hover,#ffffff12);color:var(--text)}
 #omniphony button:focus-visible,#omniphony select:focus-visible{outline:2px solid var(--hi);outline-offset:1px}
 #omniphony select,#omniphony input[type=number]{
   min-width:0;max-width:100%;min-height:39px;font-size:15px;font-weight:550;
@@ -1129,7 +1127,6 @@ body.editing #studio-shell #main{height:100%}
   border-radius:0;background:none;padding:9px 0 12px;border-bottom:3px solid transparent
 }
 #omniphony .om-tabs button[aria-pressed=true]{color:var(--hi);border-color:currentColor}
-#omniphony .om-tabs button:hover{color:var(--text)}
 #omniphony .om-choice{padding-block:clamp(12px,2.1dvh,25px);border-bottom:1px solid var(--line)}
 #omniphony .om-choice small{display:block;margin-top:3px}
 #omniphony .om-modes{width:clamp(620px,54%,960px)}
@@ -1332,7 +1329,6 @@ body.editing #studio-shell #main{height:100%}
   #omniphony #audio-objects{padding-block:5px}
   #omniphony .om-processing dl{font-size:13px}
 }
-#omniphony .om-tabs button:hover[aria-pressed=true]{color:var(--hi)}
 #omniphony .om-seg button:hover[aria-pressed=true]{color:var(--hi)}
 #omniphony button.om-tool[aria-expanded=true]{color:var(--hi)}
 #omniphony #audio-options .om-main{background:var(--hi);color:var(--bg)}

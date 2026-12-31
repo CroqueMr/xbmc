@@ -11,7 +11,7 @@ let browser;
 before(async () => { browser = await chromium.launch({executablePath: process.env.CHROMIUM_PATH}); });
 after(async () => { await browser?.close(); });
 
-async function fixture(t) {
+async function fixture(t, {palette = 1, omniphony = false} = {}) {
   const page = await browser.newPage({viewport: {width: 1366, height: 768}});
   page.setDefaultTimeout(7000);
   const errors = [];
@@ -44,7 +44,7 @@ async function fixture(t) {
     const playback = {generation: '8', revision: '6', circuit: circuit.key, state: 'presented',
       effectiveId: '0', effectiveProfileRevision: '0'};
     switch (key) {
-      case 'studioState': return ok({enabled: true, player, playback, observation: playback,
+      case 'studioState': return ok({enabled: true, palette, omniphony, player, playback, observation: playback,
         target: {available: true, circuit: circuit.key, peak: 1000, white: 100, black: 0.005, route: 3}});
       case 'catalogue': return ok({profiles: [profile], circuits: [circuit],
         assignments: {[circuit.key]: profile.id}, descriptors: {
@@ -59,7 +59,7 @@ async function fixture(t) {
       case 'circuitChoices': return ok({...playback, serial: player.serial, source: circuit.source,
         output: 'Dolby Vision', current: 1,
         options: [{value: 1, label: circuit.label, circuit: circuit.key, enabled: true}]});
-      case 'remoteState': return ok({player, volume: 40, muted: false, passthrough: false});
+      case 'remoteState': return ok({palette, player, volume: 40, muted: false, passthrough: false});
       case 'library':
         if (kind === 'continue') return ok({items: [
           {kind:'episode', show:'A show', item:7, title:'Pilot', season:1, episode:1, resume:321, duration:1800}]});
@@ -335,6 +335,53 @@ test('LG discovery is optional and a manual LAN address survives failed pairing'
   assert.equal(await field.inputValue(), '172.16.0.35');
   assert.equal(await page.evaluate(() => document.querySelector('dialog section').scrollWidth <=
     document.querySelector('dialog section').clientWidth), true);
+});
+
+test('Studio and Remote follow the Kodi palette without mouse highlights on Studio tabs', async t => {
+  const cases = [
+    ['Vert', '#72e79d', '#72e79d', '#344655'],
+    ['Ink', '#e4e9f1', '#8aaaca', '#29435f'],
+    ['Altair', '#d9b778', '#d9b778', '#4d402d'],
+    ['Frost', '#71e7d2', '#8cb4e1', '#234969'],
+    ['Boreal', '#65e8c9', '#65e8c9', '#114d49']
+  ];
+  for (const [id, [name, accent, track, focus]] of cases.entries()) {
+    await t.test(name, async t => {
+      const {page} = await fixture(t, {palette: id, omniphony: true});
+      const rgb = hex => 'rgb(' + hex.slice(1).match(/../g).map(pair => parseInt(pair,16)).join(', ') + ')';
+      await page.goto(studio);
+      await page.waitForSelector('#profile-name');
+      const readTab = el => {
+        const s = getComputedStyle(el);
+        return [s.color, s.borderBottomColor, s.backgroundColor, s.boxShadow];
+      };
+      const checkTab = async (selector, selected) => {
+        const button = page.locator(selector);
+        const normal = await button.evaluate(readTab);
+        if (selected) assert.deepEqual(normal.slice(0,2), [rgb(accent), rgb(accent)]);
+        assert.deepEqual(normal.slice(2), ['rgba(0, 0, 0, 0)', 'none']);
+        await button.hover();
+        assert.deepEqual(await button.evaluate(readTab), normal);
+      };
+      await checkTab('[data-tab=tone]', true);
+      await checkTab('[data-tab=color]', false);
+      await page.click('#studio-navigation');
+      assert.equal(await page.locator('#enabled:checked').evaluate(el => getComputedStyle(el).backgroundColor), rgb(track));
+      await page.click('[data-page=omniphony]');
+      await checkTab('[data-otab="0"]', true);
+      await checkTab('[data-otab="1"]', false);
+      await page.setViewportSize({width:390,height:844});
+      await page.goto(studio+'remote/');
+      await page.waitForSelector('main [data-do=toggle]');
+      assert.equal(await page.locator('main .timeline .line').evaluate(el =>
+        getComputedStyle(el).getPropertyValue('--fill').trim()), track);
+      const quick = page.locator('main .tools [data-do=quick]');
+      await quick.hover();
+      assert.equal(await quick.evaluate(el => getComputedStyle(el).backgroundColor), rgb(focus));
+      if (name === 'Altair' || name === 'Boreal')
+        assert.equal(await quick.locator('svg').evaluate(el => getComputedStyle(el).color), rgb(accent));
+    });
+  }
 });
 
 test('Responsive Studio preserves all tabs and puts the analyzer at the bottom', async t => {
