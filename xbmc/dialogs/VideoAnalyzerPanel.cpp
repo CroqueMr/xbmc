@@ -147,12 +147,13 @@ struct Panel
     return static_cast<int>(std::ceil(measure.GetTextWidth()));
   }
 
-  void Legend(int x, int y, const std::string& caption, Colour colour, const char* font)
+  void Legend(int x, int y, const std::string& caption, Colour colour, const char* font,
+              Colour textColour = 0)
   {
     const int end = x - TextWidth(caption, font) - 9;
     for (int j = -1; j <= 1; ++j)
       Line(end - 21, y + j, end, y + j, colour);
-    LabelAt(x, y, caption, colour, XBFONT_RIGHT, font);
+    LabelAt(x, y, caption, textColour ? textColour : colour, XBFONT_RIGHT, font);
   }
 
   void Grid(const Box& box, int y, const std::string& caption)
@@ -1105,70 +1106,102 @@ void Panel::Audio(const KODI::AUDIO::OMNIPHONY::Snapshot& scene,
   const Room room{*this, big, wide ? 33 : 0, accent};
   if (big && audioView == 2)
   {
-    constexpr int mid = 580, last = 1160;
+    constexpr int mid = 562, last = 1180;
+    constexpr Colour mint = 0xff62e3cf, ice = 0xff9fceff, rail = 0xff233549;
     const bool stereo = signal.stereoMix && scene.stereo && scene.stereo->blocks.load();
     const auto db = [](float number) { return StringUtils::Format("{:.1f} dB", number); };
+    const auto reading = [&](int x, unsigned label, const std::string& number,
+                             const char* unit, Colour colour)
+    {
+      LabelAt(x, 190, Text(label));
+      LabelAt(x, 234, number, colour, 0, "CB1.ObjectCount");
+      if (number != "—")
+        LabelAt(x + TextWidth(number, "CB1.ObjectCount") + 11, 242, unit);
+    };
     const auto metric = [&](int x, int end, int y, const std::string& label, const std::string& data)
     {
       LabelAt(x, y, label);
       LabelAt(end, y, data, white, XBFONT_RIGHT);
     };
-    Line(mid - 35, 115, mid - 35, bottom, grid);
-    Line(last - 35, 115, last - 35, bottom, grid);
+    Line(mid - 35, 120, mid - 35, bottom, 0xff26394b);
+    Line(last - 35, 120, last - 35, bottom, 0xff26394b);
     section(40, head, Text(44845));
-    LabelAt(40, 199, Text(44846));
-    LabelAt(280, 199, Text(44847));
-    Title(40, 249, db(scene.gain.master));
-    Title(280, 249, scene.gainValid ? db(scene.effective) : "—", accent);
-    Line(40, 282, mid-70, 282, grid);
+    reading(40, 44846, StringUtils::FormatNumber(scene.gain.master), "dB", white);
+    reading(279, 44847, scene.gainValid ? StringUtils::FormatNumber(scene.effective) : "—",
+            "dB", mint);
+    Line(40, 278, mid - 70, 278, grid);
     const auto detail = [&](int y, const std::string& label, const std::string& data)
     {
-      metric(40,mid-70,y,label,data);
+      LabelAt(40, y, label, muted, 0, "CB1.InfoBody");
+      LabelAt(mid - 70, y, data, white, XBFONT_RIGHT, "CB1.InfoBody");
     };
-    detail(325, Text(44849), scene.gainValid ? db(std::min(0.f, scene.effective-scene.gain.master)) : "—");
-    detail(382, Text(44850), scene.gain.automatic ? db(scene.gain.ceiling) + "FS" : "—");
-    detail(439, "DialNorm", scene.dialnorm != INT32_MIN ? db(scene.correctionDb) : "—");
-    detail(496, "DRC", scene.dolby && scene.drc ?
-        Text(scene.drc==2 ? 44855 : 44854) + StringUtils::Format(" · {:.0f}%",scene.weight) : "—");
+    detail(321, Text(44849), scene.gainValid ? db(std::min(0.f, scene.effective - scene.gain.master)) : "—");
+    detail(381, Text(44850), scene.gain.automatic ? db(scene.gain.ceiling) + "FS" : "—");
+    detail(441, "DialNorm", scene.dialnorm != INT32_MIN ? db(scene.correctionDb) : "—");
+    detail(501, "DRC", scene.dolby && scene.drc ?
+        Text(scene.drc == 2 ? 44855 : 44854) + StringUtils::Format(" · {:.0f}%", scene.weight) : "—");
     if (stereo)
-      detail(553,Text(44853),db(signal.centre));
+      detail(561, Text(44853), db(signal.centre));
     else
-      detail(553,Text(44831),scene.correction ? Text(44856) : "—");
+      detail(561, Text(44831), scene.correction ? Text(44856) : "—");
 
-    section(mid,head,stereo ? "PCM 2.0" : Text(44851));
-    const auto peak = history.points.empty() ? 0.f : history.points.back().mixPeak;
-    LabelAt(mid,199,Text(44815));
-    LabelAt(mid+250,199,Text(44848));
-    Title(mid,249,value(peak)+" dBFS");
-    Title(mid+250,249,peak>0 ? db(-20.f * std::log10(peak)) : "—", 0xff52e9cd);
-    const int length = last-160-mid;
-    for (int level = -60; level <= 0; level+=12)
-      LabelAt(mid+64+length*(level+60)/60,306,std::to_string(level),muted,XBFONT_CENTER_X,"CB1.InfoBodyCompact");
+    section(mid, head, stereo ? "PCM 2.0" : Text(44851));
+    const float peak = history.points.empty() ? 0.f : history.points.back().mixPeak;
+    reading(mid, 44815, value(peak), "dBFS", white);
+    reading(mid + 290, 44848, peak > 0 ? StringUtils::FormatNumber(-20.f * std::log10(peak)) : "—",
+            "dB", peak > 1.f ? 0xffff948d : mint);
+    constexpr int meterLeft = mid + 64, valueRight = last - 70;
+    constexpr int length = valueRight - 96 - meterLeft;
     const unsigned size = stereo ? 2 : std::min(scene.channels, 8u);
-    for (unsigned i=0;i<size;++i)
+    const int spacing = size <= 2 ? 96 : size > 6 ? 35 : 48;
+    for (int step = 0; step <= 5; ++step)
     {
-      const int y = 352 + i * (size>6 ? 34 : 45);
+      const int x = meterLeft + length * step / 5;
+      LabelAt(x, 296, std::to_string(-60 + step * 12), muted, XBFONT_CENTER_X, "CB1.InfoBodyCompact");
+      Line(x, 314, x, size <= 2 ? 455 : 590, 0xff1a2c3d);
+    }
+    LabelAt(valueRight, 296, "dBFS", muted, XBFONT_RIGHT, "CB1.InfoBodyCompact");
+    const auto meterColour = [](float t)
+    {
+      if (t < .78f)
+        return Mix(0x64b9ec, 0x63e6cb, t / .78f);
+      if (t < .94f)
+        return Mix(0x63e6cb, 0xffcf77, (t - .78f) / .16f);
+      return Mix(0xffcf77, 0xff8a82, (t - .94f) / .06f);
+    };
+    for (unsigned i = 0; i < size; ++i)
+    {
+      const int y = 336 + i * spacing;
       const float amp = stereo ? scene.stereo->channel[i].peak.load() : scene.levels[i];
-      LabelAt(mid,y,stereo || headphones ? Text(44837+i) : channels[scene.labels[i]],white);
-      const int end = static_cast<int>(bar(amp)*length);
-      for (int dx=0;dx<length;++dx)
+      const float held = stereo ? history.mixPeaks[i].value : history.peaks[i].value;
+      LabelAt(mid, y, stereo || headphones ? Text(44837 + i) : channels[scene.labels[i]], white);
+      const int end = std::lround(bar(amp) * length);
+      const int tick = std::lround(bar(held) * length);
+      for (int dx = 0; dx < length; ++dx)
       {
-        const int x=mid+64+dx;
-        Line(x,y-5,x,y+5,dx<end ? gradient(float(dx)/length,true) : grid);
+        const int x = meterLeft + dx;
+        const int edge = std::min(dx, length - 1 - dx);
+        const int radius = edge == 0 ? 2 : edge == 1 ? 4 : 5;
+        Line(x, y - radius, x, y + radius, dx < end ? meterColour(float(dx) / length) : rail);
       }
-      LabelAt(last-61,y,value(amp),white,XBFONT_RIGHT);
+      if (tick > end)
+      {
+        Line(meterLeft + tick - 1, y - 7, meterLeft + tick - 1, y + 7, white);
+        Line(meterLeft + tick, y - 7, meterLeft + tick, y + 7, white);
+      }
+      LabelAt(valueRight, y, value(amp), white, XBFONT_RIGHT, "CB1.InfoBody");
     }
     if (stereo)
-      metric(mid,last-70,500,Text(44857),"5.1  ›  2.0");
-    section(last,head,"10 s");
-    LabelAt(width-180,head,Text(44815),accent,XBFONT_RIGHT);
-    LabelAt(width-40,head,"RMS",0xff52e9cd,XBFONT_RIGHT);
-    const Box chart{last+43,188,width-44,374};
+      metric(mid, valueRight, 500, Text(44857), "5.1  ›  2.0");
+    section(last, head, "10 s");
+    Legend(width - 157, head, Text(44815), ice, "CB1.InfoLeadCompact", white);
+    Legend(width - 40, head, "RMS", mint, "CB1.InfoLeadCompact", white);
+    const Box chart{last + 43, 190, width - 44, 375};
     for (int level : {0,-12,-24,-36,-48})
       Grid(chart,chart.Y(1.f+level/48.f),std::to_string(level));
     for (int i=0;i<=5;++i)
-      LabelAt(chart.X(i*.2f),406,std::to_string(2*i-10)+" s",muted,
-              i==5 ? XBFONT_RIGHT : 0,"CB1.InfoBodyCompact");
+      LabelAt(chart.X(i * .2f), 405, std::to_string(2 * i - 10) + " s", muted,
+              i == 5 ? XBFONT_RIGHT : i == 0 ? 0 : XBFONT_CENTER_X, "CB1.InfoBodyCompact");
     if (!history.points.empty())
     {
       const auto& latest=history.points.back();
@@ -1179,8 +1212,8 @@ void Panel::Audio(const KODI::AUDIO::OMNIPHONY::Snapshot& scene,
       {
         if (point.time-prev.time < 300)
         {
-          room.Stroke({xAt(prev.time),yAt(prev.mixPeak),0},{xAt(point.time),yAt(point.mixPeak),0},accent,1);
-          room.Stroke({xAt(prev.time),yAt(prev.mixRms),0},{xAt(point.time),yAt(point.mixRms),0},0x52e9cd,1);
+          room.Stroke({xAt(prev.time),yAt(prev.mixPeak),0},{xAt(point.time),yAt(point.mixPeak),0},ice,1);
+          room.Stroke({xAt(prev.time),yAt(prev.mixRms),0},{xAt(point.time),yAt(point.mixRms),0},mint,1);
         }
         prev=point;
       }

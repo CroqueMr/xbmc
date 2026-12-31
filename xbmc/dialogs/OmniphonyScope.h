@@ -98,6 +98,7 @@ struct History
   std::deque<Point> points;
   std::array<Trail, std::tuple_size_v<decltype(Snapshot::objects)>> trails{};
   std::array<Peak, std::tuple_size_v<decltype(Snapshot::levels)>> peaks{};
+  std::array<Peak, 2> mixPeaks{};
 
   void Update(const Snapshot& frame, unsigned time)
   {
@@ -115,6 +116,7 @@ struct History
         for (auto& trail : trails)
           trail.size = 0;
         peaks = {};
+        mixPeaks = {};
       }
       for (size_t i = 0; i < frame.count; ++i)
         trails[i].Update(time, frame.objects[i]);
@@ -124,8 +126,19 @@ struct History
         peaks[i].Update(time, frame.levels[i]);
       const float peak = *std::max_element(frame.levels.begin(), frame.levels.end());
       const bool mix = frame.stereo && frame.stereo->blocks.load();
-      const float mixPeak = mix ? std::max(frame.stereo->channel[0].peak.load(),
-                                           frame.stereo->channel[1].peak.load()) : peak;
+      float mixPeak = peak;
+      if (mix)
+      {
+        mixPeak = 0;
+        for (size_t i = 0; i < mixPeaks.size(); ++i)
+        {
+          const float level = frame.stereo->channel[i].peak.load();
+          mixPeaks[i].Update(time, level);
+          mixPeak = std::max(mixPeak, level);
+        }
+      }
+      else
+        mixPeaks = {};
       points.push_back({time, peak, frame.rms, mixPeak, mix ? frame.stereo->rms.load() : frame.rms});
       while (time - points.front().time > 10000 || points.size() > 400)
         points.pop_front();
