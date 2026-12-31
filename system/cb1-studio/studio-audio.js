@@ -6,6 +6,15 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
   const t=key=>document.documentElement.lang.startsWith('fr-')&&Object.hasOwn(omniFrench,key)?
     omniFrench[key]:translate(key);
   const modes=['Kodi','Omniphony · Speakers','Omniphony · Headphones','Omniphony Monitor'];
+  const shortModes=['Kodi','Speakers','Headphones','Monitor'];
+  const modeHelp=['Use Kodi audio settings','Play through your sound system',
+    'Listen in binaural stereo','Analyse without changing playback'];
+  const outputLabels={
+    'audiooutput.audiodevice':'Device','audiooutput.channels':'PCM channels',
+    'audiooutput.passthrough':'Allow passthrough','audiooutput.passthroughdevice':'Passthrough output device',
+    'audiooutput.ac3passthrough':'Dolby Digital','audiooutput.eac3passthrough':'Dolby Digital Plus',
+    'audiooutput.truehdpassthrough':'Dolby TrueHD','audiooutput.dtspassthrough':'DTS','audiooutput.dtshdpassthrough':'DTS-HD'
+  };
   const monitorHint='Visualisation and analysis only. Kodi handles the audio.';
   const tabs=['Audio rendering','3D scene','Room correction','Diagnostics','Gain and dynamics'];
   const colours=["#69caff","#d4afff","#ffbe71","#69f4bd","#fa908d","#f1d371","#60dfeb","#99a8ff"];
@@ -16,7 +25,7 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
   const tr=s=>esc(t(s));
   const buttons=(id,names)=>names.map((name,i)=>'<button data-'+id+'="'+i+'">'+tr(name)+'</button>').join('');
   const db=v=>v>0.00001?(20*Math.log10(v)).toFixed(1):'−∞';
-  const fill=v=>Math.max(0,Math.min(100,(60+20*Math.log10(Math.max(.001,v)))*100/60));
+  const fill=(v,range=60)=>Math.max(0,Math.min(100,(range+20*Math.log10(Math.max(.001,v)))*100/range));
   const fmt=v=>v>0?Number(v).toLocaleString(document.documentElement.lang):'—';
   let open=false, page=0, epoch=0, timer=0, info=null, frame=null, pending=false, record=[], nextStatus=0;
   let gainHistory=[];
@@ -39,31 +48,46 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
       heat:'M12 2C11 9 4 10 4 15a8 7 0 0 0 16 0c0-3-1-5-3-7l-2 3z',
       trail:'M2 14q4-11 9 0t9-8m-3 3 3-3 2 3', reset:'M4 10A8.3 8.3 0 1 1 6 18M4 5v5h5',
       wave:'M2 10v4m5-9v14m5-17v20m5-15v10m5-7v4', source:'M3 4h18v16H3z M6 4v16 M18 4v16 M3 9h3 M3 15h3 M18 9h3 M18 15h3',
-      next:'M5 12h14m-6-6 6 6-6 6', ok:'M4 12l5 5L20 6'
+      next:'M5 12h14m-6-6 6 6-6 6',
+      hdmi:'M4 6h16l2 3v7h-3l-2 2H7l-2-2H2V9zm3 4v2m3-2v2m4-2v2m3-2v2',
+      info:'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM12 11v5m0-9v.25'
     }[key]}"${key===0?' fill="currentColor"':''}/></svg>`;
-  const routeButtons=scope=>`<div class="om-seg om-modes" id="audio-${scope}" hidden>${[0,3,2,1].map(i=>
-    `<button data-${scope}="${i}"${i===3?' title="'+tr(monitorHint)+'"':''} aria-label="${tr(modes[i])}">${icon(i)}<span>${tr(modes[i])}</span><span class="om-short">${tr(['Kodi','Speakers','Headphones','Monitor'][i])}</span></button>`).join('')}</div>`;
+  const routeButtons=scope=>`<div class="om-modes" id="audio-${scope}" role="group" aria-labelledby="audio-scope" hidden>${[0,3,2,1].map(i=>
+    `<button data-${scope}="${i}" title="${tr(i===3?monitorHint:modeHelp[i])}" aria-label="${tr(modes[i])}">
+       ${icon(i)}<span><b>${tr(shortModes[i])}<em hidden>${tr('Default')}</em></b><small>${tr(modeHelp[i])}</small></span>
+     </button>`).join('')}</div>`;
   function stat(id,label){return '<div><dt>'+tr(label)+'</dt><dd id="audio-'+id+'">—</dd></div>';}
   function build(){
     const facts=(fields)=>fields.map(([id,label])=>stat(id,label)).join('');
     root.innerHTML=`
-      <header class="om-title"><h1><svg aria-hidden="true" viewBox="0 0 48 48"><use href="#omni-symbol"/></svg>${tr('Audio : Omniphony')}</h1>
-        <button id="audio-save" class="om-main" hidden>${tr('Set as default')}</button>
+      <header class="om-title"><h1><svg aria-hidden="true" viewBox="0 0 48 48"><use href="#omni-symbol"/></svg>Omniphony</h1>
         <div id="audio-route" hidden></div></header>
       <div class="om-tabs">${[0,4,1,2,3].map(i=>`<button data-otab="${i}" aria-label="${tr(tabs[i])}"><span>${tr(tabs[i])}</span><span class="om-short">${tr(['Rendering','3D scene','Room','Status','Gain'][i])}</span></button>`).join('')}</div>
       <section id="audio-render">
-        <div class="om-choice om-title">
-          <div><h2 id="audio-scope"></h2><small id="audio-why"></small></div>
+        <div class="om-choice">
+          <div class="om-title"><h2 id="audio-scope"></h2><button id="audio-save" class="om-main" hidden></button></div>
           ${routeButtons('omovie')}${routeButtons('odefault')}
+          <small id="audio-warning" role="status" hidden></small>
         </div>
         <div id="audio-kodi" class="om-split" hidden>
-          <div><div class="om-title"><h2>${tr('Kodi output')}</h2></div>
-            <div id="audio-settings"></div>
-            <p class="om-note">${tr('Kodi retains your decoding and passthrough settings.')}</p>
+          <div class="om-output">
+            <div><div class="om-title"><h2>${tr('Kodi output')}</h2></div><div id="audio-settings"></div></div>
+            <details id="audio-formats" open hidden>
+              <summary><span>${tr('Passthrough formats')}</span><small id="audio-enabled"></small></summary>
+              <div id="audio-codecs"></div>
+            </details>
+            <p class="om-note">${icon('info')}<span id="audio-why"></span></p>
           </div>
-          <div><div class="om-title"><h2>${tr('Signal path')}</h2></div><div class="om-flow">
-            ${['source','wave',1].map((k,i)=>`<div>${icon(k)}<span><small>${tr(['Source','Audio rendering','Output'][i])}</small><strong id="audio-step${i}">—</strong></span></div>`).join('')}
-          </div></div>
+          <div id="audio-monitor" hidden>
+            <div class="om-title"><h2 id="audio-mix"></h2><small id="audio-scale"></small></div>
+            <div class="om-levels">
+              <div id="audio-ticks" aria-hidden="true" hidden>${[0,6,12,18,24,36,48].map(n=>
+                `<i style="top:${n/48*100}%"><span>${-n}</span></i>`).join('')}</div>
+              <div id="audio-preview"></div>
+            </div>
+            <div class="om-tools"><span>${icon('cube')}${tr('Active objects')} · <strong id="audio-active"></strong></span>
+              <button id="audio-open-scene">${tr('Open 3D scene')}${icon('next')}</button></div>
+          </div>
         </div>
         <div id="audio-observation" class="om-split" hidden>
           <div><h2 id="audio-observed"></h2>
@@ -77,9 +101,11 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
         <div id="audio-tuning" hidden></div>
         <div id="audio-tracker" hidden><span id="audio-pose" role="status"></span>
           <button class="om-tool" id="audio-recenter">${tr('Recenter')}</button></div>
-        <footer class="om-path"><div><small>${tr('Current track')}</small><strong id="audio-source"></strong></div>${icon('next')}
-          <div><small>${tr('Current renderer')}</small><strong id="audio-renderer"></strong></div>${icon('next')}
-          <div><small>${tr('Actual output')}</small><strong id="audio-device"></strong></div></footer>
+        <footer class="om-signal">
+          <div>${icon('source')}<span><small>${tr('Source')}</small><strong id="audio-source"></strong></span></div>
+          <div>${icon('wave')}<span><small>${tr('Audio renderer')}</small><strong id="audio-renderer"></strong></span></div>
+          <div>${icon('hdmi')}<span><small>${tr('Output')}</small><strong id="audio-device"></strong></span></div>
+        </footer>
       </section>
       <section id="audio-scene">
         <div class="om-left">
@@ -131,6 +157,8 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
       <p id="audio-error" role="status" hidden></p>`;
     syncLayout=setupTuning();
     syncOutput=kodiControls();
+    monitorLevels(null);
+    find('open-scene').onclick=()=>setPage(1);
     bindRoom();
     window.CB1Correction?.mount(find('correction'),{api,t,notice});
     setPage(page);
@@ -230,6 +258,7 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
   function setPage(next){
     if(next!==page){gainHistory=[];lastKey='';}
     page=next;select('otab',page);selectView();
+    find('render').classList.toggle('om-playback',page===0);
     ['render','scene','correction','diag'].forEach((id,i)=>show(id,i===page||(page===4&&i===0)));
     displayLevels();
     if(info)refreshLabels();
@@ -245,21 +274,33 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
     return info.active?t(info.active===info.default?'Default audio renderer':'Only for this movie'):t('Kodi is handling audio');
   }
   function kodiControls(){
-    const area=find('settings');
+    const area=find('kodi'),formats=find('formats'),codecs=find('codecs');
     let data, generation=0, writing=false, reading=false, validUntil=0, items=[];
     const render=()=>{
       if(!area.isConnected)return;
-      const expanded=!!area.querySelector('details[open]');
       const rows=(data?.groups||[]).flatMap(g=>g.items||[]);
       items=rows.filter(i=>i.visible!==false&&i.id.startsWith('audiooutput.')).map(settings.localise);
-      const row=item=>`<label class="om-row"><strong>${tr(settings.label(item))}</strong>${settings.control(item)
+      const row=item=>`<label class="om-row"><strong>${tr(outputLabels[item.id]||settings.label(item))}</strong>${settings.control(item)
         .replace('id="setting-','id="audio-setting-').replace('data-setting=', 'data-output=')}</label>`;
       const pass=items.find(i=>i.id==='audiooutput.passthrough')?.value;
-      const optional=i=>i.id==='audiooutput.passthroughdevice'||/\w+passthrough$/.test(i.id);
-      const formats=items.filter(optional);
-      area.innerHTML=items.map(i=>optional(i)?'':row(i)).join('')+
-        (pass&&formats.length?`<details${expanded?' open':''}><summary>${tr('Passthrough formats')}</summary>${formats.map(row).join('')}</details>`:'');
-      if(!items.length)area.textContent=t('Unavailable');
+      const codec=i=>/\w+passthrough$/.test(i.id);
+      const options=items.filter(codec);
+      find('settings').innerHTML=items.filter(i=>!codec(i)&&(pass||i.id!=='audiooutput.passthroughdevice'))
+        .map(row).join('')||tr('Unavailable');
+      formats.hidden=!pass||!options.length;
+      text('enabled',t('{on} of {total} enabled').replace('{on}',fmt(options.filter(i=>i.value).length)).replace('{total}',fmt(options.length)));
+      codecs.innerHTML=options.map(row).join('');
+      currentCodec();
+    };
+    const currentCodec=()=>{
+      const codec=settings.passthrough?.(info);
+      const format={TrueHD:'Dolby TrueHD','DTS core':'DTS','DTS-HD MA':'DTS-HD','DTS-HD HRA':'DTS-HD'}[codec]||codec;
+      for(const field of codecs.querySelectorAll('[data-output]')){
+        const label=field.closest('label').querySelector('strong'),tag=label.querySelector('small');
+        if(format&&format===outputLabels[field.dataset.output]){
+          if(!tag)label.insertAdjacentHTML('beforeend',`<small>${icon('wave')}${tr('Current track')}</small>`);
+        }else tag?.remove();
+      }
     };
     area.onchange=async e=>{
       const el=e.target,item=items.find(i=>i.id===el.dataset.output);
@@ -274,8 +315,13 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
       }catch{notice(t('Could not apply the audio settings.'),true);}
       finally{area.inert=false;writing=false;validUntil=0;render();}
     };
-    return async visible=>{
+    return async (visible,monitor)=>{
       if(!visible){validUntil=0;return;}
+      if(area.classList.contains('om-monitor')!==monitor){
+        area.classList.toggle('om-monitor',monitor);
+        formats.open=!monitor;
+      }
+      currentCodec();
       if(writing||reading||performance.now()<validUntil||area.contains(document.activeElement))return;
       const request=generation;
       reading=true;
@@ -295,24 +341,33 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
     const fallback=!!(a.busy||a.reason||playing&&!a.switchable);
     text('scope',t(playing?'For this movie':'Default audio renderer'));
     const monitor=current===3;
-    text('why',monitor?t(monitorHint):fallback?caption():playing?t('Default')+' · '+t(modes[a.default]):t('Nothing playing'));
+    text('why',t(monitor?monitorHint:'PCM channels only apply when Kodi decodes the audio.'));
+    show('warning',fallback||!playing||page===4);
+    text('warning',fallback?caption():!playing?t('Nothing playing'):monitor?t(monitorHint):caption());
     text('route',playing?[a.input,output].filter(Boolean).join('   ›   '):t('Nothing playing'));
     show('route',page!==0);
-    show('save',playing&&page===0);
     show('omovie',playing);show('odefault',!playing);
     select('omovie',playing?a.active:-1);select('odefault',a.default);
-    root.querySelectorAll('[data-omovie]').forEach(b=>b.disabled=pending||a.busy||!a.switchable);
-    root.querySelectorAll('[data-odefault]').forEach(b=>b.disabled=pending||!!a.busy);
-    const saved=a.active===a.default&&a.active===a.requested;
-    const save=find('save');
-    if(save.dataset.saved!==String(saved)){
-      save.dataset.saved=String(saved);
-      save.innerHTML=saved?icon('ok')+tr('Default selection'):tr('Set as default');
+    for(const b of root.querySelectorAll('[data-omovie],[data-odefault]')){
+      const id=Number(b.dataset.omovie??b.dataset.odefault),isDefault=id===a.default;
+      b.disabled=pending||!!a.busy||(b.hasAttribute('data-omovie')&&!a.switchable);
+      b.querySelector('em').hidden=!isDefault;
+      b.setAttribute('aria-label',t(modes[id])+(isDefault?' · '+t('Default'):''));
     }
-    save.disabled=pending||a.busy||!playing||a.active!==a.requested||saved;
-    for(const id of ['source','codec','track','step0'])text(id,a.input||'—');
-    for(const id of ['device','stream','step2'])text(id,output||'—');
-    for(const id of ['renderer','actual','step1'])text(id,playing?t(modes[monitor?0:a.active]):'—');
+    const saved=a.active===a.default&&a.active===a.requested;
+    show('save',playing&&page===0&&!saved&&a.active===a.requested);
+    text('save',t('Set {mode} as default').replace('{mode}',t(shortModes[current])));
+    find('save').disabled=pending||!!a.busy;
+    for(const id of ['source','codec','track'])text(id,a.input||'—');
+    for(const id of ['device','stream'])text(id,output||'—');
+    for(const id of ['renderer','actual'])text(id,playing?t(modes[monitor?0:a.active]):'—');
+    const footer=find('render').querySelector('.om-signal');
+    if(footer.dataset.mode!==String(current)){
+      footer.dataset.mode=current;
+      const custom=current===1||current===2;
+      footer.children[1].firstChild.outerHTML=icon(custom?current:'wave');
+      footer.children[2].firstChild.outerHTML=icon(current===2?2:'hdmi');
+    }
     text('sink',playing?[t(modes[a.active]),output].filter(Boolean).join(' · '):'—');
     text('fx',a.active===1?t(a.room?'On':'Off'):'—');
     const edit=(page===0||page===4)&&(current===1||current===2);
@@ -320,7 +375,8 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
     show('observation',page===4&&monitor);
     show('kodi',!edit&&page===0);
     show('tuning',edit);
-    syncOutput(page===0&&!edit);
+    show('monitor',monitor&&page===0);
+    syncOutput(page===0&&!edit,monitor);
     if(edit)syncLayout(current===2?2:a.stereo?20:(a.renderChannels===8||a.roomChannels===8?8:6));
     show('tracker',a.active===2&&!!a.tracking);
     const pose=['','Waiting for head movement','Head tracking active','Head tracking signal lost'];
@@ -351,6 +407,11 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
       return;
     }
     const valid=next.active&&next.rate&&Number(next.seq)>0;
+    if(page===0&&next.active===3){
+      frame=next;
+      monitorLevels(valid&&next.meters.length?next:null);
+      return;
+    }
     const index=name=>speakerPos.findIndex(s=>s[0]===name);
     if(page===4&&valid){
       const time=performance.now(),mix=next.mix?.length===3;
@@ -375,6 +436,15 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
       while(record.length&&time-record[0].time>5000)record.shift();
     }else record=[];
     displayLevels();
+  }
+  function monitorLevels(sample){
+    const channels=sample?.meters||[];
+    const layout={2:'2.0',6:'5.1',8:'7.1'}[channels.length];
+    text('mix',t(sample?(sample.referenceMix?'Reference mix':'PCM output'):'Omniphony Monitor'));
+    text('scale',sample?[layout,t('Peak')+' · dBFS'].filter(Boolean).join(' · '):'');
+    text('active',sample?fmt(sample.audible):'—');
+    show('ticks',!!sample);
+    meters('preview',channels,sample?'':'Waiting for audio');
   }
   function displayLevels(){
     const valid=record.length>0;
@@ -437,6 +507,10 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
     const now=record.at(-1)?.time;
     items.forEach((v,i)=>{
       const row=node.children[i];
+      const reading=db(v.peak);
+      if(row.lastChild.textContent!==reading)row.lastChild.textContent=reading;
+      row.style.setProperty('--level',fill(v.peak,id==='preview'?48:60)+'%');
+      if(id==='preview')return;
       let hold=v.peak;
       const history=id==='gainmeters'?gainHistory:record;
       for(let j=history.length-1;j>=0&&now-history[j].time<500;j--){
@@ -445,14 +519,12 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
         if(value>hold)hold=value;
         if(!r.continuous)break;
       }
-      row.style.setProperty('--level',fill(v.peak)+'%');
       row.style.setProperty('--hold',fill(hold)+'%');
-      row.lastChild.textContent=db(v.peak);
     });
   }
   function clearScope(){
     frame=null;record=[];gainHistory=[];lastKey='';
-    if(open&&find('objects'))displayLevels();
+    if(open&&find('objects')){monitorLevels(null);displayLevels();}
   }
   const cl=(n,min,max)=>Math.max(min,Math.min(max,n));
   const hex=(colour,opacity)=>colour+Math.round(cl(opacity,0,1)*255).toString(16).padStart(2,'0');
@@ -937,12 +1009,12 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
   }
   const dims={front:[24,55],centre:[60,21],sub:[30,30],sat:[21,30]}
   function box(x,y,kind,scale=1,hot=false){
-   const [w,h]=dims[kind], color=hot?'#80ebd7':'#bbd9f6';
+   const [w,h]=dims[kind], color=hot?'var(--signal)':'var(--mode-ink)';
    const ring=(x,y,r)=>'<circle cx="'+x+'" cy="'+y+'" r="'+r+'"/>',dot=(x,y)=>'<circle cx="'+x+'" cy="'+y+'" r="2.15" stroke="none" fill="'+color+'"/>';
    const front=dot(0,-17)+ring(0,-2.5,6.1)+ring(0,14,6.1);
    const centre=ring(-17,0,5.5)+dot(0,0)+ring(17,0,5.5);
    const face={front,centre,sub:ring(0,0,8.7),sat:dot(0,-7)+ring(0,4.4,5.3)}[kind];
-   return '<g transform="translate('+x+' '+y+') scale('+scale+')" fill="none" stroke="'+color+'" stroke-width="1.85"><rect x="'+(-w/2)+'" y="'+(-h/2)+'" width="'+w+'" height="'+h+'" rx="5" fill="'+(hot?'#103339':'#0e2038')+'"/>'+face+'</g>'
+   return '<g transform="translate('+x+' '+y+') scale('+scale+')" fill="none" stroke="'+color+'" stroke-width="1.85"><rect x="'+(-w/2)+'" y="'+(-h/2)+'" width="'+w+'" height="'+h+'" rx="5" fill="'+(hot?'var(--mode-on)':'var(--panel)')+'"/>'+face+'</g>'
   }
 
   const txt=(x,y,n,c='#c7dcf3',size=14,weight=540)=>`<text x="${x}" y="${y}" font-family="Segoe UI" text-anchor="middle" fill="${c}" font-weight="${weight}" font-size="${size}">${n}</text>`;
@@ -998,18 +1070,17 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
     const area=find('tuning');
     area.innerHTML=`<div class="om-split">
       <div>
-        <div class="om-title"><h2 id="audio-installation"></h2><small id="audio-port"></small></div>
-        <div class="om-row" id="audio-configuration"><span>${tr('Layout to edit')}</span>
-          <div class="om-seg"><button data-layout="20">2.0</button><button data-layout="6">5.1</button><button data-layout="8">7.1</button></div>
+        <div class="om-title"><h2 id="audio-installation"></h2><small id="audio-port"></small>
+          <div id="audio-configuration" class="om-seg" role="group" aria-label="${tr('Layout to edit')}">
+            <button data-layout="20">2.0</button><button data-layout="6">5.1</button><button data-layout="8">7.1</button>
+          </div>
         </div>
         <p id="audio-alignment" hidden></p>
-        <div class="om-row" id="audio-filters"><span>${tr('Room correction')}</span>
-          <button class="om-link" id="audio-measures">${tr('Measurements and filters')} ›</button>
-        </div>
         <div id="audio-subtabs" class="om-seg"></div>
         <div class="om-devices"></div>
         <div class="om-tools">
           <button class="om-tool" id="audio-advanced" aria-expanded="false">${tr('Advanced settings')}</button>
+          <button id="audio-measures">${tr('Measurements and filters')}${icon('next')}</button>
           <button class="om-main" id="audio-apply">${tr('Apply to next playback')}</button>
           <button class="om-link" id="audio-discard">${tr('Discard changes')}</button>
         </div>
@@ -1183,10 +1254,11 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
         });
       }
       if(!channels().includes(channel))channel='FL';
-      text('installation',t(gain?'Output level':head?'Headphone listening':'Setup'));
+      text('installation',t(gain?'Output level':head?'Headphone setup':'Speaker setup'));
       text('speaker-title',t(head?c.mode==='direct'?'Listening positions':'Virtual speakers':'Speaker layout'));
       text('arrangement',head?(c.mode==='direct'?'':'7.1 · ')+t('Virtual scene'):(count===6?'5.1':'7.1')+' · '+t('Top view'));
-      show('configuration',!head&&!gain);show('filters',!head&&!gain&&!stereo&&tab===0);
+      show('configuration',!head&&!gain);show('port',gain);
+      show('measures',!head&&!gain&&!stereo&&tab===0);
       show('plan',gain||stereo||tab!==1);
       if(stereo){
         text('speaker-title',t('Stereo downmix'));
@@ -1279,7 +1351,7 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
       if(head){
         const room=c.source==='brir';
         if(tab===0){
-          if(!room)row(c,'mode','Binaural',[['direct','Direct'],['cascaded','Virtual speakers']]);
+          if(!room)row(c,'mode','Binaural rendering',[['direct','Direct'],['cascaded','Virtual speakers']]);
           row(c,'source','HRTF',[['saf','KEMAR'],['synthetic','Synthetic'],['sofa','SOFA',!data.sofa],['brir','BRIR',!data.brir]]);
           if(!room&&c.source!=='sofa')row(c,'radius','Head radius',[60,120,.5],'mm');
           row(c,'left','Left',[-24,0,.1],'dB');row(c,'right','Right',[-24,0,.1],'dB');
@@ -1425,6 +1497,7 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
       const editing=count===2?t('Headphones'):count===20?'2.0':count===8?'7.1':'5.1';
       text('port',page===4?editing:count===2?port:[port,actual].filter(Boolean).join(' · '));
       find('port').title=find('port').textContent;
+      find('configuration').title=[t('Layout to edit'),port,actual].filter(Boolean).join(' · ');
       show('alignment',!!count&&count!==2&&count!==(info.stereo?20:info.roomChannels));
       text('alignment',t('To use these settings, set Kodi PCM channels to {layout}.').replace('{layout}',count===20?'2.0':count===8?'7.1':'5.1'));
     }
@@ -1441,16 +1514,17 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
       if(!busy&&(!data||count!==wanted))exchange(wanted);
     };
   }
+  const liveMonitor=()=>page===0&&info?.active===3&&!!info.input;
   async function poll(token){
     if(token!==epoch||!open||document.hidden)return;
     try{
       if(!info||performance.now()>=nextStatus){
         const s=await api('omniStatus');
         if(token!==epoch)return;
-        if(info?.serial!==s.serial||info?.active!==s.active)clearScope();
+        if(info?.serial!==s.serial||info?.active!==s.active||info?.generation!==s.generation)clearScope();
         info=s;refreshLabels();nextStatus=performance.now()+900;
       }
-      if(page===1||page===3||page===4||(page===0&&info.active===2&&info.tracking===2)){
+      if(page===1||page===3||page===4||liveMonitor()||(page===0&&info.active===2&&info.tracking===2)){
         const next=await api('omniLevels');
         if(token!==epoch)return;
         if(next.serial===info.serial&&next.active===info.active&&(info.generation==null||next.generation===info.generation))updateLevels(next);
@@ -1463,7 +1537,7 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
       show('tracker',false);
       root.querySelectorAll('[data-omovie],[data-odefault],#audio-save').forEach(b=>b.disabled=true);
     }
-    if(token===epoch&&open)timer=setTimeout(()=>poll(token),page===1?80:page===4||info?.tracking===2?125:page===3?300:900);
+    if(token===epoch&&open)timer=setTimeout(()=>poll(token),page===1?80:page===4||liveMonitor()||info?.tracking===2?125:page===3?300:900);
   }
   root.addEventListener('click',async e=>{
     const button=e.target.closest('button');

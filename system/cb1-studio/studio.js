@@ -923,13 +923,17 @@ function startStudio() {
     }
     showPage(to);
   }
+  function matchingAudioSink(a){
+    const sink=state.audioOutput;
+    return a?.output&&String(state.player?.serial)===String(a.serial)&&a.output===sink?.codec?sink:null;
+  }
   const audioPage=window.CB1Audio?.($('omniphony'),api,t,notice,{
     localise:item=>localizedSetting(item),label:playbackSettingLabel,control,parse:playbackSettingValue,
-    output:a=>{
-      const sink=state.audioOutput;
-      if(!a.output||String(state.player?.serial)!==String(a.serial)||!sink||a.output!==sink.codec)
-        return a.output;
-      return studioOutputSummary(state,t,languageTag).audio||a.output;
+    output:a=>matchingAudioSink(a)?studioOutputSummary(state,t,languageTag).audio||a.output:a.output,
+    passthrough:a=>{
+      const sink=matchingAudioSink(a);
+      if(sink?.mode!=='Passthrough')return;
+      return sink.codec;
     }
   });
   function showPage(to){
