@@ -1,0 +1,17 @@
+name: Skin reload
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/skin-reload.yml'
+      - 'tools/test_skin_reload.py'
+      - 'xbmc/interfaces/legacy/ModuleXbmc.cpp'
+
+permissions:
+  contents: read
+
+jobs:
+  python-gui:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m unittest -v tools/test_skin_reload.py

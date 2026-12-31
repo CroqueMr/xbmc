@@ -45,6 +45,8 @@ public:
 
 private:
 #ifdef HAVE_DVBRIDGE
+  void OnWindowUnload() override;
+  std::string m_panelTexture;
   CB1::PanelMotion m_motion;
   void Render() override;
   std::unique_ptr<CVideoAnalyzerPanel> m_analyzer;

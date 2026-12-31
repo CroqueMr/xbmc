@@ -467,9 +467,10 @@ bool CPlayerGUIInfo::GetLabel(std::string& value,
       const auto& format = sink.format;
       if (info.GetInfo() == PLAYER_PROCESS_AUDIOOUTPUTTRANSPORT)
       {
-        value = sink.mode == AE::SinkMode::Passthrough ? "Passthrough"
-                : sink.mode == AE::SinkMode::Transcoded ? "Transcoded"
-                : AE::IsNativePCM(source.codec) ? "Native PCM" : "PCM decoded";
+        const int label = sink.mode == AE::SinkMode::Passthrough ? 41792
+                          : sink.mode == AE::SinkMode::Transcoded ? 41793
+                          : AE::IsNativePCM(source.codec) ? 41794 : 41795;
+        value = CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(label);
       }
       else if (info.GetInfo() == PLAYER_PROCESS_AUDIOOUTPUTDATA)
       {
@@ -491,9 +492,8 @@ bool CPlayerGUIInfo::GetLabel(std::string& value,
                                    format.m_channelLayout.Count());
       else if (info.GetInfo() == PLAYER_PROCESS_AUDIOOUTPUTCODEC && raw)
       {
-        value = AE::SinkCodec(format);
-        if (sink.mode == AE::SinkMode::Passthrough && value == AE::SourceCodec(source))
-          value.clear();
+        value = sink.mode == AE::SinkMode::Passthrough ? AE::PassthroughTitle(source, format)
+                                                        : AE::SinkCodec(format);
       }
       return true;
     }

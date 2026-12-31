@@ -6395,7 +6395,10 @@ bool CWinSystemGbmGLESContext::RenderDVBridge(const CDVBridgeGLES::Layer& layer,
 #ifdef CB1_HAS_HDR10_AI
     if (aiFrame)
       return m_dvBridge->PrepareHDR10AIFrame(layer, geometry, preferences,
-          prediction, policy, allowAsync, overlayFree || (preferences.optimizedDV && nativeSubtitles));
+          prediction, policy, allowAsync, overlayFree || (preferences.optimizedDV && nativeSubtitles),
+          !capturing && !m_dvPQSubtitleDraws && !m_dvOverlayRequiresFullRaster &&
+              !(m_dvMenuSubtitleFbo.IsValid() && m_dvMenuSubtitleGeneration == m_dvGUIContentGeneration) &&
+              GetGfxContext().GetStereoMode() == RenderStereoMode::OFF);
 #endif
     return m_dvBridge->PrepareHardwareFrame(layer, enhancement, enhancementBinding,
         metadata, geometry, preferences,
