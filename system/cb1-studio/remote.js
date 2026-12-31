@@ -106,6 +106,7 @@ const messages = {
   "Forced": ["Forcés","Erzwungen","Forzados","Forzati","Geforceerd","Kényszerített","Forçadas","Wymuszone","Принудительные","Zorunlu","強制","강제","强制","強制","Forçadas"],
   "Delay": ["Décalage","Versatz","Retardo","Ritardo","Vertraging","Késleltetés","Atraso","Opóźnienie","Задержка","Gecikme","遅延","지연","延迟","延遲","Atraso"],
   "Reset delay": ["Réinitialiser le décalage","Versatz zurücksetzen","Restablecer retardo","Azzera ritardo","Vertraging herstellen","Késleltetés törlése","Repor atraso","Wyzeruj opóźnienie","Сбросить задержку","Gecikmeyi sıfırla","遅延をリセット","지연 초기화","重置延迟","重設延遲","Redefinir atraso"],
+  "Visualisation and analysis only": ["Visualisation et analyse uniquement","Nur Anzeige und Analyse","Solo visualización y análisis","Solo visualizzazione e analisi","Alleen visualisatie en analyse","Csak megjelenítés és elemzés","Apenas visualização e análise","Tylko wizualizacja i analiza","Только визуализация и анализ","Yalnızca görselleştirme ve analiz","表示と解析のみ","시각화 및 분석 전용","仅用于可视化和分析","僅供視覺化與分析","Apenas visualização e análise"],
   "Omniphony · Speakers": ["Omniphony · Enceintes","Omniphony · Lautsprecher","Omniphony · Altavoces","Omniphony · Diffusori","Omniphony · Luidsprekers","Omniphony · Hangszórók","Omniphony · Colunas","Omniphony · Głośniki","Omniphony · Колонки","Omniphony · Hoparlör","Omniphony · スピーカー","Omniphony · 스피커","Omniphony · 音箱","Omniphony · 喇叭","Omniphony · Caixas de som"],
   "Omniphony · Headphones": ["Omniphony · Casque","Omniphony · Kopfhörer","Omniphony · Auriculares","Omniphony · Cuffie","Omniphony · Hoofdtelefoon","Omniphony · Fejhallgató","Omniphony · Auscultadores","Omniphony · Słuchawki","Omniphony · Наушники","Omniphony · Kulaklık","Omniphony · ヘッドホン","Omniphony · 헤드폰","Omniphony · 耳机","Omniphony · 耳機","Omniphony · Fones de ouvido"],
   "Waiting for audio": ["En attente du signal audio","Warte auf Audio","Esperando audio","In attesa dell’audio","Wachten op audio","Várakozás a hangra","A aguardar áudio","Oczekiwanie na dźwięk","Ожидание звука","Ses bekleniyor","音声待機中","오디오 대기 중","等待音频","等待音訊","Aguardando áudio"],
@@ -566,17 +567,18 @@ function syncTracks() {
     if (output.textContent !== text) output.textContent = text;
   });
 }
-const renderers = ['Kodi',t('Omniphony · Speakers'),t('Omniphony · Headphones')];
+const renderers = ['Kodi',t('Omniphony · Speakers'),t('Omniphony · Headphones'),'Omniphony Monitor'];
 function rendererControls(info) {
   const {active,requested,busy,switchable,output} = info;
   const waiting = t('Waiting for audio');
   if (info.serial !== player.serial || !info.input) return '<p>'+waiting+'</p>';
   const locked = busy || !switchable;
-  const formats = [active === 0 && state.passthrough ? 'Passthrough' : 'PCM / Passthrough',
-    ({6:'PCM 5.1',8:'PCM 7.1'})[info.roomChannels] || 'PCM', 'PCM 2.0'];
-  const choices = [0,2,1].map(mode => `<button data-do="renderer-${mode}" aria-pressed="${active === mode}"
+  const passthrough = (active === 0 || active === 3) && state.passthrough;
+  const formats = [passthrough ? 'Passthrough' : 'PCM / Passthrough',
+    ({6:'PCM 5.1',8:'PCM 7.1'})[info.roomChannels] || 'PCM', 'PCM 2.0',t('Visualisation and analysis only')];
+  const choices = [0,3,2,1].map(mode => `<button data-do="renderer-${mode}" aria-pressed="${active === mode}"
     ${locked ? 'disabled' : ''}><span>${renderers[mode]}</span><small>${
-      safe(mode === active && output && !state.passthrough ? output : formats[mode])}</small></button>`).join('');
+      safe(mode !== 3 && mode === active && output && !state.passthrough ? output : formats[mode])}</small></button>`).join('');
   const note = busy ? waiting : info.reason ? t('Omniphony unavailable · Kodi is handling audio') :
     !switchable ? t('This playback cannot switch audio renderer.') : '';
   const row = (label,value) => `<div class="render-line"><span>${label}</span><b>${safe(value)}</b></div>`;
@@ -587,7 +589,7 @@ function rendererControls(info) {
     button('renderer-save','save',t('Use as default'),true)+
     (switchable ? button('renderer-reset','',t('Return to ')+renderers[info.default]) : '');
   const device = active === 1 && info.roomDevice;
-  const signal = [device,active === 0 && state.passthrough && 'Passthrough',output].filter(Boolean).join(' · ');
+  const signal = [device,passthrough && 'Passthrough',output].filter(Boolean).join(' · ');
   return row(t('Only for this movie'),info.input)+choices+
     (note ? '<p role="status">'+note+'</p>' : '')+correction+
     row(t('Output'),signal || '—')+'<div class="render-actions">'+actions+'</div>';

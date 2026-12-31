@@ -29824,3 +29824,19 @@ msgstr ""
 msgctxt "#44858"
 msgid "Latency"
 msgstr ""
+
+msgctxt "#44859"
+msgid "Omniphony Monitor"
+msgstr ""
+
+msgctxt "#44860"
+msgid "Visualisation and analysis only. Kodi handles the audio."
+msgstr ""
+
+msgctxt "#44861"
+msgid "Omniphony Monitor · Visualisation and analysis only"
+msgstr ""
+
+msgctxt "#44862"
+msgid "Reference mix"
+msgstr ""

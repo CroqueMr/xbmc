@@ -7,6 +7,10 @@
  */
 
 #include "ActiveAE.h"
+#include "cores/VideoPlayer/OmniphonyControl.h"
+#ifdef CB1_HAS_OMNIPHONY
+#include "cores/VideoPlayer/DVDCodecs/Audio/OmniphonyMeterQueue.h"
+#endif
 #include "cores/AudioEngine/Utils/AEMeasurement.h"
 
 #include "ActiveAEDeviceChange.h"
@@ -2150,6 +2154,55 @@ void CActiveAE::UnconfigureSink()
 }
 
 
+#ifdef CB1_HAS_OMNIPHONY
+// Observe the multichannel float mix before sink conversion. Kodi's
+// visualization callback downmixes to stereo and runs before software volume.
+static void MonitorMix(const CSoundPacket& mix, const AEAudioFormat& format,
+                       uint64_t epoch, double delay)
+{
+  using namespace KODI::AUDIO::OMNIPHONY;
+  const auto channels = format.m_channelLayout.Count();
+  if (!channels || channels > 8 || mix.config.channels != static_cast<int>(channels) || !mix.nb_samples ||
+      (mix.planes != 1 && mix.planes != static_cast<int>(channels)) || mix.bytes_per_sample != sizeof(float))
+    return;
+  static constexpr AEChannel names[] = {AE_CH_FL, AE_CH_FR, AE_CH_FC, AE_CH_LFE, AE_CH_SL,
+      AE_CH_SR, AE_CH_TFL, AE_CH_TFR, AE_CH_NULL, AE_CH_NULL, AE_CH_TBL, AE_CH_TBR,
+      AE_CH_FLOC, AE_CH_FROC, AE_CH_BL, AE_CH_BR};
+  Snapshot frame;
+  frame.generation = epoch;
+  frame.rate = format.m_sampleRate;
+  frame.channels = channels;
+  double energy{};
+  for (unsigned i = 0; i < channels; ++i)
+  {
+    const auto channel = format.m_channelLayout[i];
+    auto label = std::find(std::begin(names), std::end(names), channel);
+    if (label == std::end(names) || channel == AE_CH_NULL)
+      return;
+    frame.labels[i] = label - names;
+    const auto* data = reinterpret_cast<const float*>(mix.data[mix.planes == 1 ? 0 : i]);
+    for (int n = 0; n < mix.nb_samples; ++n)
+    {
+      float sample = data[mix.planes == 1 ? n * channels + i : n];
+      if (!std::isfinite(sample))
+        return;
+      frame.levels[i] = std::max(frame.levels[i], std::abs(sample));
+      energy += double(sample) * sample;
+    }
+  }
+  frame.rms = std::sqrt(energy / (mix.nb_samples * channels));
+  static MeterQueue<Snapshot> meters;
+  static uint64_t last{};
+  if (last != epoch)
+  {
+    meters.Clear();
+    last = epoch;
+  }
+  if (const auto* due = meters.Submit(frame, mix.nb_samples, frame.rate, delay, MergePeaks<Snapshot>))
+    PublishMonitor(*due);
+}
+#endif
+
 bool CActiveAE::RunStages()
 {
   bool busy = false;
@@ -2562,6 +2615,14 @@ bool CActiveAE::RunStages()
         if (!m_sinkHasVolume || m_muted)
           Deamplify(*(out->pkt));
 
+#ifdef CB1_HAS_OMNIPHONY
+        if (const auto epoch = KODI::AUDIO::OMNIPHONY::MonitorEpoch(); epoch && !m_streams.empty())
+        {
+          AEDelayStatus status;
+          m_stats.GetDelay(status);
+          MonitorMix(*out->pkt, m_internalFormat, epoch, status.delay);
+        }
+#endif
         if (m_mode == MODE_TRANSCODE && m_encoder)
         {
           CSampleBuffer *buf = nullptr;

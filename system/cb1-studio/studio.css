@@ -15,7 +15,7 @@ button, select, input:not([type=checkbox]):not([type=range]), textarea { border:
 button, select { min-height:44px; padding:9px 15px; font-weight:650; }
 button { cursor:pointer; }
 /* Only the label changes on hover. The surface belongs to the selected state. */
-:is(button,select):enabled:hover:not(:where(.primary,.danger,.selected,[aria-current],[aria-pressed=true],[aria-selected=true])),
+:is(button,select):enabled:hover:not(:where(.primary,.danger,.selected,:is(.tabs,.scope-tabs,.om-tabs) button,[aria-current],[aria-pressed=true],[aria-selected=true])),
 a[href]:hover, summary:hover { color:#fff; }
 button:disabled, input:disabled, select:disabled { opacity:.5; cursor:not-allowed; }
 button.primary { background:var(--green); color:var(--bg); border-color:var(--green); }
