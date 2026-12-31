@@ -35,6 +35,7 @@
 #include "utils/GLUtils.h"
 #include "utils/HDRUtils.h"
 #include "utils/MathUtils.h"
+#include "utils/XTimeUtils.h"
 #include "utils/log.h"
 #include "windowing/WinSystem.h"
 #ifdef HAVE_DVBRIDGE
@@ -2773,7 +2774,11 @@ void CLinuxRendererGLES::AbandonNativeCurveFrame()
 {
   if (auto* window = dynamic_cast<KODI::WINDOWING::GBM::CWinSystemGbmGLESContext*>(
           CServiceBroker::GetWinSystem()))
+  {
     window->AbandonNativeToneCurveFrame();
+    // An abandoned frame skips the buffer swap that normally paces redraws.
+    KODI::TIME::Sleep(std::chrono::milliseconds(5));
+  }
 }
 
 bool CLinuxRendererGLES::NativeStudioPeakRequested() const
