@@ -6157,8 +6157,11 @@ bool CWinSystemGbmGLESContext::RenderDVBridge(const CDVBridgeGLES::Layer& layer,
           m_guiFboWidth,m_guiFboHeight,m_dvPQSubtitleDraws));
   const bool overlayVisible = (guiAvailable && GetGUIElementCount()) || m_dvOverlays;
   // Keep the TV's active area stable across subtitle cues, including authored bars.
-  const bool requiresFullRaster = preferences.l5Policy == 2 ||
-      (preferences.l5Policy == 1 && player && player->CanDrawSubtitles());
+  const auto outputMode = m_dvSelection.policy.mode;
+  const bool tvLed = dvbridge_mode_native_reference(outputMode) ||
+      outputMode == DVBRIDGE_MODE_STANDARD || outputMode == DVBRIDGE_MODE_ENHANCED_DV;
+  const bool requiresFullRaster = tvLed && (preferences.l5Policy == 2 ||
+      (preferences.l5Policy == 1 && player && player->CanDrawSubtitles()));
   m_dvBridge->SetOverlayVisibility(overlayVisible, requiresFullRaster);
   // A subtitle-only draw can stay in the packed carrier across cue changes.
   const bool playerLedSubtitles = m_dvBridge->PlayerLed() && enhancement && subtitlesOnly &&

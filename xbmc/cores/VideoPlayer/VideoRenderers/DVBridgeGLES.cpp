@@ -2703,10 +2703,14 @@ void CDVBridgeGLES::SetOverlayVisibility(bool visible, bool requiresFullRaster)
 void CDVBridgeGLES::ApplyOverlayVisibility(dvbridge_mode mode)
 {
 #if CB1_OVERLAY_METADATA_API >= 2
-  dvbridge_renderer_set_overlay_visibility(m_renderer, m_overlayVisible, m_overlayRequiresFullRaster);
-#else
-  dvbridge_renderer_set_overlay_visible(m_renderer, m_overlayRequiresFullRaster);
+  if (dvbridge_mode_native_reference(mode) || mode == DVBRIDGE_MODE_STANDARD ||
+      mode == DVBRIDGE_MODE_ENHANCED_DV)
+  {
+    dvbridge_renderer_set_overlay_visibility(m_renderer, m_overlayVisible, m_overlayRequiresFullRaster);
+    return;
+  }
 #endif
+  dvbridge_renderer_set_overlay_visible(m_renderer, m_overlayVisible);
 }
 
 bool CDVBridgeGLES::SetNativeOverlay(unsigned texture, unsigned degamma, unsigned pq,
