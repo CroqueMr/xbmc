@@ -2371,7 +2371,7 @@ void CVideoPlayer::Process()
       }
 
 #ifdef CB1_HAS_OMNIPHONY
-      if (m_CurrentAudio.inited && KODI::AUDIO::OMNIPHONY::Requested() != 0)
+      if (m_CurrentAudio.inited && !KODI::AUDIO::OMNIPHONY::Native(KODI::AUDIO::OMNIPHONY::Requested()))
       {
         // Queue ownership covers the in-flight drain even after its bytes
         // no longer contribute to HasData(). A seek discards the message.

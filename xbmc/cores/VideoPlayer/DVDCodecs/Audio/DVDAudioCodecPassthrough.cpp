@@ -7,6 +7,9 @@
  */
 
 #include "DVDAudioCodecPassthrough.h"
+#ifdef CB1_HAS_OMNIPHONY
+#include "OmniphonyMonitor.h"
+#endif
 
 #include "DVDCodecs/DVDCodecs.h"
 #include "DVDStreamInfo.h"
@@ -263,8 +266,27 @@ bool CDVDAudioCodecPassthrough::AddData(const DemuxPacket &packet)
   }
   m_format.m_channelLayout = layout;
 
+#ifdef CB1_HAS_OMNIPHONY
+  const auto epoch = KODI::AUDIO::OMNIPHONY::MonitorEpoch();
+  if (epoch != m_collecting.epoch)
+    m_collecting = {epoch, {}};
+  if (epoch && streamInfo.m_type != CAEStreamInfo::STREAM_TYPE_MLP)
+  {
+    if (m_dataSize <= 65536 && m_collecting.units.size() < 64)
+      m_collecting.units.emplace_back(m_buffer, m_buffer + m_dataSize);
+    else
+      m_collecting = {};
+  }
+#endif
+
   if (m_assembleEac3 && m_format.m_streamInfo.m_type == CAEStreamInfo::STREAM_TYPE_EAC3)
+  {
     PackEAC3();
+#ifdef CB1_HAS_OMNIPHONY
+    if (!m_dataSize && !m_eac3Frames)
+      m_collecting = {};
+#endif
+  }
 
   if (m_format.m_streamInfo.m_type == CAEStreamInfo::STREAM_TYPE_TRUEHD)
   {
@@ -386,6 +408,13 @@ void CDVDAudioCodecPassthrough::GetData(DVDAudioFrame &frame)
   if (frame.nb_frames == 0)
     return;
 
+#ifdef CB1_HAS_OMNIPHONY
+  if (m_collecting.epoch || m_submitted.epoch)
+  {
+    ++m_monitorSequence;
+    m_submitted = std::exchange(m_collecting, {});
+  }
+#endif
   frame.passthrough = true;
   frame.format = m_format;
   frame.planes = 1;
@@ -423,8 +452,22 @@ int CDVDAudioCodecPassthrough::GetData(uint8_t** dst)
   return bytes;
 }
 
+#ifdef CB1_HAS_OMNIPHONY
+void CDVDAudioCodecPassthrough::SubmitMonitor(double delay)
+{
+  using namespace KODI::AUDIO::OMNIPHONY;
+  if (m_submitted.epoch && m_submitted.epoch == MonitorEpoch() && !m_submitted.units.empty())
+    SourceMonitor::Submit(m_submitted.epoch, m_monitorSequence, std::move(m_submitted.units),
+                          m_format.m_streamInfo, delay);
+}
+#endif
+
 void CDVDAudioCodecPassthrough::Reset()
 {
+#ifdef CB1_HAS_OMNIPHONY
+  m_collecting = {};
+  m_submitted = {};
+#endif
   m_trueHDoffset = 0;
   // A seek starts a new timeline, even if the TrueHD timing counters happen to match.
   if (m_packerMAT)

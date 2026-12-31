@@ -9,6 +9,7 @@
 #pragma once
 
 #include "DVDAudioCodec.h"
+#include "OmniphonyRuntime.h"
 #include "cores/AudioEngine/Utils/AEAudioFormat.h"
 #include "cores/AudioEngine/Utils/AEBitstreamPacker.h"
 #include "cores/AudioEngine/Utils/AEStreamInfo.h"
@@ -39,11 +40,23 @@ public:
   bool NeedPassthrough() override { return true; }
   std::string GetName() override { return m_codecName; }
   int GetBufferSize() override;
+#ifdef CB1_HAS_OMNIPHONY
+  void SubmitMonitor(double delay);
+#endif
 
 private:
   int GetData(uint8_t** dst);
   void PackEAC3();
   unsigned int PackTrueHD();
+#ifdef CB1_HAS_OMNIPHONY
+  // Preserve the elementary frames, including Kodi's DialNorm decisions, before MAT/IEC packing.
+  struct MonitorPacket
+  {
+    uint64_t epoch{};
+    std::vector<std::vector<uint8_t>> units;
+  } m_collecting, m_submitted;
+  uint64_t m_monitorSequence{};
+#endif
   CAEStreamParser m_parser;
   std::shared_ptr<const CSettingBool> m_dolbyDialnorm;
   std::shared_ptr<const CSettingBool> m_atmosDialnorm;

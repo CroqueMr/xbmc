@@ -352,9 +352,9 @@ bool CGUIDialogSelect::OnMessage(CGUIMessage& message)
             {
               using namespace KODI::AUDIO::OMNIPHONY;
               const auto scene = Read();
-              if (scene.serial == m_audioOwner && iSelected >= 0 && iSelected < 3)
+              if (scene.serial == m_audioOwner && iSelected >= 0 && iSelected <= MONITOR)
                 Choose(iSelected, m_audioOwner);
-              else if (scene.serial == m_audioOwner && iSelected == 3 && !Busy() && scene.requested == scene.active)
+              else if (scene.serial == m_audioOwner && iSelected == MONITOR + 1 && !Busy() && scene.requested == scene.active)
                 SaveDefault(scene.active);
               return true;
             }
@@ -711,7 +711,7 @@ void CGUIDialogSelect::RefreshPlaybackAudio()
   const bool first = m_vecList->IsEmpty();
   if (first)
   {
-    for (int id : {44802, 44803, 44804, 44806})
+    for (int id : {44802, 44803, 44804, 44859, 44806})
       m_vecList->Add(std::make_shared<CFileItem>(strings.Get(id)));
   }
   const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -728,18 +728,19 @@ void CGUIDialogSelect::RefreshPlaybackAudio()
     SetProperty("CB1.SwitchOutput", signal.output.empty() ? std::string{"—"} : signal.output);
     m_audioCurrent = scene.active;
     m_audioDefault = preferred;
-    for (int row = 0; row < 4; ++row)
+    for (int row = 0; row < m_vecList->Size(); ++row)
     {
+      const bool save = row == MONITOR + 1;
       const auto item = m_vecList->Get(row);
       const bool active = row == scene.active;
-      const bool disabled = busy || (row == 3 ? scene.requested != scene.active : !signal.switchable);
+      const bool disabled = busy || (save ? scene.requested != scene.active : !signal.switchable);
       item->Select(active);
       item->SetProperty("disabled", disabled);
       item->SetProperty("CB1.TextColor", disabled ? "FFBEC7CB" : active ? "CB1Accent" : "FFF2F5F6");
-      item->SetProperty("CB1.SwitchStatus", row == 3 ? strings.Get(preferred == 0 ? 44802 : preferred == 1 ? 44813 : 44821) :
+      item->SetProperty("CB1.SwitchStatus", save ? (preferred == MONITOR ? "Monitor" : strings.Get(preferred == 0 ? 44802 : preferred == 1 ? 44813 : 44821)) :
           disabled ? strings.Get(40851) : active ? strings.Get(40878) : std::string{});
-      item->SetLabel2(strings.Get(!signal.switchable ? 44808 : !scene.reason.empty() ? 44809 :
-                                  row == 3 ? 44840 : 44807));
+      item->SetLabel2(strings.Get(row == MONITOR ? 44860 : !signal.switchable ? 44808 :
+                                  !scene.reason.empty() ? 44809 : save ? 44840 : 44807));
     }
   }
 #endif

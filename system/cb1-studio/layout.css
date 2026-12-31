@@ -1121,11 +1121,45 @@ body.editing #studio-shell #main{height:100%}
 }
 #omniphony .om-tabs button[aria-pressed=true]{color:var(--hi);border-color:currentColor}
 :is(#omniphony .om-tabs,#editor .tabs,#editor .scope-tabs) button:enabled:hover:not([aria-pressed=true],[aria-selected=true]){color:var(--text)}
-#omniphony .om-choice{padding-block:clamp(12px,2.1dvh,25px);border-bottom:1px solid var(--line)}
-#omniphony .om-choice small{display:block;margin-top:3px}
-#omniphony .om-modes{width:clamp(620px,54%,960px)}
-#omniphony .om-modes button{min-height:42px;font-size:15px;white-space:nowrap;flex:1 1 auto}
-#omniphony .om-modes button:first-child{min-width:22%}
+#audio-render{
+  --mode-ink:color-mix(in srgb,var(--scope-input) 68%,var(--text));
+  --mode-on:color-mix(in srgb,var(--active) 85%,var(--scope-input));
+  --signal:var(--hi)
+}
+[data-palette=Ink] #audio-render{--signal:#7ee1c2}
+#omniphony .om-choice .om-title{min-height:clamp(42px,5.25dvh,58px);gap:8px;flex-wrap:nowrap}
+#omniphony #audio-scope{font-size:16px;font-weight:600;letter-spacing:normal}
+#omniphony #audio-save{min-height:32px;padding:6px 16px;font-size:14px;font-weight:550}
+#audio-warning{display:block;padding-top:10px}
+#omniphony .om-modes{
+  display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:clamp(7px,.75vw,14px)
+}
+#omniphony .om-modes button{
+  justify-content:flex-start;gap:clamp(10px,1.15vw,24px);text-align:start;
+  padding:6px clamp(12px,1.6vw,32px);min-height:clamp(56px,6.6dvh,72px);
+  color:var(--text);border-radius:12px;background:color-mix(in srgb,var(--active) 50%,var(--panel))
+}
+#omniphony .om-modes .om-icon{width:clamp(24px,2vw,34px);height:auto;color:var(--mode-ink)}
+#omniphony .om-modes b{font-size:clamp(16px,1.1vw,19px);font-weight:630;letter-spacing:-.015em}
+#omniphony .om-modes em{
+  display:inline-block;vertical-align:middle;margin-inline-start:9px;padding:2px 8px 3px;
+  line-height:1.2;font-weight:500;font-style:normal;font-size:12px;
+  border-radius:6px;background:color-mix(in srgb,var(--text) 10%,transparent)
+}
+#omniphony #audio-render .om-modes small{display:block;font-size:clamp(13px,.94vw,14px);line-height:1.28;margin-top:2px;text-wrap:pretty}
+#omniphony .om-modes button[aria-pressed=true]{background:var(--mode-on)}
+#omniphony #audio-render .om-modes button[aria-pressed=true] :is(.om-icon,small){color:var(--text)}
+#omniphony .om-modes button[aria-pressed=true]:disabled{opacity:1}
+#omniphony .om-modes button:enabled:hover:not([aria-pressed=true]){background:var(--active)}
+#omniphony .om-signal{
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:center;
+  border-top:1px solid var(--line);margin-top:clamp(14px,2.6dvh,36px);padding:clamp(14px,2.45dvh,28px) 0 8px
+}
+#omniphony .om-signal div{display:flex;align-items:center;justify-content:center;gap:14px;padding-inline:12px;overflow-wrap:anywhere}
+#omniphony .om-signal div+div{border-inline-start:1px solid var(--outline)}
+#omniphony .om-signal .om-icon{width:26px;height:26px;color:var(--mode-ink)}
+#omniphony .om-signal small{display:block;line-height:1.23;margin-bottom:4px}
+#omniphony .om-signal strong{font-size:16px;line-height:1.25;font-weight:560}
 #omniphony .om-split{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:var(--om-gap);row-gap:24px;padding-top:clamp(14px,2.7dvh,32px)}
 #omniphony .om-split .om-title{margin-bottom:8px}
 #omniphony .om-path{
@@ -1133,11 +1167,6 @@ body.editing #studio-shell #main{height:100%}
   margin-top:clamp(15px,3dvh,35px);padding-top:16px;border-top:1px solid var(--line);font-size:15px;
   overflow-wrap:anywhere
 }
-#omniphony .om-path div{flex:1}
-#omniphony .om-path div:last-child{text-align:right}
-#omniphony .om-path div:nth-child(3){text-align:center;color:var(--hi)}
-#omniphony .om-path small{display:block;margin-bottom:3px}
-#omniphony .om-path svg{color:var(--muted)}
 #omniphony .om-dialog{width:min(640px,95vw);padding:24px;border:1px solid var(--outline);border-radius:20px;background:var(--panel);color:var(--text)}
 #omniphony .om-dialog::backdrop{background:#0009}
 #omniphony dl{margin:0}
@@ -1146,8 +1175,8 @@ body.editing #studio-shell #main{height:100%}
 #omniphony dd{margin:0;text-align:right;overflow-wrap:anywhere}
 #omniphony #audio-error{color:var(--muted);margin:15px 0}
 @media(max-width:980px){
-  #omniphony .om-choice{flex-direction:column;align-items:stretch}
-  #omniphony .om-modes{width:100%}
+  #omniphony .om-modes{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #omniphony .om-signal div{gap:8px}
   #omniphony .om-split{grid-template-columns:minmax(0,1fr)}
 }
 @media(max-width:680px){
@@ -1157,12 +1186,21 @@ body.editing #studio-shell #main{height:100%}
   #omniphony button{font-size:14px;min-height:44px;padding-inline:15px}
   #omniphony .om-tabs{justify-content:space-between;gap:7px}
   #omniphony .om-tabs button{font-size:14px}
-  #omniphony :is(.om-modes,.om-tabs) button>span:first-of-type{display:none}
+  #omniphony .om-tabs button>span:first-of-type{display:none}
   #omniphony .om-short{display:inline}
-  #omniphony .om-modes button{font-size:14px;gap:5px;padding-inline:6px;min-height:41px}
+  #omniphony .om-modes button{gap:7px;padding:9px;min-height:46px}
+  #omniphony .om-modes b{font-size:15px}
+  #omniphony .om-modes em{font-size:11px;padding:2px 5px;margin-inline-start:6px}
+  #omniphony .om-modes .om-icon{width:21px}
+  #omniphony #audio-render .om-modes small{display:none}
+  #omniphony #audio-scope{font-size:14px}
+  #omniphony .om-signal{grid-template-columns:1fr;gap:14px}
+  #omniphony .om-signal div{border:0;padding:0}
+  #omniphony .om-signal .om-icon{width:22px;height:22px}
+  #omniphony .om-signal div>span{display:flex;align-items:baseline;gap:12px;justify-content:space-between;flex:1}
+  #omniphony .om-signal small{font-size:13px;margin:0}
+  #omniphony .om-signal strong{font-size:14px;text-align:end}
   #omniphony .om-path{font-size:13px;gap:7px}
-  #omniphony .om-path small{font-size:12px}
-  #omniphony .om-path svg{display:none}
   #omniphony .om-dialog{padding:16px}
   #omniphony .om-row{font-size:15px}
   #omniphony .om-seg button:not([data-omovie],[data-odefault]){font-size:13px;padding:6px 11px;min-height:37px}
@@ -1172,15 +1210,41 @@ body.editing #studio-shell #main{height:100%}
   #omniphony .om-tabs button,#omniphony .om-modes button{font-size:13px}
   #omniphony .om-modes .om-icon{display:none}
 }
-#audio-save[data-saved=true]{opacity:1;color:var(--hi);background:transparent}
-#omniphony .om-flow{width:min(420px,96%);margin:0 auto}
-#omniphony .om-flow div{display:flex;align-items:center;gap:22px;border-bottom:1px solid var(--line);padding:24px 12px}
-#omniphony .om-flow div+div{margin-top:11px;position:relative}
-#omniphony .om-flow div+div::before{content:"";position:absolute;top:-2px;left:48%;color:var(--muted);width:9px;height:9px;border:solid;border-width:0 1px 1px 0;transform:rotate(45deg)}
-#omniphony .om-flow small{display:block}
-#omniphony .om-flow svg{color:var(--scope-input);width:34px;height:34px}
-#audio-settings summary{font-weight:550;min-height:44px;padding-block:12px;color:var(--hi);cursor:pointer}
-#audio-settings details .om-row{padding-inline-start:1rem}
+#audio-formats summary{display:flex;align-items:center;gap:12px;min-height:var(--om-row);cursor:pointer;font-weight:550;list-style:none}
+#audio-formats summary::-webkit-details-marker{display:none}
+#audio-formats summary::after{content:'';flex:none;width:7px;height:7px;border:solid var(--mode-ink);border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);margin-inline-end:3px}
+#audio-formats[open] summary::after{transform:rotate(45deg)}
+#audio-enabled{margin-inline-start:auto;text-align:end}
+#omniphony #audio-kodi .om-note{display:flex;gap:10px;align-items:flex-start;line-height:1.5;font-size:15px;margin:20px 0 0}
+#audio-kodi .om-note svg{color:var(--mode-ink);margin-top:2px}
+#audio-kodi .om-row strong{display:flex;flex-wrap:wrap;align-items:center;gap:3px 14px;font-weight:560}
+#omniphony #audio-codecs .om-row small{display:inline-flex;align-items:center;gap:6px;color:var(--signal)}
+#audio-kodi .om-row select{flex:none}
+#audio-kodi{row-gap:0}
+#audio-kodi .om-output{min-width:0}
+#audio-kodi:not(.om-monitor) #audio-formats{grid-column:2;grid-row:1/3}
+#audio-kodi:not(.om-monitor) #audio-formats summary{min-height:40px;margin-bottom:8px;font-size:clamp(18px,1.3vw,22px);font-weight:670;letter-spacing:-.025em}
+#audio-kodi.om-monitor #audio-formats{border-bottom:1px solid var(--line)}
+#audio-monitor #audio-scale:not(:empty)::before,#audio-selection strong::before{
+  content:'';display:inline-block;width:7px;height:7px;vertical-align:middle;border-radius:50%;
+  margin-inline-end:9px;background:var(--signal)
+}
+#audio-monitor .om-levels{position:relative;margin:18px 0;height:clamp(210px,30.5dvh,360px)}
+#audio-ticks{position:absolute;inset:31px 0 33px 40px}
+#audio-ticks i{position:absolute;inset-inline:0;height:1px;background:var(--line)}
+#audio-ticks span{position:absolute;right:calc(100% + 13px);transform:translateY(-50%);color:var(--muted);font-style:normal;font-size:13px;line-height:1.25}
+#audio-preview{display:flex;position:relative;align-items:center;justify-content:center;height:100%;color:var(--muted)}
+#audio-preview:has(.om-meter){padding-left:40px}
+#omniphony #audio-preview .om-meter{display:grid;flex:1;place-items:center;gap:0;grid-template-rows:31px 1fr 33px;height:100%;font-size:15px}
+#omniphony #audio-preview .om-meter small{grid-row:1;align-self:start;text-align:center;min-width:0;font-size:inherit;color:var(--text)}
+#omniphony #audio-preview .om-meter b{grid-row:2;height:100%;width:clamp(16px,1.65vw,29px);background:var(--active);border-radius:4px 4px 0 0}
+#omniphony #audio-preview .om-meter span{grid-row:3;align-self:end;color:var(--text);width:auto}
+#omniphony #audio-preview .om-meter b::after{display:none}
+#omniphony #audio-preview .om-meter i{--meter-direction:0deg;clip-path:inset(calc(100% - var(--level)) 0 0 round 3px 3px 0 0)}
+#audio-monitor .om-tools{border-top:1px solid var(--line);padding-top:8px;font-size:15px}
+#audio-monitor .om-tools span{display:inline-flex;align-items:center;gap:7px}
+#audio-monitor .om-tools svg,#omniphony :is(#audio-open-scene,#audio-measures){color:var(--mode-ink)}
+#omniphony #audio-open-scene{padding-inline:0}
 #omniphony .om-map{margin:auto;max-width:min(100%,82dvh)}
 #omniphony .om-map svg{display:block;width:100%;height:auto;max-height:43dvh}
 #omniphony .om-speaker{cursor:pointer;outline:0}
@@ -1248,7 +1312,7 @@ body.editing #studio-shell #main{height:100%}
 #omniphony .om-meter small{color:var(--text);min-width:44px;text-align:right}
 #omniphony .om-meter b{position:relative;flex:1;height:6px;border-radius:4px;overflow:hidden;background:linear-gradient(90deg,#66cbfb33 0 65%,#ffdc733b 79% 90%,#ff7b6640 90%)}
 #omniphony .om-meter b::after{content:"";position:absolute;top:0;bottom:0;left:min(var(--hold),100% - 2px);width:2px;background:#d8e6ee}
-#omniphony .om-meter i{position:absolute;inset:0;background:linear-gradient(90deg,#52c6ff,#68ecb1 56%,#f1d765 78%,#ff796a);clip-path:inset(0 calc(100% - var(--level)) 0 0)}
+#omniphony .om-meter i{position:absolute;inset:0;background:linear-gradient(var(--meter-direction,90deg),#52c6ff,#68ecb1 56%,#f1d765 78%,#ff796a);clip-path:inset(0 calc(100% - var(--level)) 0 0)}
 #omniphony .om-master{padding:9px 0 13px;border-bottom:1px solid var(--line);font-size:15px;font-weight:600}
 #omniphony .om-master>div{display:flex;justify-content:space-between}
 #omniphony .om-master .om-meter{width:100%;padding-top:11px}
@@ -1307,7 +1371,6 @@ body.editing #studio-shell #main{height:100%}
   #omniphony #audio-scene .om-path{margin-top:11px;padding-top:12px}
   #omniphony .om-map svg{max-height:40dvh}
   #omniphony .om-split{padding-top:clamp(14px,2.25dvh,25px)}
-  #omniphony .om-choice{padding-block:clamp(12px,1.95dvh,22px)}
   #omniphony .om-path{margin-top:clamp(12px,2.15dvh,25px)}
 }
 @media(min-width:1000px) and (max-height:820px){
@@ -1315,9 +1378,7 @@ body.editing #studio-shell #main{height:100%}
   #omniphony .om-split{padding-top:10px}
   #omniphony .om-row{padding-block:4px}
   #omniphony .om-row.om-param{min-height:45px}
-  #omniphony .om-choice{padding-block:10px}
   #omniphony .om-path{margin-top:10px;padding-top:8px}
-  #omniphony .om-path small{margin:0}
   #omniphony #audio-tuning .om-tools{margin-top:11px}
   #omniphony .om-count{min-height:48px;padding-block:5px}
   #omniphony #audio-objects{padding-block:5px}
@@ -1441,12 +1502,87 @@ body.editing #studio-shell #main{height:100%}
 #omniphony .om-gain-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:18px 0}
 #omniphony .om-gain-stats dt{color:var(--muted);font-size:14px;overflow-wrap:anywhere}
 #omniphony .om-gain-stats dd{margin:5px 0;color:var(--hi);font-size:clamp(16px,1.35vw,25px)}
-#audio-gainchart{width:100%;height:clamp(150px,22dvh,270px);display:block}
-#audio-gainmeters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 24px;margin-bottom:16px}
+#audio-gainchart,#audio-ochart{width:100%;height:clamp(150px,22dvh,270px);display:block}
+#audio-gainmeters,#audio-ometers{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 24px;margin-bottom:16px}
 #omniphony #audio-plan dl>div{display:flex;justify-content:space-between;gap:14px;margin:12px 0}
 #omniphony #audio-plan dl dd{margin:0}
 #omniphony #audio-tuning .om-speaker:is(:focus-visible,:hover) rect{stroke:var(--hi);stroke-width:3}
+#omniphony .om-playback{
+  --om-row:clamp(46px,6.25dvh,65px);--om-gap:clamp(48px,6.5vw,120px);
+  display:flex;flex-direction:column;flex:1
+}
+#omniphony .om-playback .om-row{font-weight:500;overflow-wrap:anywhere;padding-block:6px}
+#omniphony .om-playback .om-row select{min-height:37px;width:54%;border-radius:9px;font-weight:500}
+#omniphony .om-playback .om-row.om-param{grid-template-columns:1fr 54%}
+#omniphony .om-playback .switch{width:42px;height:24px;border:0}
+#omniphony .om-playback .switch::after{width:16px;height:16px;left:4px;top:4px}
+#omniphony .om-playback .switch:checked{background:color-mix(in srgb,var(--scope-input) 35%,var(--active))}
+#omniphony .om-playback .switch:checked::after{left:22px;background:var(--hi)}
+#omniphony .om-playback #audio-subtabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin:0 0 5px}
+#omniphony .om-playback .om-seg{padding:3px;box-shadow:none}
+#omniphony .om-playback .om-seg button{min-height:32px;padding:7px 12px;font-weight:550}
+#omniphony .om-playback .om-seg button[aria-pressed=true]{background:var(--mode-on);color:var(--text);box-shadow:none}
+#omniphony .om-playback #audio-selection{border-top:1px solid var(--line);border-bottom:0;padding:10px 0 0;min-height:40px}
+#omniphony .om-playback #audio-tuning .om-tools button{min-height:36px;font-size:14px;font-weight:540}
+#omniphony .om-playback #audio-measures{padding-inline:6px}
+@media(min-width:981px){
+  #omniphony:has(.om-playback:not([hidden])){
+    display:flex;flex-direction:column;gap:0;min-height:calc(var(--studio-height) - var(--studio-header-height));
+    padding-block:clamp(5px,1.3dvh,16px) 10px
+  }
+  #omniphony h1{font-size:clamp(27px,2.1vw,36px);font-weight:680}
+  #omniphony .om-playback .om-split{padding-top:0;position:relative;flex:1;margin-top:clamp(14px,8dvh - 54px,42px)}
+  #omniphony .om-playback #audio-tuning{display:flex;flex-direction:column;flex:1}
+  #omniphony .om-playback #audio-tuning .om-split::after,#omniphony #audio-kodi:has(:is(#audio-monitor,#audio-formats):not([hidden]))::after{
+    content:'';position:absolute;inset:0 auto 0 50%;background:var(--line);width:1px
+  }
+  #omniphony .om-playback #audio-tuning .om-split>div:last-child:has(#audio-selection:not([hidden])){
+    display:flex;flex-direction:column
+  }
+  #omniphony .om-playback #audio-plan:has(.om-map){flex:1;display:grid;place-items:center}
+  #omniphony .om-playback .om-map{width:100%}
+  #omniphony .om-playback .om-map svg{max-height:clamp(225px,36dvh,425px)}
+  #omniphony #audio-kodi{--om-row:clamp(50px,7.65dvh,78px);grid-template-rows:auto 1fr}
+  #audio-kodi:not(.om-monitor) .om-output:has(#audio-formats:not([hidden])){display:contents}
+  #omniphony #audio-kodi.om-monitor:has(#audio-settings>:nth-child(4)){--om-row:clamp(46px,6.4dvh,74px)}
+  #audio-kodi.om-monitor .om-output,#audio-monitor{grid-row:1/3}
+  #omniphony .om-playback .om-adjust button{min-height:34px;padding-block:2px}
+  #omniphony .om-playback #audio-subtabs button{padding:5px 8px}
+  #omniphony .om-signal{margin-top:clamp(14px,7dvh - 44px,32px)}
+}
+@media(min-width:981px) and (max-height:830px){
+  #omniphony .om-playback #audio-measures{min-height:34px}
+  #omniphony .om-playback .om-row{padding-block:4px}
+  #omniphony .om-playback .om-map svg{max-height:34dvh}
+  #omniphony .om-signal{margin-top:14px;padding-block:12px 2px}
+}
+@media(min-width:981px) and (max-height:752px){
+  #omniphony .om-playback .om-row{min-height:42px;padding-block:2px}
+  #omniphony .om-playback #audio-plan .om-map svg{max-height:32dvh}
+  #omniphony .om-playback .om-split{margin-top:10px}
+  #omniphony .om-playback .om-split .om-title{min-height:34px;margin-bottom:5px}
+  #audio-monitor .om-levels{height:28dvh;margin-block:12px}
+  #omniphony .om-playback .om-signal{margin-top:10px;padding-block:8px 0}
+}
+@media(max-width:980px){
+  #audio-kodi:not(.om-monitor) #audio-formats summary{margin:10px 0 0;font-size:16px;font-weight:560}
+  #audio-monitor{margin-top:24px}
+}
+@media(max-width:680px){
+  #omniphony .om-playback .om-row:has(select) select{width:62%;font-size:14px;padding-inline:10px 24px}
+  #omniphony .om-playback .om-row.om-param{grid-template-columns:1fr 66%;gap:5px;font-size:15px}
+  #omniphony .om-playback .om-adjust{gap:2px}
+  #omniphony .om-playback .om-adjust input[type=number]{width:40px;font-size:15px}
+  #omniphony .om-playback .om-adjust :is(small,button){flex:0 0 22px;width:22px}
+  #omniphony .om-playback .om-seg button{padding:7px 3px;font-size:13px}
+  #omniphony .om-playback #audio-tuning .om-tools button{font-size:13px;padding:4px 8px}
+  #audio-preview:has(.om-meter){padding-left:29px}
+  #audio-ticks{left:29px}
+  #audio-ticks span{right:calc(100% + 6px);font-size:11px}
+  #omniphony #audio-preview .om-meter{font-size:clamp(10px,2.9vw,14px)}
+  #audio-monitor .om-tools,#omniphony #audio-open-scene{font-size:13px}
+}
 @media(max-width:600px){
-  #audio-gainmeters{grid-template-columns:1fr}
+  #audio-gainmeters,#audio-ometers{grid-template-columns:1fr}
   #omniphony .om-gain-stats{grid-template-columns:1fr 1fr}
 }

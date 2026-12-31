@@ -8,6 +8,9 @@
 
 #include "VideoPlayerAudio.h"
 #include "DVDCodecs/Audio/DVDAudioCodecOmniphony.h"
+#ifdef CB1_HAS_OMNIPHONY
+#include "DVDCodecs/Audio/DVDAudioCodecPassthrough.h"
+#endif
 
 #include "DVDCodecs/Audio/DVDAudioCodec.h"
 #include "DVDCodecs/DVDFactoryCodec.h"
@@ -96,7 +99,7 @@ bool CVideoPlayerAudio::OpenStream(CDVDStreamInfo hints)
   std::string fallback;
 #ifdef CB1_HAS_OMNIPHONY
   codec = CDVDAudioCodecOmniphony::Create(hints, m_processInfo);
-  if (!codec && KODI::AUDIO::OMNIPHONY::Requested() != KODI::AUDIO::OMNIPHONY::KODI_AUDIO)
+  if (!codec && !KODI::AUDIO::OMNIPHONY::Native(KODI::AUDIO::OMNIPHONY::Requested()))
     fallback = m_processInfo.IsRealtimeStream() ? "realtime" : "unavailable";
 #endif
   if (!codec)
@@ -422,6 +425,9 @@ void CVideoPlayerAudio::Process()
       if (m_pAudioCodec)
         m_pAudioCodec->Reset();
       m_audioSink.Flush();
+#ifdef CB1_HAS_OMNIPHONY
+      KODI::AUDIO::OMNIPHONY::ResetMonitor();
+#endif
       PublishDialnorm({});
       m_stalled = true;
       m_audioClock = 0;
@@ -433,6 +439,9 @@ void CVideoPlayerAudio::Process()
     {
       bool sync = std::static_pointer_cast<CDVDMsgBool>(pMsg)->m_value;
       m_audioSink.Flush();
+#ifdef CB1_HAS_OMNIPHONY
+      KODI::AUDIO::OMNIPHONY::ResetMonitor();
+#endif
       PublishDialnorm({});
       m_stalled = true;
       m_audioClock = 0;
@@ -760,6 +769,11 @@ bool CVideoPlayerAudio::ProcessDecoderOutput(DVDAudioFrame &audioframe)
     PublishDialnorm(audioframe.passthrough ? audioframe.format.m_streamInfo.m_dialnorm
                                            : AE::DialnormReport{});
 #ifdef CB1_HAS_OMNIPHONY
+    if (audioframe.passthrough && KODI::AUDIO::OMNIPHONY::MonitorEpoch())
+    {
+      if (auto* raw = dynamic_cast<CDVDAudioCodecPassthrough*>(m_pAudioCodec.get()))
+        raw->SubmitMonitor(m_audioSink.GetDelay() / DVD_TIME_BASE);
+    }
     if (m_pAudioCodec->IsOmniphony() && KODI::AUDIO::OMNIPHONY::Monitoring())
     {
       if (auto* omni = dynamic_cast<CDVDAudioCodecOmniphony*>(m_pAudioCodec.get()))

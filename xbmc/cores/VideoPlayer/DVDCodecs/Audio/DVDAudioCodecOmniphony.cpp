@@ -37,7 +37,7 @@ std::unique_ptr<CDVDAudioCodec> CDVDAudioCodecOmniphony::Create(CDVDStreamInfo& 
                                                               CProcessInfo& info)
 {
   const int mode = Requested();
-  if (mode == KODI_AUDIO)
+  if (Native(mode))
     return {};
   auto codec = std::make_unique<CDVDAudioCodecOmniphony>(info);
   codec->m_live.active = mode;

@@ -750,7 +750,7 @@ Json OmniLevels()
     meters.push_back({{"channel",channels.at(scene.labels[i])}, {"peak",scene.levels[i]}});
   return {{"version",1}, {"ok",true}, {"serial",scene.serial}, {"generation",scene.generation},
           {"seq",scene.sequence}, {"active",scene.active}, {"rate",scene.rate},
-          {"latency",scene.latency}, {"rms",scene.rms}, {"objects",std::move(objects)},
+          {"latency",scene.latency}, {"rms",scene.rms}, {"referenceMix",scene.referenceMix}, {"objects",std::move(objects)},
           {"gain",{{"valid",scene.gainValid},{"master",scene.gain.master},{"effective",scene.effective},
                    {"auto",scene.gain.automatic},{"ceiling",scene.gain.ceiling},{"clips",scene.clips},
                    {"clipChannel",scene.clipChannel>=0 && unsigned(scene.clipChannel)<scene.channels ?

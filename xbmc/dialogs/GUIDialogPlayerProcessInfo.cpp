@@ -532,10 +532,10 @@ void CGUIDialogPlayerProcessInfo::RefreshInfo()
     const auto audio = KODI::AUDIO::OMNIPHONY::Read();
     const bool module = KODI::AUDIO::OMNIPHONY::Library().Compatible();
     SetProperty("CB1.AnalyzerName", Text(module ? 44823 : 41770));
-    SetProperty("CB1.AudioMode", module && audio.serial ? Text(44802 + audio.active) : "");
+    SetProperty("CB1.AudioMode", module && audio.serial ? Text(KODI::AUDIO::OMNIPHONY::ModeLabel(audio.active)) : "");
     const auto layout = audio.active == KODI::AUDIO::OMNIPHONY::BINAURAL ? Text(44827) :
         audio.channels == 8 ? std::string{"7.1"} : audio.channels == 6 ? std::string{"5.1"} : "";
-    SetProperty("CB1.AudioDetail", !audio.reason.empty() ? Text(44833) : layout);
+    SetProperty("CB1.AudioDetail", !audio.reason.empty() ? Text(44833) : audio.referenceMix ? Text(44862) : layout);
 #endif
 #ifdef HAVE_GBM
     const auto render = m_nvidiaRenderPci.empty() ? m_renderUsage.Sample() : SampleNvidiaRenderUsage();
