@@ -4900,6 +4900,7 @@ bool CWinSystemGbmGLContext::ComposeDVPQGUI()
       // Shader emits straight PQ. Accumulate premultiplied PQ and coverage over PGS.
       glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
       m_compositeShader->SetInputPQ(false);
+      m_compositeShader->SetMergePQGui(true);
       m_compositeShader->SetProjection(projection);
       const GLint pos = m_compositeShader->GetPosLoc(), tex = m_compositeShader->GetTexLoc();
       glVertexAttribPointer(pos, 2, GL_FLOAT, GL_FALSE, sizeof(vertices[0]), nullptr);
@@ -4913,6 +4914,7 @@ bool CWinSystemGbmGLContext::ComposeDVPQGUI()
         drawn = glGetError() == GL_NO_ERROR;
       }
       m_compositeShader->Disable();
+      m_compositeShader->SetMergePQGui(false);
       // The shader stores a pointer; do not leave it pointing at this stack projection.
       m_compositeShader->SetProjection(nullptr);
     }

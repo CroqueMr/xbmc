@@ -15,6 +15,35 @@ struct Position
   float x, y, z;
 };
 
+// The renderer rotates the room into head space. Display the inverse so
+// the listener turns in the room while objects keep their ADM positions.
+struct ListenerAxes
+{
+  Position right, front, up;
+};
+
+inline ListenerAxes ListenerOrientation(const std::array<float, 4>& head)
+{
+  const auto [w, x, y, z] = head;
+  return {{1 - 2 * (y*y + z*z), 2 * (x*y - w*z), 2 * (x*z + w*y)},
+          {2 * (x*y + w*z), 1 - 2 * (x*x + z*z), 2 * (y*z - w*x)},
+          {2 * (x*z - w*y), 2 * (y*z + w*x), 1 - 2 * (x*x + y*y)}};
+}
+
+inline Snapshot ReadScope()
+{
+  auto scene = Read(true);
+  // A centred pose is valid tracking too. Do not infer sensor state from its angles.
+  const auto [w, x, y, z] = scene.head;
+  const float norm = w * w + x * x + y * y + z * z;
+  scene.headTracked = scene.active == BINAURAL && scene.gainValid &&
+                      std::abs(norm - 1.f) < .001f &&
+                      TrackingState(scene.serial, scene.generation) == 2;
+  if (!scene.headTracked)
+    scene.head = {1, 0, 0, 0};
+  return scene;
+}
+
 inline Position Coordinates(const OrenderObject& object)
 {
   if (!std::isfinite(object.x + object.y + object.z))
@@ -94,10 +123,11 @@ struct History
 
   uint64_t generation{}, sequence{};
   uint32_t objectSlots{};
-  struct Point { unsigned time; float peak, rms; };
+  struct Point { unsigned time; float peak, rms, mixPeak, mixRms; };
   std::deque<Point> points;
   std::array<Trail, std::tuple_size_v<decltype(Snapshot::objects)>> trails{};
   std::array<Peak, std::tuple_size_v<decltype(Snapshot::levels)>> peaks{};
+  std::array<Peak, 2> mixPeaks{};
 
   void Update(const Snapshot& frame, unsigned time)
   {
@@ -115,6 +145,7 @@ struct History
         for (auto& trail : trails)
           trail.size = 0;
         peaks = {};
+        mixPeaks = {};
       }
       for (size_t i = 0; i < frame.count; ++i)
         trails[i].Update(time, frame.objects[i]);
@@ -122,8 +153,23 @@ struct History
         trails[i].size = 0;
       for (size_t i = 0; i < frame.channels; ++i)
         peaks[i].Update(time, frame.levels[i]);
-      points.push_back({time, *std::max_element(frame.levels.begin(), frame.levels.end()), frame.rms});
-      while (time - points.front().time > 5000 || points.size() > 200)
+      const float peak = *std::max_element(frame.levels.begin(), frame.levels.end());
+      const bool mix = frame.stereo && frame.stereo->blocks.load();
+      float mixPeak = peak;
+      if (mix)
+      {
+        mixPeak = 0;
+        for (size_t i = 0; i < mixPeaks.size(); ++i)
+        {
+          const float level = frame.stereo->channel[i].peak.load();
+          mixPeaks[i].Update(time, level);
+          mixPeak = std::max(mixPeak, level);
+        }
+      }
+      else
+        mixPeaks = {};
+      points.push_back({time, peak, frame.rms, mixPeak, mix ? frame.stereo->rms.load() : frame.rms});
+      while (time - points.front().time > 10000 || points.size() > 400)
         points.pop_front();
     }
     generation = frame.generation;

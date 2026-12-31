@@ -11,6 +11,7 @@
 #include "ActiveAE.h"
 #include "ActiveAEFilter.h"
 #include "cores/AudioEngine/AEResampleFactory.h"
+#include "cores/AudioEngine/Utils/AEStereoTrim.h"
 #include "cores/AudioEngine/Utils/AEUtil.h"
 
 #include <memory>
@@ -76,6 +77,7 @@ CSampleBuffer* CActiveAEBufferPool::GetFreeBuffer()
     m_freeSamples.pop_front();
     buf->refCount = 1;
     buf->centerMixLevel = M_SQRT1_2;
+    buf->stereoTrim.reset();
   }
   return buf;
 }
@@ -277,6 +279,17 @@ bool CActiveAEBufferPoolResample::ResampleBuffers(int64_t timestamp)
         m_changeResampler = true;
       }
 
+      if (in)
+        m_stereoTrim = in->stereoTrim;
+      if (m_stereoTrim && out_samples > 0 && m_procSample->pkt->config.channels == 2 &&
+          m_format.m_channelLayout == AE_CH_LAYOUT_2_0 &&
+          (m_format.m_dataFormat == AE_FMT_FLOAT || m_format.m_dataFormat == AE_FMT_FLOATP))
+      {
+        const bool planar = m_procSample->pkt->planes == 2;
+        float* left = reinterpret_cast<float*>(m_planes[0]);
+        float* right = planar ? reinterpret_cast<float*>(m_planes[1]) : left + 1;
+        m_stereoTrim->Apply(left, right, planar ? 1 : 2, out_samples, m_format.m_sampleRate);
+      }
       m_procSample->pkt->nb_samples += out_samples;
       busy = true;
       m_empty = (out_samples == 0);
@@ -398,6 +411,9 @@ float CActiveAEBufferPoolResample::GetDelay()
 
 void CActiveAEBufferPoolResample::Flush()
 {
+  if (m_stereoTrim)
+    m_stereoTrim->Reset();
+  m_stereoTrim.reset();
   if (m_procSample)
   {
     m_procSample->Return();

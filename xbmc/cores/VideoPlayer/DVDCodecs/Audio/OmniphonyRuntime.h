@@ -46,6 +46,11 @@ public:
   ORENDER_ENTRY(set_channel_mode);
   ORENDER_ENTRY(set_channel_mapping);
   ORENDER_ENTRY(set_option);
+  ORENDER_ENTRY(dialnorm_db);
+#if ORENDER_ABI_MINOR >= 18
+  ORENDER_ENTRY(read_gain);
+  ORENDER_ENTRY(set_gain);
+#endif
   ORENDER_ENTRY(process);
   ORENDER_ENTRY(drain);
   ORENDER_ENTRY(reset);

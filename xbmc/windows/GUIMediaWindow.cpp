@@ -66,6 +66,7 @@
 #include "utils/StringUtils.h"
 #include "utils/URIUtils.h"
 #include "utils/Variant.h"
+#include "utils/XMLUtils.h"
 #include "utils/log.h"
 #include "view/GUIViewState.h"
 
@@ -132,6 +133,8 @@ bool CGUIMediaWindow::Load(TiXmlElement *pRootElement)
   m_viewControl.Reset();
   m_viewControl.SetParentWindow(GetID());
   TiXmlElement *element = pRootElement->FirstChildElement("views");
+  m_hideParent =
+      element && StringUtils::EqualsNoCase(XMLUtils::GetAttribute(element, "hideparent"), "true");
   if (element && element->FirstChild())
   { // format is <views>50,29,51,95</views>
     const std::string &allViews = element->FirstChild()->ValueStr();
@@ -829,6 +832,10 @@ bool CGUIMediaWindow::GetDirectory(const std::string &strDirectory, CFileItemLis
   if (m_guiState && m_guiState->HideParentDirItems())
     bHideParent = true;
   if (items.GetPath() == GetRootPath())
+    bHideParent = true;
+
+  // Video views with their own Back control still need normal source navigation.
+  if (m_hideParent && GetID() == WINDOW_VIDEO_NAV && !items.IsPath("sources://video/"))
     bHideParent = true;
 
   if (!bHideParent)

@@ -22,6 +22,7 @@ public:
 
   void SetProjection(const GLfloat* proj) { m_proj = proj; }
   void SetInputPQ(bool value) { m_inputPQ = value; }
+  void SetMergePQGui(bool value) { m_mergePQGui = value; }
   void SetSDRBT2020(bool value, bool premultiplied = false)
   {
     m_sdrBT2020 = value;
@@ -61,6 +62,7 @@ private:
   GLuint m_lutDegammaTexId{0};
   GLuint m_lutTFTexId{0};
   float m_ootfGamma{0.0f};
+  bool m_mergePQGui{false};
   bool m_inputPQ{false}, m_sdrBT2020{false}, m_unpremultiplyGui{false};
   float m_outputScale{1.0f}, m_outputOffset{0.0f};
 
@@ -71,6 +73,7 @@ private:
   GLint m_hLutTF{-1};
   GLint m_hProj{-1};
   GLint m_hOotfGamma{-1};
+  GLint m_hMergePQGui{-1};
   GLint m_hInputPQ{-1}, m_hSDRBT2020{-1}, m_hUnpremultiplyGui{-1};
   GLint m_hOutputRange{-1};
   GLint m_hPlayerLedScale{-1}, m_hPlayerLedGui{-1}, m_hPlayerLedSubtitles{-1};

@@ -118,7 +118,7 @@ inline bool DecodeRequestIdentifiers(Json& request)
     return request.size() == 2;
   if (op=="omniTuning" || op=="omniSaveTuning")
     return request.contains("channels") && request.at("channels").is_number_integer() &&
-           (request.at("channels")==2 || request.at("channels")==6 || request.at("channels")==8) &&
+           (request.at("channels")==20 || request.at("channels")==2 || request.at("channels")==6 || request.at("channels")==8) &&
            (op=="omniTuning" ? request.size()==3 : request.size()==4 &&
             request.contains("tuning") && request.at("tuning").is_object() &&
             request.at("tuning").contains("revision") &&
@@ -136,6 +136,11 @@ inline bool DecodeRequestIdentifiers(Json& request)
            DecodeIdentifier(request["generation"]) && request["generation"] != 0;
   if (op=="omniSet")
   {
+    if (request.size()==6 && request.contains("scope") && request["scope"]=="centre")
+      return request.contains("centre") && request["centre"].is_number_integer() &&
+             request["centre"]>=-10 && request["centre"]<=30 &&
+             request.contains("serial") && DecodeIdentifier(request["serial"]) && request["serial"]!=0 &&
+             request.contains("generation") && DecodeIdentifier(request["generation"]) && request["generation"]!=0;
     if (request.size() != 5 || !request.contains("mode") || !request["mode"].is_number_integer() ||
         request["mode"] < 0 || request["mode"] > 2 || !request.contains("scope"))
       return false;

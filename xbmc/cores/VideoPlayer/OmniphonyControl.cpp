@@ -2,6 +2,7 @@
 #include "OmniphonyControl.h"
 #ifdef CB1_HAS_OMNIPHONY
 #include "ServiceBroker.h"
+#include "cores/VideoSettings.h"
 #include "cores/AudioEngine/Interfaces/AE.h"
 #include "cores/AudioEngine/Utils/AEAudioSourceInfo.h"
 #include "cores/AudioEngine/Utils/AEUtil.h"
@@ -20,6 +21,9 @@ std::mutex g_mutex;
 Snapshot g_state;
 std::weak_ptr<OrenderTracking> g_tracking;
 bool g_trackerUnavailable{};
+GainSettings g_gain;
+std::atomic<uint64_t> g_gainTrack{};
+int g_route{};
 uint64_t g_track{}, g_generation{}, g_lastSegment{};
 std::atomic<int> g_pending{-1};
 std::atomic<int64_t> g_monitorUntil{0};
@@ -86,6 +90,7 @@ Signal GetSignal(uint64_t serial)
       player->IsPassthrough() == (sink.mode == AE::SinkMode::Passthrough))
   {
     const auto& format = sink.format;
+    signal.stereoMix = sink.mode == AE::SinkMode::PCM && format.m_channelLayout.Count()==2;
     if (sink.mode == AE::SinkMode::PCM)
       signal.output = "PCM " + AE::FormatChannels(CAEUtil::GetAVChannelLayout(format.m_channelLayout),
                                                   format.m_channelLayout.Count());
@@ -94,6 +99,7 @@ Signal GetSignal(uint64_t serial)
   }
   if (player->PlaybackOpenSerial() != serial || player->GetAudioStream() != track)
     return {};
+  signal.centre = player->GetVideoSettings().m_CenterMixLevel;
   return signal;
 }
 
@@ -273,6 +279,29 @@ bool Recenter(uint64_t serial, uint64_t generation)
       return Library().tracking_recenter(tracker.get()) == 1;
 #endif
   return false;
+}
+
+void QueueGain(int route, const GainSettings& gain)
+{
+  std::lock_guard lock(g_mutex);
+  if (!g_state.active || g_state.route != route || gain.revision <= g_state.gain.revision ||
+      (g_gainTrack.load() == g_track && gain.revision <= g_gain.revision))
+    return;
+  g_gain = gain;
+  g_route = route;
+  g_gainTrack.store(g_track);
+}
+
+bool PendingGain(uint64_t track, int route, GainSettings& gain)
+{
+  if (!track || g_gainTrack.load(std::memory_order_relaxed) != track)
+    return false;
+  std::unique_lock lock(g_mutex, std::try_to_lock);
+  if (!lock || g_gainTrack.load() != track || track != g_track || route != g_route)
+    return false;
+  gain = g_gain;
+  g_gainTrack.store(0);
+  return true;
 }
 
 uint64_t OpenTrack(int mode, std::string reason, const Tracker& tracker, bool unavailable)

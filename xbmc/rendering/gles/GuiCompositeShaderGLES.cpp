@@ -69,6 +69,7 @@ void CGuiCompositeShaderGLES::OnCompiledAndLinked()
   m_hLutTF = glGetUniformLocation(ProgramHandle(), "u_lutTF");
   m_hProj = glGetUniformLocation(ProgramHandle(), "u_proj");
   m_hOotfGamma = glGetUniformLocation(ProgramHandle(), "u_ootfGamma");
+  m_hMergePQGui = glGetUniformLocation(ProgramHandle(), "u_mergePQGui");
   m_hInputPQ = glGetUniformLocation(ProgramHandle(), "u_inputPQ");
   m_hSDRBT2020 = glGetUniformLocation(ProgramHandle(), "u_sdrBT2020");
   m_hUnpremultiplyGui = glGetUniformLocation(ProgramHandle(), "u_unpremultiplyGui");
@@ -89,6 +90,7 @@ bool CGuiCompositeShaderGLES::OnEnabled()
     glUniformMatrix4fv(m_hProj, 1, GL_FALSE, m_proj);
 
   glUniform1f(m_hOotfGamma, m_ootfGamma);
+  glUniform1i(m_hMergePQGui, m_mergePQGui);
   glUniform1i(m_hInputPQ, m_inputPQ);
   glUniform1i(m_hSDRBT2020, m_sdrBT2020);
   glUniform1i(m_hUnpremultiplyGui, m_unpremultiplyGui);
