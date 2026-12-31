@@ -117,6 +117,7 @@ private:
 
   bool ValidatePort(int port);
 #if defined(HAVE_DVBRIDGE) && defined(HAS_WEB_SERVER)
+  bool ActivateLocalStudio();
   void ChangeStudioPassword();
 #endif
 

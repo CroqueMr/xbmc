@@ -4611,6 +4611,11 @@ function startStudio() {
     }
   }
   function showLogin(message=''){
+    if(localAccess&&signedIn){
+      signedIn=false;
+      connectStudio();
+      return;
+    }
     audioPage?.show(false);
     closeMenus();
     if($('dialog').open)$('dialog').close();
@@ -4625,10 +4630,18 @@ function startStudio() {
     $('login-error').textContent=message;
     status('connection','Sign in');
   }
+  const localAccess=document.documentElement.dataset.localStudio==='true';
+  const remoteLogin=location.search==='?remote=1';
+  if(remoteLogin){
+    $('login-title').replaceChildren($('login-title').firstElementChild, ' Remote');
+    document.title='CB1 Remote';
+    $('login-intro').textContent='';
+  }
   async function activateStudio(snapshot){
+    if(remoteLogin){location.replace('/cb1/remote/');return;}
     signedIn=true;
     status('connection','Connecting');
-    $('studio-login').hidden=true;$('studio-shell').hidden=false;$('sign-out').hidden=false;$('studio-header').hidden=false;
+    $('studio-login').hidden=true;$('studio-shell').hidden=false;$('sign-out').hidden=localAccess;$('studio-header').hidden=false;
     $('login-error').textContent='';
     if(firstEntry)$('profiles').hidden=true;
     try{
@@ -4699,6 +4712,13 @@ function startStudio() {
     checkingSession=true;
     showLoginFields(false);
     try{
+      if(localAccess){
+        const login=await fetch('/cb1/login',{method:'POST',credentials:'same-origin',cache:'no-store',
+          headers:{'Content-Type':'application/json',Authorization:''},body:JSON.stringify({local:true}),
+          signal:AbortSignal.timeout(10000)});
+        if(login.status===404){location.reload();return;}
+        if(!login.ok)throw Error('Could not connect to Kodi.');
+      }
       const snapshot=await readStudioState(()=>api('studioState'),waitForStudioOwner);
       await activateStudio(snapshot);
     }catch(e){

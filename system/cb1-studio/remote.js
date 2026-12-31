@@ -299,12 +299,25 @@ function unavailable(message) {
   $('#reconnect').hidden = false;
   $('#reconnect span').textContent = message;
 }
-async function post(payload) {
+let connecting;
+async function post(payload, retry = true) {
   const response = await fetch('/cb1/remote/api', {
-    method:'POST', credentials:'omit', cache:'no-store',
-    headers:{'Content-Type':'application/json'},
+    method:'POST', credentials:'same-origin', cache:'no-store',
+    headers:{'Content-Type':'application/json',Authorization:''},
     body:JSON.stringify(payload), signal:AbortSignal.timeout(6000)
   });
+  if (response.status === 401 && retry) {
+    if (document.documentElement.dataset.localStudio === 'true') {
+      connecting ??= fetch('/cb1/login', {
+        method:'POST', credentials:'same-origin', cache:'no-store',
+        headers:{'Content-Type':'application/json',Authorization:''},
+        body:JSON.stringify({local:true}), signal:AbortSignal.timeout(6000)
+      }).finally(() => { connecting = null; });
+      if ((await connecting).ok) return post(payload, false);
+    }
+    location.replace('/cb1/?remote=1');
+    throw Error('login-required');
+  }
   if ([401,403,404].includes(response.status)) {
     unavailable(response.status === 404
       ? t('Enable CB1 Studio & Remote in Kodi Settings.')

@@ -35,7 +35,11 @@ public:
    \param port port to listen on, or 0 to let the operating system assign a free one
    \return true if at least one daemon is listening
    */
-  bool Start(uint16_t port, const std::string &username, const std::string &password);
+  bool Start(uint16_t port,
+             const std::string& username,
+             const std::string& password,
+             bool localStudio = false,
+             bool kodiWeb = true);
   bool Stop();
   bool IsStarted();
 
@@ -52,7 +56,8 @@ public:
   bool IsAuthenticated(const HTTPRequest& request, bool requireCredentials = false) const;
 #ifdef HAVE_DVBRIDGE
   bool HasAuthenticatedListener() const;
-  int LoginStudio(std::string_view password, std::string& token);
+  bool HasLocalStudioListener() const;
+  int LoginStudio(std::string_view password, std::string& token, bool local = false);
   bool HasStudioSession(const HTTPRequest& request) const;
   void LogoutStudio(const HTTPRequest& request);
   std::string AuthenticatedStudioURL(const std::string& address, bool remote) const;
@@ -134,6 +139,10 @@ private:
   bool m_running = false;
   size_t m_thread_stacksize = 0;
   bool m_authenticationRequired = false;
+#ifdef HAVE_DVBRIDGE
+  bool m_localStudio{false};
+  bool m_studioOnly{false};
+#endif
   std::string m_authenticationUsername;
   std::string m_authenticationPassword;
   std::string m_key;

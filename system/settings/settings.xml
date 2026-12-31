@@ -814,6 +814,11 @@
           </options></constraints>
           <control type="list" format="string" />
         </setting>
+        <setting id="dvbridge.studiolocal" type="boolean">
+          <requirement><and><condition>HAVE_DVBRIDGE</condition><condition>HAS_WEB_SERVER</condition></and></requirement>
+          <level>4</level><default>false</default>
+          <control type="toggle" />
+        </setting>
         <setting id="dvbridge.studio" type="boolean" label="42706" help="42707">
           <requirement><and><condition>HAVE_DVBRIDGE</condition><condition>HAS_WEB_SERVER</condition></and></requirement>
           <level>0</level><default>false</default>
