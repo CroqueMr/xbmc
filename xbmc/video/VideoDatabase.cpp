@@ -6784,7 +6784,7 @@ CDateTime CVideoDatabase::SetPlayCount(const CFileItem& item,
       // Only provide the "playcount" value if it has actually changed
       if (item.GetVideoInfoTag()->GetPlayCount() != count)
         data["playcount"] = count;
-      else if (playbackOnly)
+      if (playbackOnly)
         data["playbackonly"] = true;
       CServiceBroker::GetAnnouncementManager()->Announce(ANNOUNCEMENT::VideoLibrary, "OnUpdate",
                                                          std::make_shared<CFileItem>(item), data);
@@ -6802,7 +6802,7 @@ CDateTime CVideoDatabase::SetPlayCount(const CFileItem& item,
 
 CDateTime CVideoDatabase::IncrementPlayCount(const CFileItem& item)
 {
-  return SetPlayCount(item, GetPlayCount(item) + 1);
+  return SetPlayCount(item, GetPlayCount(item) + 1, CDateTime{}, true);
 }
 
 CDateTime CVideoDatabase::UpdateLastPlayed(const CFileItem& item)

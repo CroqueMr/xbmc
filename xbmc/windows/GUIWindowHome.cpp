@@ -89,11 +89,19 @@ void CGUIWindowHome::Announce(ANNOUNCEMENT::AnnouncementFlag flag,
     return;
 
   const bool onUpdate = message == "OnUpdate";
-  // A last-played or resume write does not invalidate artwork. The directory
-  // providers still receive OnUpdate and refresh their items independently.
-  if (onUpdate && (flag & ANNOUNCEMENT::VideoLibrary) && data["playbackonly"].asBoolean() &&
-      !data.isMember("playcount"))
+  // Last-played, watched and resume writes do not invalidate artwork. The
+  // directory providers still receive OnUpdate and refresh independently.
+  if (onUpdate && (flag & ANNOUNCEMENT::VideoLibrary) && data["playbackonly"].asBoolean())
+  {
+    if (data.isMember("playcount"))
+    {
+      // A targeted update keeps totals accurate on the GUI thread without
+      // broadcasting a thumbnail purge to all image controls.
+      CGUIMessage update(GUI_MSG_REFRESH_THUMBS, GetID(), 0, Totals);
+      CServiceBroker::GetGUI()->GetWindowManager().SendThreadMessage(update, GetID());
+    }
     return;
+  }
 
   // always update Totals except on an OnUpdate with no playcount update
   if (!onUpdate || data.isMember("playcount"))
@@ -166,6 +174,16 @@ bool CGUIWindowHome::OnMessage(CGUIMessage& message)
 {
   switch ( message.GetMessage() )
   {
+  case GUI_MSG_REFRESH_THUMBS:
+    if (message.GetSenderId() == GetID() && message.GetParam1() == Totals)
+    {
+      if (IsActive())
+        AddRecentlyAddedJobs(Totals);
+      else
+        m_updateRA |= Totals;
+      return true;
+    }
+    break;
   case GUI_MSG_NOTIFY_ALL:
     if (message.GetParam1() == GUI_MSG_WINDOW_RESET || message.GetParam1() == GUI_MSG_REFRESH_THUMBS)
     {
