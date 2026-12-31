@@ -417,12 +417,16 @@ bool CSettings::Load(const TiXmlElement* root, bool& updated)
     const char* value = setting->GetText();
     if (!id || !value) continue;
     if (!hasL5Policy && std::string_view(id) == "dvbridge.disablel5" &&
-        std::string_view(value) == "true")
+        (std::string_view(value) == "true" || std::string_view(value) == "false"))
     {
+      // Only explicit legacy choices override the new subtitle-aware default.
+      const char* isDefault = setting->Attribute("default");
+      if (isDefault && std::string_view(isDefault) == "true")
+        continue;
       if (!migrated) migrated.reset(root->Clone()->ToElement());
       auto* policy = new TiXmlElement("setting");
       policy->SetAttribute("id", "dvbridge.l5policy");
-      policy->LinkEndChild(new TiXmlText("2"));
+      policy->LinkEndChild(new TiXmlText(std::string_view(value) == "true" ? "2" : "0"));
       migrated->LinkEndChild(policy);
       hasL5Policy = true;
     }

@@ -125,7 +125,7 @@ struct OutputPreferences
   bool optimizedDV{true};
   bool masterIPT{false};
   bool disableL2Trims{false};
-  int l5Policy{0}; // TV-led offsets: preserve, clear with subtitles, always clear
+  int l5Policy{1}; // TV-led offsets: preserve, clear with subtitles, always clear
   int cmv40Mode{}, cmv40Trigger{}, cmv40Headroom{20};
   int felUpscaling{0};
   bool processingOptimizations{false};
