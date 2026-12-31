@@ -51,7 +51,8 @@ private:
 
   static const int SYSTEM_HEAT_UPDATE_INTERVAL = 60000;
 
-  mutable unsigned int m_lastSysHeatInfoTime;
+  mutable unsigned int m_lastCpuTempTime;
+  mutable unsigned int m_lastGpuTempTime;
   mutable CTemperature m_gpuTemp;
   mutable CTemperature m_cpuTemp;
   int m_fanSpeed = 0;
