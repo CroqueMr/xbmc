@@ -40,14 +40,14 @@ body :is(button,input,select,a):focus-visible{outline:2px solid var(--green);out
 #studio-sidebar :is(#studio-language,#sign-out){width:100%;height:100%;min-height:46px;padding:8px 10px;
   border:none;border-radius:13px;font-size:.9rem;font-weight:550;line-height:1.28;color:var(--text);background:var(--studio-button,#ffffff0b)}
 #studio-sidebar #sign-out{white-space:normal;overflow-wrap:anywhere;text-align:center}
-#studio-sidebar :is(#studio-language,#sign-out):hover{background:var(--studio-button-hover,#ffffff16)}
+#studio-sidebar :is(#studio-language,#sign-out):enabled:hover{color:#fff}
 #studio-sidebar #studio-language{cursor:pointer}
 #studio-sidebar #studio-language option{background:var(--panel)}
 #studio-sidebar nav{border:0;gap:1px}
 #studio-shell #studio-sidebar nav button{min-height:48px;padding-inline:6px;gap:14px}
 #studio-sidebar .sheet-heading{margin-bottom:0}
 @media(min-width:901px){#studio-sidebar{width:min(380px,94vw)}}
-#studio-header :is(.brand,#studio-navigation):hover,#space-menu :is(a,button):hover{background:#ffffff0d}
+#studio-header :is(.brand,#studio-navigation):enabled:hover,#space-menu :is(a,button):not([aria-current]):hover{color:#fff}
 #editor-profiles { width:460px; max-width:calc(100vw - 24px); max-height:calc(var(--studio-height) - 48px); padding:18px 22px 10px; overflow:auto; }
 #editor-profiles .text-button { color:var(--green); }
 #editor-choices { max-height:max(110px,calc(var(--studio-height) - 204px)); overflow:auto; overscroll-behavior:contain; }
@@ -55,7 +55,6 @@ body :is(button,input,select,a):focus-visible{outline:2px solid var(--green);out
 #editor-choices button, .picker-footer { display:flex; justify-content:space-between; align-items:center; gap:12px; }
 #editor-choices button { width:100%; padding:10px; border:0; background:transparent; border-radius:12px; text-align:start; overflow-wrap:anywhere; }
 #editor-choices button[aria-pressed=true] { color:var(--green); background:var(--active); }
-#editor-choices button:hover { background:#ffffff0d; }
 #editor-choices small { flex:none; color:var(--muted); }
 .picker-footer { margin-top:14px; padding-top:6px; border-top:1px solid var(--line); }
 #profile-name {
@@ -74,7 +73,6 @@ body :is(button,input,select,a):focus-visible{outline:2px solid var(--green);out
 #studio-shell{display:block;min-width:0}
 body.editing #studio-shell #main{height:100%}
 #studio-header #playback-trigger{border-radius:24px;border:0;background:#ffffff0a;padding:8px 14px;min-height:39px}
-#studio-header #playback-trigger:hover{background:#ffffff13}
 #playback-trigger[data-same-format=true] .playback-tv,#playback-trigger[data-same-format=true] .playback-chevron:has(+ .playback-tv){display:none}
 #playback-menu .sheet-heading{margin:0;border:0}
 #playback-menu .sheet-heading h2{padding:0;font-size:1.13rem}
@@ -140,7 +138,6 @@ body.editing #studio-shell #main{height:100%}
 #editor .tonal-panel .tonal-row:not(:has(+ .tonal-row)) .tonal-identity::before{
   top:calc(-1 * var(--filter-row-pad,8px));height:auto;border-left:1px solid var(--wire);border-bottom-left-radius:9px}
 #editor .fold-band{display:grid;place-items:center;min-height:36px;width:32px;padding:4px;background:none;border:0;border-radius:10px}
-#editor .fold-band:hover{background:var(--active)}
 #editor .fold-band svg{width:23px;height:23px}
 #editor .tonal-row:not(:has(.switch:checked)) .fold-band svg{color:var(--muted)}
 #editor .tonal-row:has(.fold-band[aria-expanded=false])>.tonal-cell:not(:has(.switch)),
@@ -149,7 +146,7 @@ body.editing #studio-shell #main{height:100%}
 #editor .tonal-row:has(.fold-band[aria-expanded=false])>.tonal-remove{grid-column:-2}
 #editor .tonal-actions{padding-left:34px}
 #editor #add-tonal{min-height:35px;padding:5px 10px;border-radius:10px}
-#editor #add-tonal:hover{text-decoration:none;background:var(--highlight)}
+#editor #add-tonal:enabled:hover{color:var(--text)}
 #editor #legend-composed{color:var(--dynamic-blue)}
 #editor .dynamic-graph #curve-graph .baseline{stroke:#7ca9c8;stroke-width:1.8}
 #editor .dynamic-graph #graph-neutral[aria-pressed=true]{color:#b4d2e5}
@@ -258,14 +255,13 @@ body.editing #studio-shell #main{height:100%}
 #editor .editor-actions{display:flex;align-items:center;flex:none;width:auto;gap:8px}
 #editor #activate-live{border:1px solid var(--outline);background:transparent;color:var(--text);border-radius:24px;min-height:42px;padding:0 14px;white-space:nowrap}
 #editor #activate-live[aria-pressed=true]{background:var(--green);color:var(--bg)}
-#editor #activate-live:not(:disabled):hover{background:var(--highlight)}
-#editor #activate-live[aria-pressed=true]:enabled:hover{background:var(--primary-hover)}
+#editor #activate-live:enabled:hover{color:#fff}
+#editor #activate-live[aria-pressed=true]:enabled:hover{color:#000}
 #editor #profile-more{display:inline-flex;align-items:center;justify-content:center;height:42px;min-width:42px;min-height:42px;padding:0;border:0;background:#ffffff0a;border-radius:50%}
 #editor #save-profile{min-height:42px;border-radius:24px;white-space:nowrap}
 #profile-options[popover]{position:fixed;inset:76px max(16px,4vw) auto auto;margin:0;width:min(340px,94vw);padding:12px;background:var(--surface);border:1px solid var(--outline);border-radius:18px;color:var(--text);box-shadow:0 10px 40px #0007}
 #profile-options[popover]:popover-open{display:grid;gap:5px}
 #profile-options[popover] button{min-height:44px;text-align:start;border:0;background:transparent}
-#profile-options[popover] button:hover{background:#ffffff0e}
 #profile-live-compatibility:not([hidden]){margin-top:5px;color:#ffcd95}
 #editor .graph-readout{font-weight:500}
 #editor #graph-panel{display:flex;flex-direction:column}
@@ -285,7 +281,7 @@ body.editing #studio-shell #main{height:100%}
 #editor #video-analyzer #analyzer-toggle{min-height:44px;padding:0 10px;border-radius:12px;font-size:1.02rem;gap:11px}
 #editor #video-analyzer #analyzer-toggle::after{content:"";width:8px;height:8px;border:solid var(--muted);border-width:2px 2px 0 0;transform:translateY(3px) rotate(-45deg);margin-inline-start:5px}
 #editor #video-analyzer #analyzer-toggle[aria-expanded=true]::after{transform:translateY(-2px) rotate(135deg)}
-#editor #video-analyzer #analyzer-toggle:hover{background:var(--highlight)}
+#editor #video-analyzer #analyzer-toggle:enabled:hover{color:#fff}
 #editor #video-analyzer #analyzer-chevron{display:none}
 #editor .tonal-panel .tonal-row .switch{width:40px;height:22px}
 #editor .tonal-panel .tonal-row .switch::after{width:16px;height:16px}
@@ -392,7 +388,7 @@ body.editing #studio-shell #main{height:100%}
 #editor #onscreen .onscreen-transport #timeline{grid-row:1;height:24px}
 #editor #onscreen .onscreen-transport .player-actions{grid-row:3;grid-template-columns:repeat(4,1fr);justify-items:center;max-width:340px;width:100%;margin-inline:auto}
 #editor #onscreen .player-actions button[data-play]{display:flex;align-items:center;justify-content:center;width:58px;height:48px;min-height:44px;background:transparent;border:0;border-radius:26px;padding:0;color:var(--text)}
-#editor #onscreen .player-actions button[data-play]:hover:not(:disabled){background:#ffffff12}
+#editor #onscreen .player-actions button[data-play]:enabled:hover{color:#fff}
 #editor #onscreen .player-actions svg{height:24px;width:24px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
 #editor #onscreen .player-actions svg text{font:650 8px sans-serif;fill:currentColor;stroke:none;text-anchor:middle}
 #editor #onscreen .player-actions :is([data-play=stop],[data-play=pause]) svg{fill:currentColor;stroke-width:1.3}
@@ -403,7 +399,6 @@ body.editing #studio-shell #main{height:100%}
 #editor #onscreen .comparison-switch{display:flex;justify-content:flex-end}
 #editor #onscreen .comparison-controls{display:flex}
 #editor #onscreen #compare-reference-trigger{display:flex;align-items:center;gap:8px;min-width:max-content;min-height:40px;width:auto;height:auto;border:0;background:transparent;border-radius:20px;padding:0 8px;font-size:.88rem}
-#editor #onscreen #compare-reference-trigger:hover{background:#ffffff12}
 #editor #onscreen #compare-reference-trigger::after{content:"";width:6px;height:6px;border:solid var(--muted);border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg)}
 #editor #compare-reference-menu{position:fixed;inset:0;margin:auto;padding:16px 22px 22px;
   width:min(440px,94vw);max-height:88dvh;overflow:auto;background:var(--surface);border:1px solid var(--outline);
@@ -426,7 +421,6 @@ body.editing #studio-shell #main{height:100%}
 }
 #studio-shell .page:not(#editor) .panel{border:0;background:transparent;border-radius:0;border-bottom:1px solid var(--line);padding-inline:0}
 #studio-shell .page:not(#editor,:where(#omniphony)) :is(button,select):not(.primary,.setting-info-trigger,:where(#assignment-list *)){border-radius:12px;background:var(--studio-button,#ffffff09);border-color:transparent;font-weight:550}
-#studio-shell .page:not(#editor,:where(#omniphony)) :is(button,select):not(.primary,.setting-info-trigger,:where(#assignment-list *)):hover:not(:disabled){background:var(--studio-button-hover,#ffffff13)}
 #editor .tweak-field{padding:10px 0}
 #editor .tweak-field input[type=number]{background:transparent;border:0;border-bottom:1px solid var(--line);border-radius:0;text-align:right}
 #editor #reset-group{border-radius:20px;border:0;background:var(--studio-button,#ffffff09);font-weight:550}
@@ -435,7 +429,7 @@ body.editing #studio-shell #main{height:100%}
 #editor .segmented button{font-weight:550}
 #editor .frame-segments button{padding-inline:clamp(8px,1vw,15px)}
 #editor :is(.frame-segments,.view-segments,#analyzer-window-controls,.graph-views,.mobile-view-segments) button:enabled:hover:not([aria-pressed=true]){
-  color:var(--text);background:#ffffff0b}
+  color:var(--text)}
 #editor .tone-controls h2{font-weight:550}
 @media(min-width:1201px) and (min-height:840px){
   body.editing .shell{height:calc(var(--studio-height) - var(--studio-header-height))}
@@ -452,7 +446,6 @@ body.editing #studio-shell #main{height:100%}
 
 #editor #studio-chapters{display:flex;align-items:center;gap:4px}
 #editor #studio-chapters :is(button,select){border:0;background:transparent;padding:0 6px;font-size:.81rem;color:var(--muted);font-weight:550;min-height:32px}
-#editor #studio-chapters button:hover:not(:disabled),#editor #studio-chapters select:hover:not(:disabled){background:#ffffff12;border-radius:12px}
 #editor #studio-chapters select{color:var(--text);max-width:145px}
 
 @media(min-width:901px){
@@ -488,7 +481,7 @@ body.editing #studio-shell #main{height:100%}
 #editor .tweak-field > label{grid-column:1;grid-row:1;font-size:.94rem;color:var(--text);font-weight:500;overflow-wrap:anywhere}
 #editor .tweak-field > .tweak-track{grid-column:2;grid-row:1;display:grid;grid-template-columns:36px minmax(0,1fr) 36px;align-items:center;gap:5px;min-width:0}
 #editor .tweak-field .tweak-step{padding:0;min-width:30px;min-height:36px;border:0;background:transparent;color:var(--muted);font-size:1.04rem}
-#editor .tweak-field .tweak-step:hover:not(:disabled){background:#ffffff0b;color:var(--green)}
+#editor .tweak-field .tweak-step:enabled:hover{color:var(--text)}
 #editor .tweak-field > input[type=number]{grid-column:3;grid-row:1;min-width:0;width:100%;padding:7px 8px;text-align:end;border-radius:10px;font-size:.94rem;font-weight:600}
 #editor .tweak-field > .tweak-help{grid-column:1/-1;min-width:0;font-size:.74rem;line-height:1.25;color:var(--muted)}
 #editor .tweak-field > .tweak-track input[type=range]{width:100%;min-width:0;height:34px;accent-color:var(--green)}
@@ -523,7 +516,6 @@ body.editing #studio-shell #main{height:100%}
 #editor .tonal-panel #output-controls .recipe-line:has(#fold-base:not([hidden])){
   grid-template-columns:var(--base-column) minmax(0,1fr) 38px}
 #editor #fold-base:not([hidden]){display:grid;place-items:center;grid-area:1/3;min-height:44px;padding:0;border:0;background:transparent}
-#editor #fold-base:hover{background:#ffffff0b}
 #editor #fold-base[aria-expanded=false]:not([hidden]) + #base-fields > :not(.output-peak-fields){display:none}
 #editor .tonal-panel #output-controls .recipe-line:has(#fold-base[aria-expanded=false]:not([hidden])){padding-block:4px}
 @container adjustments (max-width:645px){
@@ -615,7 +607,7 @@ body.editing #studio-shell #main{height:100%}
 #editor #simulate-peak{display:inline-flex;align-items:center;gap:6px;min-height:34px;padding:3px 8px;
   margin-inline-start:auto;border:0;background:transparent;font-size:.84rem;font-weight:550;color:var(--text)}
 #editor #simulate-peak svg{width:19px;height:19px;fill:none;stroke:var(--simulation);stroke-width:1.75;stroke-linecap:round}
-#editor #simulate-peak:hover,#editor #simulate-peak[aria-expanded=true]{color:var(--simulation);background:#d7bd8514}
+#editor #simulate-peak[aria-expanded=true]{color:var(--simulation);background:#d7bd8514}
 #editor.show-image #mobile-views #simulate-peak{display:none}
 @media(max-width:540px){
   #editor #mobile-views #simulate-peak{padding-inline:6px}
@@ -666,7 +658,7 @@ body.editing #studio-shell #main{height:100%}
 }
 #editor #tweak-controls .tweak-field{border:0}
 #editor #tweak-controls .tweak-field input[type=number]{background:transparent;border:0}
-#editor #tweak-controls .tweak-field input[type=number]:is(:hover,:focus-visible){background:var(--active)}
+#editor #tweak-controls .tweak-field input[type=number]:focus-visible{background:var(--active)}
 #editor #tweak-panel .references{gap:12px;margin-block:4px 12px}
 #editor #tweak-panel .ref{padding:9px 12px;border-radius:12px}
 #editor #tweak-panel .ref .slider-line{gap:8px;flex-wrap:wrap}
@@ -699,7 +691,7 @@ body.editing #studio-shell #main{height:100%}
   .scope-shortcuts button{display:flex;align-items:center;gap:8px;min-height:40px;padding:0 10px;
     background:none;border:0;border-radius:20px;color:var(--muted);font-size:.87rem;font-weight:550}
   .scope-shortcuts svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
-  .scope-shortcuts button:is(:hover,:focus-visible){color:var(--text);background:var(--highlight)}
+  .scope-shortcuts button:focus-visible{color:var(--text);background:var(--highlight)}
   .scope-shortcuts button:is(:hover,:focus-visible) svg{stroke:var(--green)}
   .analyzer-chart:focus-within h3{color:var(--green)}
 }
@@ -863,7 +855,7 @@ body.editing #studio-shell #main{height:100%}
 #editor #add-filter-menu>button{width:100%;padding:7px 10px;text-align:start}
 #editor #add-filter-menu>button svg{color:var(--accent)}
 #editor :is(#add-filter-menu,#profile-options)>button:enabled:hover,
-#studio-sidebar nav button:enabled:hover:not([aria-current]){background:var(--highlight)}
+#studio-sidebar nav button:enabled:hover:not([aria-current]){color:#fff}
 #editor #add-filter-menu>button,#studio-sidebar nav button,#editor #profile-options > button{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:52px;font-weight:550;border:0;background:none}
 #editor #add-filter-menu>button::after,#studio-sidebar nav button::after,#editor #profile-options > button::after{content:"›";margin-left:auto;color:var(--muted);font-size:1.2rem}
 #space-menu [aria-current]{background:var(--highlight)}
@@ -891,11 +883,11 @@ body.editing #studio-shell #main{height:100%}
 
 
 :root[data-palette=Ink] :is(#studio-shell,#studio-header){
-  --studio-button:#18324f;--studio-button-hover:#23486e;--active:#1b3958;--focus:#21517b;
+  --studio-button:#18324f;--active:#1b3958;--focus:#21517b;
 }
 :root[data-palette] #editor #base-curve-options[popover]{background:var(--surface)}
 :root[data-palette]:not([data-palette=Vert]) #editor :is(select,input,button):focus-visible{outline-color:var(--track)}
-:root[data-palette]:not([data-palette=Vert]) #editor #base-curve-options [aria-selected=true], :root[data-palette]:not([data-palette=Vert]) #editor #add-tonal:hover{background:var(--active)}
+:root[data-palette]:not([data-palette=Vert]) #editor #base-curve-options [aria-selected=true]{background:var(--active)}
 :root[data-palette] :is(#studio-sidebar,#space-menu) [aria-current]{background:var(--focus)}
 :root[data-palette=Vert] #editor #curve-wash stop:first-child{stop-opacity:.13}
 :root[data-palette=Vert] #editor #curve-wash stop:last-child{stop-opacity:.008}
@@ -1104,7 +1096,7 @@ body.editing #studio-shell #main{height:100%}
   color:var(--hi);background:var(--studio-button,#ffffff0b);border-color:transparent
 }
 #omniphony button.om-main{background:var(--active);padding-inline:22px}
-#omniphony button:enabled:hover{background:var(--studio-button-hover,#ffffff12);color:var(--text)}
+#omniphony button:enabled:hover:not([aria-pressed=true]){color:var(--text)}
 #omniphony button:focus-visible,#omniphony select:focus-visible{outline:2px solid var(--hi);outline-offset:1px}
 #omniphony select,#omniphony input[type=number]{
   min-width:0;max-width:100%;min-height:39px;font-size:15px;font-weight:550;
@@ -1119,7 +1111,6 @@ body.editing #studio-shell #main{height:100%}
   display:flex;align-items:stretch;max-width:100%;padding:4px;gap:3px;border-radius:999px;
 }
 #omniphony .om-seg button{min-height:34px;padding:7px 15px;font-size:14px;flex:auto;background:none}
-#omniphony .om-seg button:hover:not(:disabled,:is([aria-pressed=true])){background:#ffffff0b}
 #omniphony .om-seg button[aria-pressed=true]{
   background:var(--rail-selection);color:var(--hi);box-shadow:0 1px 3px #0002,inset 0 0 0 1px #ffffff12
 }
@@ -1129,7 +1120,7 @@ body.editing #studio-shell #main{height:100%}
   border-radius:0;background:none;padding:9px 0 12px;border-bottom:3px solid transparent
 }
 #omniphony .om-tabs button[aria-pressed=true]{color:var(--hi);border-color:currentColor}
-#omniphony .om-tabs button:hover{color:var(--text)}
+:is(#omniphony .om-tabs,#editor .tabs,#editor .scope-tabs) button:enabled:hover:not([aria-pressed=true],[aria-selected=true]){color:var(--text)}
 #omniphony .om-choice{padding-block:clamp(12px,2.1dvh,25px);border-bottom:1px solid var(--line)}
 #omniphony .om-choice small{display:block;margin-top:3px}
 #omniphony .om-modes{width:clamp(620px,54%,960px)}
@@ -1332,8 +1323,6 @@ body.editing #studio-shell #main{height:100%}
   #omniphony #audio-objects{padding-block:5px}
   #omniphony .om-processing dl{font-size:13px}
 }
-#omniphony .om-tabs button:hover[aria-pressed=true]{color:var(--hi)}
-#omniphony .om-seg button:hover[aria-pressed=true]{color:var(--hi)}
 #omniphony button.om-tool[aria-expanded=true]{color:var(--hi)}
 #omniphony #audio-options .om-main{background:var(--hi);color:var(--bg)}
 #omniphony #audio-options input[type=range]{--pos:35%}
@@ -1399,9 +1388,9 @@ body.editing #studio-shell #main{height:100%}
 #studio-shell #audio-correction .om-dialog>.om-title{border-bottom:1px solid var(--line);padding-bottom:12px;margin-bottom:12px}
 #studio-shell #audio-correction .om-dialog h2{font-size:23px}
 #studio-shell #audio-correction .om-main{background:var(--hi);color:var(--bg)}
-#studio-shell #audio-correction .om-main:enabled:hover{background:var(--primary-hover)}
+#studio-shell #audio-correction .om-main:enabled:hover,#omniphony #audio-options .om-main:enabled:hover{color:#000}
 #studio-shell #audio-correction .om-room-close{border:0;background:none;color:var(--text);width:39px;min-height:39px;padding:0;flex:none}
-#studio-shell #audio-correction .om-room-close:hover{background:var(--focus)}
+#studio-shell #audio-correction .om-room-close:enabled:hover{color:#fff}
 #audio-correction .om-room-close svg{width:22px;height:22px}
 #audio-correction .om-acoustic{overflow-wrap:anywhere}
 #studio-shell #audio-correction .om-acoustic p:not(.om-tip){margin:12px 0;font-size:15px}
