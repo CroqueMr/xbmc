@@ -55,30 +55,32 @@ using namespace KODI::GUILIB::GUIINFO;
 
 CSystemGUIInfo::CSystemGUIInfo()
   : m_gpuInfo(CGPUInfo::GetGPUInfo()),
-    m_lastSysHeatInfoTime(-SYSTEM_HEAT_UPDATE_INTERVAL)
+    m_lastCpuTempTime(-SYSTEM_HEAT_UPDATE_INTERVAL),
+    m_lastGpuTempTime(-SYSTEM_HEAT_UPDATE_INTERVAL)
 {
 }
 
 std::string CSystemGUIInfo::GetSystemHeatInfo(int info) const
 {
-  if (CTimeUtils::GetFrameTime() - m_lastSysHeatInfoTime >= SYSTEM_HEAT_UPDATE_INTERVAL)
-  {
-    m_lastSysHeatInfoTime = CTimeUtils::GetFrameTime();
-    CServiceBroker::GetCPUInfo()->GetTemperature(m_cpuTemp);
-    if (m_gpuInfo)
-    {
-      m_gpuInfo->GetTemperature(m_gpuTemp);
-    }
-  }
-
+  const auto now = CTimeUtils::GetFrameTime();
   std::string text;
   switch (info)
   {
     case SYSTEM_CPU_TEMPERATURE:
+      if (now - m_lastCpuTempTime >= SYSTEM_HEAT_UPDATE_INTERVAL)
+      {
+        m_lastCpuTempTime = now;
+        CServiceBroker::GetCPUInfo()->GetTemperature(m_cpuTemp);
+      }
       return m_cpuTemp.IsValid() ? g_langInfo.GetTemperatureAsString(m_cpuTemp)
                                  : CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(
                                        10005); // Not available
     case SYSTEM_GPU_TEMPERATURE:
+      if (m_gpuInfo && now - m_lastGpuTempTime >= SYSTEM_HEAT_UPDATE_INTERVAL)
+      {
+        m_lastGpuTempTime = now;
+        m_gpuInfo->GetTemperature(m_gpuTemp);
+      }
       return m_gpuTemp.IsValid()
                  ? g_langInfo.GetTemperatureAsString(m_gpuTemp)
                  : CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(10005);

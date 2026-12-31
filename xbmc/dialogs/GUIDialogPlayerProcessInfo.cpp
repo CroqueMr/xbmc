@@ -15,9 +15,11 @@
 #ifdef HAVE_DVBRIDGE
 #include "DVPlaybackModes.h"
 #include "GUIDialogSelect.h"
+#include "guilib/GUIColorManager.h"
 #include "guilib/GUIComponent.h"
 #include "guilib/GUICoverage.h"
 #include "guilib/GUIWindowManager.h"
+#include "guilib/TextureManager.h"
 #include "guilib/WindowIDs.h"
 #include "VideoAnalyzerPanel.h"
 #include "OmniphonyScope.h"
@@ -184,10 +186,29 @@ void CGUIDialogPlayerProcessInfo::AllocResources(bool forceLoad)
                           FONT_STYLE_BOLD | FONT_STYLE_UPPERCASE, false, 1.0f, 1.0f, &resolution);
   }
   CGUIDialog::AllocResources(forceLoad);
+  // The dynamic palette path otherwise defers PNG decoding until the first video frame with OSD.
+  if (enhanced && m_windowLoaded && m_panelTexture.empty())
+  {
+    auto* gui = CServiceBroker::GetGUI();
+    const auto& palette = gui->GetColorManager().GetCB1Palette();
+    const std::string path = "special://xbmc/media/cb1/" + palette + "/cb1-switch-panel.png";
+    if (gui->GetTextureManager().Load(path).size() > 0)
+      m_panelTexture = path;
+  }
   // Resolve the initial skin conditions during preload. OnInitWindow refreshes
   // them with the current picture's properties each time the dialog opens.
   if (enhanced && !m_active && m_windowLoaded)
     SetInitialVisibility();
+}
+
+void CGUIDialogPlayerProcessInfo::OnWindowUnload()
+{
+  if (!m_panelTexture.empty())
+  {
+    CServiceBroker::GetGUI()->GetTextureManager().ReleaseTexture(m_panelTexture);
+    m_panelTexture.clear();
+  }
+  CGUIDialog::OnWindowUnload();
 }
 #endif
 
