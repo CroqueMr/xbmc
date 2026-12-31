@@ -27941,12 +27941,12 @@ msgstr ""
 
 #. CB1 Studio
 msgctxt "#42707"
-msgid "Studio requires a password. Anyone on the local network can use Remote without one, including LG TV controls if enabled."
+msgid "One optional password protects both apps. Without it, anyone on your local network can change settings, control playback and use LG TV controls if enabled."
 msgstr ""
 
 #. CB1 Studio
 msgctxt "#42708"
-msgid "Set a password for CB1 Studio."
+msgid "Set a password for CB1 Studio & Remote."
 msgstr ""
 
 #. CB1 Studio
@@ -27986,7 +27986,7 @@ msgstr ""
 
 #. CB1 Studio
 msgctxt "#42716"
-msgid "CB1 Studio uses the Kodi web server password. Other clients may need to sign in again. Continue?"
+msgid "CB1 Studio & Remote use the Kodi web server password. Other clients may need to sign in again. Continue?"
 msgstr ""
 
 #. CB1 Studio
