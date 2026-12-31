@@ -353,7 +353,7 @@ test('Studio and Remote follow the Kodi palette and Studio tab hover changes onl
       await page.waitForSelector('#profile-name');
       const readTab = el => {
         const s = getComputedStyle(el);
-        return [s.color, s.borderBottomColor, s.backgroundColor, s.boxShadow];
+        return [s.color, s.borderBottomStyle === 'none' ? null : s.borderBottomColor, s.backgroundColor, s.boxShadow];
       };
       const checkTab = async (selector, selected) => {
         const button = page.locator(selector);
@@ -377,6 +377,9 @@ test('Studio and Remote follow the Kodi palette and Studio tab hover changes onl
       await checkTab('[data-otab="0"]', true);
       await checkTab('[data-otab="1"]', false);
       await page.setViewportSize({width:390,height:844});
+      await page.goto(studio);
+      await page.click('#analyzer-toggle');
+      await checkTab('.scope-tabs button[aria-controls=analyzer-history]', false);
       await page.goto(studio+'remote/');
       await page.waitForSelector('main [data-do=toggle]');
       assert.equal(await page.locator('main .timeline .line').evaluate(el =>
