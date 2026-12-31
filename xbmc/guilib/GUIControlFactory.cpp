@@ -28,6 +28,9 @@
 #include "GUIMoverControl.h"
 #include "GUIMultiImage.h"
 #include "GUIPanelContainer.h"
+#ifdef HAVE_DVBRIDGE
+#include "GUIPosterMotion.h"
+#endif
 #include "GUIProgressControl.h"
 #include "GUIRSSControl.h"
 #include "GUIRadioButtonControl.h"
@@ -1299,7 +1302,17 @@ CGUIControl* CGUIControlFactory::Create(int parentID,
       }
       else
       {
-        control = new CGUIControlGroup(parentID, id, posX, posY, width, height);
+#ifdef HAVE_DVBRIDGE
+        std::string motion;
+        if (XMLUtils::GetString(pControlNode, "postermotion", motion) && !motion.empty())
+        {
+          std::string rows;
+          XMLUtils::GetString(pControlNode, "posterrows", rows);
+          control = new CGUIPosterMotion(parentID, id, width, height, motion, rows);
+        }
+        else
+#endif
+          control = new CGUIControlGroup(parentID, id, posX, posY, width, height);
         static_cast<CGUIControlGroup*>(control)->SetDefaultControl(defaultControl, defaultAlways);
         static_cast<CGUIControlGroup*>(control)->SetRenderFocusedLast(renderFocusedLast);
       }

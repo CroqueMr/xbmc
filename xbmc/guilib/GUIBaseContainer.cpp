@@ -1727,6 +1727,30 @@ void CGUIBaseContainer::SetCursor(int cursor)
   m_cursor = cursor;
 }
 
+#ifdef HAVE_DVBRIDGE
+// A view change rebinds the selected item, usually at the end of the page.
+// Restore its previous visible slot without starting a second scroll animation.
+void CGUIBaseContainer::RestorePosterCursor(int cursor)
+{
+  if (!m_layout || cursor < 0 || m_items.empty())
+    return;
+
+  const int selected = GetSelectedItem();
+  const int columns = CorrectOffset(1, 0);
+  if (columns <= 0 || cursor >= columns * m_itemsPerPage || selected < cursor)
+    return;
+
+  const int offset = (selected - cursor) / columns;
+  if (offset > std::max(0, static_cast<int>(GetRows()) - m_itemsPerPage) ||
+      CorrectOffset(offset, cursor) != selected)
+    return;
+
+  SetOffset(offset);
+  m_scroller.SetValue(offset * m_layout->Size(m_orientation));
+  SetCursor(cursor);
+}
+#endif
+
 void CGUIBaseContainer::SetOffset(int offset)
 {
   if (m_offset != offset)
