@@ -1998,7 +1998,8 @@ bool CDVBridgeGLES::FinishGeneratedAdmission(bool final)
 
 CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareHDR10AIFrame(const Layer& base,
     dvbridge_geometry geometry, const DVBRIDGE::OutputPreferences& preferences,
-    const cb1_ai_result& prediction, dvbridge_policy policy, bool allowAsync, bool allowPacked)
+    const cb1_ai_result& prediction, dvbridge_policy policy, bool allowAsync, bool allowPacked,
+    bool allowFittedPacked)
 {
   if (m_submission.asyncEligible) m_submission = {};
   if (m_hdr10 || !m_renderer || !m_context || m_context->Quarantined() || !base.binding.Valid() ||
@@ -2062,7 +2063,16 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareHDR10AIFrame(const Layer& base,
     return FrameStatus::Failed;
   const bool asyncSetting = m_context->AsyncPreparation(base.binding.stream);
   const auto scalingMethod = OutputScalingMethod(base, geometry);
+  geometry.linear_zoom = preferences.optimizedDV && !curve && !base.hlg &&
+                         policy.mode == DVBRIDGE_MODE_STANDARD &&
+                         scalingMethod.first == VS_SCALINGMETHOD_LINEAR &&
+                         geometry.width == geometry.source_width &&
+                         geometry.height < geometry.source_height && geometry.y > 0;
+  // A new capture or a layered menu must also invalidate a reusable packed frame.
+  if (geometry.linear_zoom && !allowFittedPacked)
+    allowPacked = false;
   const bool sameGeometry = m_geometryKnown &&
+      geometry.linear_zoom == m_sourceGeometry.linear_zoom &&
       geometry.ignore_l5 == m_sourceGeometry.ignore_l5 &&
       geometry.full_source_zoom == m_sourceGeometry.full_source_zoom &&
       geometry.source_width == m_sourceGeometry.source_width &&
@@ -2188,7 +2198,8 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareHDR10AIFrame(const Layer& base,
       (policy.mode == DVBRIDGE_MODE_ENHANCED_DV ||
        (geometry.x == 0 && geometry.y == 0 &&
         geometry.width == geometry.target_width && geometry.height == geometry.target_height) ||
-       (preferences.optimizedDV && geometry.width == geometry.source_width && geometry.height == geometry.source_height)))
+       (preferences.optimizedDV && geometry.width == geometry.source_width && geometry.height == geometry.source_height) ||
+       (geometry.linear_zoom && dvbridge_renderer_can_fit_hdr10_rows(m_renderer, frame, geometry))))
   {
     rendered = dvbridge_render_hdr10_ai_packed_overlay(m_renderer,&policy,&rendition,frame,
         &geometry,m_scanout,m_scanoutFramebuffer,true,m_nativeOverlayEnabled ? &m_nativeOverlay : nullptr);
