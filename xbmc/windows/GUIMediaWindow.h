@@ -232,5 +232,6 @@ protected:
    \sa Update
    */
   std::string m_strFilterPath;
+  bool m_hideParent = false;
   bool m_backgroundLoad = false;
 };
