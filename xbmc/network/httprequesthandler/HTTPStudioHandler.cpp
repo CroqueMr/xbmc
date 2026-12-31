@@ -737,7 +737,7 @@ Json OmniStatus()
 Json OmniLevels()
 {
   using namespace KODI::AUDIO::OMNIPHONY;
-  const auto scene = Read(true);
+  const auto scene = ReadScope();
   Json objects = Json::array(), meters = Json::array();
   for (size_t i = 0; i < scene.count; ++i)
   {
@@ -756,7 +756,8 @@ Json OmniLevels()
                    {"clipChannel",scene.clipChannel>=0 && unsigned(scene.clipChannel)<scene.channels ?
                       channels.at(scene.labels[scene.clipChannel]) : ""},{"dialnorm",scene.dialnorm},
                    {"correction",scene.correctionDb},{"drc",scene.drc},{"weight",scene.weight}}},
-          {"head",scene.head},
+          {"head",scene.head}, {"headTracked",scene.headTracked},
+          {"virtualSpeakers",scene.virtualSpeakers},
           {"mix",scene.stereo && scene.stereo->blocks.load() ?
                      Json::array({scene.stereo->channel[0].peak.load(),scene.stereo->channel[1].peak.load(),
                                   scene.stereo->rms.load()}) : Json::array()},

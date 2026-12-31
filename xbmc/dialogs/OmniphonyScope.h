@@ -15,6 +15,35 @@ struct Position
   float x, y, z;
 };
 
+// The renderer rotates the room into head space. Display the inverse so
+// the listener turns in the room while objects keep their ADM positions.
+struct ListenerAxes
+{
+  Position right, front, up;
+};
+
+inline ListenerAxes ListenerOrientation(const std::array<float, 4>& head)
+{
+  const auto [w, x, y, z] = head;
+  return {{1 - 2 * (y*y + z*z), 2 * (x*y - w*z), 2 * (x*z + w*y)},
+          {2 * (x*y + w*z), 1 - 2 * (x*x + z*z), 2 * (y*z - w*x)},
+          {2 * (x*z - w*y), 2 * (y*z + w*x), 1 - 2 * (x*x + y*y)}};
+}
+
+inline Snapshot ReadScope()
+{
+  auto scene = Read(true);
+  // A centred pose is valid tracking too. Do not infer sensor state from its angles.
+  const auto [w, x, y, z] = scene.head;
+  const float norm = w * w + x * x + y * y + z * z;
+  scene.headTracked = scene.active == BINAURAL && scene.gainValid &&
+                      std::abs(norm - 1.f) < .001f &&
+                      TrackingState(scene.serial, scene.generation) == 2;
+  if (!scene.headTracked)
+    scene.head = {1, 0, 0, 0};
+  return scene;
+}
+
 inline Position Coordinates(const OrenderObject& object)
 {
   if (!std::isfinite(object.x + object.y + object.z))

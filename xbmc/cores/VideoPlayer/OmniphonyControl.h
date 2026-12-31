@@ -28,7 +28,7 @@ struct Snapshot
   float effective{}, weight{};
   int route{}, clipChannel{-1}, dialnorm{INT32_MIN}, correctionDb{}, drc{};
   uint32_t clips{};
-  bool dolby{}, gainValid{};
+  bool dolby{}, gainValid{}, headTracked{};
   std::array<float,4> head{1,0,0,0};
   int requested{}, active{};
   bool virtualSpeakers{};

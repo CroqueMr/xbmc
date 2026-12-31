@@ -328,7 +328,15 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
     const key=[next.serial,next.generation,next.active].join('/');
     if(lastKey!==key||Number(next.seq)<Number(frame?.seq))clearScope();
     lastKey=key;
-    if(next.seq===frame?.seq)return;
+    if (frame && next.seq === frame.seq) {
+      // The sensor can time out while the audio clock is paused.
+      if (next.headTracked !== frame.headTracked) {
+        frame.headTracked = next.headTracked;
+        frame.head = next.head;
+        draw();
+      }
+      return;
+    }
     const valid=next.active&&next.rate&&Number(next.seq)>0;
     const index=name=>speakerPos.findIndex(s=>s[0]===name);
     if(page===4&&valid){
@@ -425,6 +433,11 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
   }
   const cl=(n,min,max)=>Math.max(min,Math.min(max,n));
   const hex=(colour,opacity)=>colour+Math.round(cl(opacity,0,1)*255).toString(16).padStart(2,'0');
+  function trackedHead() {
+    return frame?.active === 2 && (frame.headTracked ?? info?.tracking === 2) &&
+      frame.gain?.valid && frame.head?.length === 4 && frame.head.every(Number.isFinite)
+      ? frame.head : null;
+  }
   function draw(){
     if(!open)return;
     if(page===1)drawRoom();
@@ -432,10 +445,10 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
     if(page===4&&find('gainchart'))gainMeters();
     const heading=find('heading');
     if(heading){
-      const tracked=info?.tracking===2&&frame?.head?.length===4;
+      const tracked=trackedHead();
       heading.setAttribute('visibility',tracked?'visible':'hidden');
       if(tracked){
-        const [w,x,y,z]=frame.head;
+        const [w,x,y,z]=tracked;
         const angles=[Math.atan2(2*(w*z-x*y),1-2*(z*z+x*x)),Math.asin(cl(2*(w*x+y*z),-1,1)),
           Math.atan2(2*(w*y-x*z),1-2*(x*x+y*y))].map(v=>Math.round(v*180/Math.PI));
         heading.setAttribute('transform','rotate('+angles[0]+')');
@@ -706,48 +719,86 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
     }
     const head = P(0, 0, 1.12);
     function hear() {
-      let hs = 15 * U;
+      const tracked = trackedHead();
       let pos = P(0, 0, 0);
       line(pos, head, hex(accent, .48), 1, [2, 3]);
       let ring = Array.from({
         length: 65
       }, (_, i) => P(.42 * Math.cos(i * pi / 32), .42 * Math.sin(i * pi / 32), 0));
       path(ring, hex(accent, .045), hex(accent, .51), 1);
-      let nose = P(0, .66, 1.12),
-        d = Math.atan2(nose[1] - head[1], nose[0] - head[0]);
+      // Like Kodi, invert the renderer's world-to-head rotation before projecting it.
+      const [w, x, y, z] = tracked || [1, 0, 0, 0];
+      const right = [1 - 2*(y*y + z*z), 2*(x*y - w*z), 2*(x*z + w*y)];
+      const forward = [2*(x*y + w*z), 1 - 2*(x*x + z*z), 2*(y*z - w*x)];
+      const up = [2*(x*z - w*y), 2*(y*z + w*x), 1 - 2*(x*x + y*y)];
+      const orient = (r, f, u) => P(...right.map((v, i) =>
+        r*v + f*forward[i] + u*up[i] + (i === 2 ? 1.12 : 0)));
+      const ink = '#102036', pale = '#c6deef', mint = '#7decda';
+      if (tracked) {
+        const aim = orient(0, 1, 0);
+        const dx = aim[0] - head[0], dy = aim[1] - head[1];
+        const length = Math.hypot(dx, dy);
+        if (length > .01) {
+          const reach = cl(length / U, 37, 52);
+          const tip = (r, f) => [head[0] + U*(f*dx - r*dy)/length,
+            head[1] + U*(f*dy + r*dx)/length];
+          path([head, tip(-6, reach-4), tip(6, reach-4)], hex(mint, .23));
+          path([tip(-6, reach-4), tip(0, reach+6), tip(6, reach-4), tip(0, reach-2)], mint);
+        }
+      }
+
       g.save();
       g.translate(head[0], head[1]);
-      g.rotate(d);
-      path([
-        [hs * .5, hs * .5],
-        [hs * 2.9, hs * .94],
-        [hs * 2.9, -hs * .94],
-        [hs * .5, -hs * .5]
-      ], hex(accent, .105));
-      line([hs, 0], [hs * 2.35, 0], hex(accent, .64), 1.2);
-      g.beginPath();
-      g.ellipse(-3, 0, hs * 1.2, hs * 1.42, 0, 0, pi * 2);
-      g.fillStyle = '#192e43';
-      g.fill();
-      g.strokeStyle = hex(accent, .63);
-      g.lineWidth = 1.4;
-      g.stroke();
-      let gg = g.createRadialGradient(-hs * .25, -hs * .4, 0, 0, 0, hs);
-      gg.addColorStop(0, '#f1f8ff');
-      gg.addColorStop(1, '#89a8c3');
-      dot([0, 0], hs * .78, gg);
-      path([
-        [hs * .5, -hs * .25],
-        [hs * 1.06, 0],
-        [hs * .5, hs * .25]
-      ], '#c5ddef');
-      for (let i of [-1, 1]) {
-        g.fillStyle = headphones ? accent : '#91b1cf';
+      g.scale(U, U);
+      // The torso is fixed while the ears and the band follow the listener.
+      const body = new Path2D('M-6 2H6V12Q6 14 15 15Q24 16 26 22Q28 26 22 28C6 34 -12 35 -24 32Q-29 31 -26 26Q-23 20 -13 18Q-6 16 -6 13Z');
+      g.fillStyle = pale;
+      g.fill(body);
+      g.strokeStyle = ink;
+      g.lineWidth = 2;
+      g.stroke(body);
+      path([[-6, 7], [6, 7], [6, 12], [-6, 15]], '#88abc9');
+      const project = (r, u) => {
+        const [px, py, depth] = orient(r, 0, u);
+        const k = 69.12 / scale;
+        return [(px-head[0])*k, (py-head[1])*k, depth];
+      };
+      const ear = side => {
+        if (!headphones) return;
+        const p = project(side * .20, 0);
         g.beginPath();
-        g.roundRect(-hs * .4, i * hs * .8 - hs * .12, hs * .9, hs * .29, hs * .11);
-        g.fill()
+        g.ellipse(p[0], p[1], 4, 7, 0, 0, 2*pi);
+        g.fillStyle = mint;
+        g.fill();
+        g.lineWidth = 2;
+        g.strokeStyle = ink;
+        g.stroke();
+      };
+      const near = project(.20, 0)[2] < head[2] ? 1 : -1;
+      ear(-near);
+      dot([0,-6], 14, '#507493', ink, 2);
+      path([[-13,-5], [-8,-8], [1,-9], [9,-8], [14,-5], [12,2], [7,8], [-6,8], [-12,4]], '#344e67');
+      if (headphones) {
+        g.beginPath();
+        let visible = false;
+        for (let i=0; i<=32; i++) {
+          const t = i*pi/32;
+          const [px, py, depth] = project(near*.22*Math.cos(t), .34*Math.sin(t));
+          if (depth < head[2] || py < -17) {
+            if (visible) g.lineTo(px, py);
+            else g.moveTo(px, py);
+            visible = true;
+          } else visible = false;
+        }
+        g.strokeStyle = ink;
+        g.lineWidth = 5.6;
+        g.stroke();
+        g.strokeStyle = pale;
+        g.lineWidth = 3;
+        g.stroke();
       }
-      g.restore()
+      ear(near);
+      g.restore();
     }
     actors.push({
       depth: head[2],
@@ -756,7 +807,7 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
 
     const actual = new Map(frame.meters.map(m => [m.channel, m.peak]));
     for (const spec of speakerPos) {
-      if (!headphones && !actual.has(spec[0])) continue;
+      if (headphones ? frame.virtualSpeakers === false : !actual.has(spec[0])) continue;
       actors.push({
         depth: P(...spec.slice(1))[2],
         draw: () => cabinet(spec, headphones ? 0 : actual.get(spec[0]) || 0)
@@ -908,10 +959,9 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
     <path d="M242 9Q340 3 438 9" stroke="var(--muted)" stroke-width="4" fill="none" stroke-linecap="round"/><text x="340" y="28" fill="var(--muted)" font-size="13" text-anchor="middle">${tr(head?'Front':'Screen')}</text>`;
     if(!head&&ls.includes(key)){let [x,y]=pos[key];view+=`<g transform="translate(${x} ${y}) rotate(${Math.atan2(y-210,x-340)*180/Math.PI+90})"><path d="M0 0 L-42 ${Math.hypot(x-340,y-210)} H42Z" fill="url(#audio-ray)"/></g>`}
     view+=ls.map(k=>{let [x,y]=pos[k],hot=k===key;return `<g transform="translate(${x},${y})" aria-pressed="${hot}" class="om-speaker" tabindex="0" role="button" aria-label="${tr(channelNames[byName[k]])}" data-speaker="${k}">${k==='LFE'?'':`<path d="M0 0L${340-x} ${210-y}" stroke="${hot?'var(--hi)':'var(--scope-grid)'}" stroke-opacity="${hot?'.8':'1'}" fill="none" stroke-dasharray="${hot?'4 5':'2 4'}"/>`}${hot?'<circle r="33" fill="var(--hi)" opacity=".10"/><circle r="30" fill="none" stroke="var(--hi)" stroke-opacity=".55"/>':''}${box(0,0,k==='LFE'?'sub':k==='C'?'centre':k==='L'||k==='R'?'front':'sat',1,hot)}<text x="${(x<340?-1:1)*(k==='C'?43:34)}" y="5" text-anchor="${x<340?'end':'start'}" fill="var(--text)" font-size="16" font-weight="650">${k}</text></g>`}).join('');
-    view+=`<g transform="translate(340 210)"><path id="audio-heading" d="M0 0L-23 -86Q0 -96 23 -86Z" fill="#76cfff44" visibility="hidden"/><circle r="49" fill="var(--panel)" stroke="var(--outline)"/>
+    view+=`<g transform="translate(340 210)">${head?`<path id="audio-heading" d="M0 0L-23 -86Q0 -96 23 -86Z" fill="#76cfff44" visibility="hidden"/>`:''}<circle r="49" fill="var(--panel)" stroke="var(--outline)"/>
     ${head?`<g fill="none" stroke="var(--text)" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round"><path d="M-25 9V-3a25 25 0 1 1 50 0V9"/><rect x="-25" y="1" width="12" height="21" rx="5"/><rect x="13" y="1" width="12" height="21" rx="5"/></g>`:
     `<g fill="none" stroke="var(--hi)" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M-6 -33L0 -39L6 -33"/>
       <path d="M-13 9C-23 10-32 14-32 21Q-32 25-26 26L-11 29Q0 31 11 29L26 26Q32 25 32 21C32 14 23 10 13 9" fill="#638ab841"/>
       <path d="M-15-5C-15-17-10-23 0-23S15-17 15-5C15 5 10 13 0 13S-15 5-15-5Z" fill="#264362"/>
       <path d="M-19-7Q-22-2-18 2M19-7Q22-2 18 2"/>

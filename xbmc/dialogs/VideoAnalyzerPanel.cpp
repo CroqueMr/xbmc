@@ -784,14 +784,95 @@ struct Room
          0xb9def9, 0xabd5f3, .32f, 0x305477);
   }
 
-  void Listener(Position center, bool headphones, bool plan = false) const
+  void Listener(Position center, const KODI::AUDIO::OMNIPHONY::Snapshot& scene) const
   {
-    const float scale = plan ? 1.f : big ? .53f : .31f;
+    using namespace KODI::AUDIO::OMNIPHONY;
+    const bool headphones = scene.active == BINAURAL;
+    const auto [right, front, up] = ListenerOrientation(scene.head);
+    const auto head = [&](float x, float y, float z)
+    {
+      return Project(x * right.x + y * front.x + z * up.x,
+                     x * right.y + y * front.y + z * up.y,
+                     1.12f + x * right.z + y * front.z + z * up.z);
+    };
+    const float scale = big ? 1.f : .48f;
+    const auto at = [&](float x, float y)
+    {
+      return Position{center.x + x * scale, center.y + y * scale, center.z};
+    };
+    constexpr Colour mint = 0x7decda, pale = 0xc6deef, ink = 0x102036;
+    Stroke(Project(0, 0, 0), center, accent, .48f, 2);
+    if (scene.headTracked)
+    {
+      const auto aim = head(0, 1, 0);
+      const float dx = aim.x - center.x, dy = aim.y - center.y;
+      const float length = std::hypot(dx, dy);
+      if (length > .01f)
+      {
+        const auto tip = [&](float offset, float along)
+        {
+          return at((along * dx - offset * dy) / length, (along * dy + offset * dx) / length);
+        };
+        // Keep the cue clear of the head even at grazing angles.
+        const float reach = std::clamp(length / scale, 37.f, 52.f);
+        Face(std::array{center, tip(-6, reach - 4), tip(6, reach - 4)}, mint, 0, .23f);
+        Face({tip(-6, reach - 4), tip(0, reach + 6), tip(6, reach - 4), tip(0, reach - 2)},
+             mint, mint, 1);
+      }
+    }
+
+    // Shoulders remain aligned with the screen, independent of the headset.
+    Face(std::array{at(-6, 5), at(6, 5), at(6, 13), at(17, 15), at(23, 18), at(26, 22),
+                    at(25, 26), at(18, 29), at(5, 32), at(-12, 33), at(-23, 32),
+                    at(-27, 29), at(-25, 24), at(-19, 20), at(-6, 16)}, pale, ink, 1);
+    Face({at(-6, 7), at(6, 7), at(6, 12), at(-6, 15)}, 0x88abc9, 0, 1);
+
+    const auto ear = [&](float side)
+    {
+      if (!headphones)
+        return;
+      const auto p = head(side * .20f, 0, 0);
+      const auto pad = [&](float radius, Colour colour)
+      {
+        for (int i = -3; i <= 3; ++i)
+          Dot({p.x, p.y + i * scale, p.z}, radius, colour);
+      };
+      pad(5 * scale, ink);
+      pad(4 * scale, mint);
+    };
+    const float near = head(.20f, 0, 0).z < center.z ? 1.f : -1.f;
+    ear(-near);
+    Dot(at(0, -6), 15 * scale, ink);
+    Dot(at(0, -6), 14 * scale, 0x507493);
+    Face(std::array{at(-13, -5), at(-8, -8), at(1, -9), at(9, -8), at(14, -5),
+                    at(12, 2), at(7, 8), at(-6, 8), at(-12, 4)}, 0x344e67, 0, 1);
+    if (headphones)
+    {
+      // Draw only the visible side of the band into the existing panel texture.
+      std::array<Position, 45> band;
+      size_t count = 0;
+      for (size_t i = 0; i < band.size(); ++i)
+      {
+        const float angle = i * std::numbers::pi_v<float> / (band.size() - 1);
+        const auto p = head(near * .22f * std::cos(angle), 0, .34f * std::sin(angle));
+        if (p.z < center.z || p.y < center.y - 17 * scale)
+        {
+          band[count++] = p;
+          Dot(p, 2.8f * scale, ink);
+        }
+      }
+      for (size_t i = 0; i < count; ++i)
+        Dot(band[i], 1.5f * scale, pale);
+    }
+    ear(near);
+  }
+
+  void PlanListener(Position center, const KODI::AUDIO::OMNIPHONY::Snapshot& scene) const
+  {
+    constexpr float scale = 1.f;
     const auto at = [=](float x, float y) {
       return Position{center.x + scale * x, center.y + scale * y, center.z};
     };
-    if (!plan)
-      Stroke(Project(0, 0, 0), center, accent, .48f, 2);
     Dot(center, 49 * scale, accent, .34f);
     Dot(center, 49 * scale - 1.3f, 0x0d1d32);
 
@@ -826,12 +907,19 @@ struct Room
         {14, 2, 0}, {11, 7, 0}, {7, 11, 0}, {3, 13, 0}, {0, 13, 0}}};
     shape(shoulders, 0x213954);
     shape(head, 0x264362);
+    if (scene.headTracked)
+    {
+      const auto front = KODI::AUDIO::OMNIPHONY::ListenerOrientation(scene.head).front;
+      const float yaw = std::atan2(front.x, front.y);
+      const float x = std::sin(yaw), y = -std::cos(yaw);
+      for (int side : {-1, 1})
+        outline(at(39 * x, 39 * y), at(33 * x + 6 * side * y, 33 * y - 6 * side * x));
+    }
     for (int side : {-1, 1})
     {
-      outline(at(0, -39), at(6 * side, -33));
       outline(at(19 * side, -7), at(20 * side, -3));
       outline(at(20 * side, -3), at(18 * side, 2));
-      if (headphones)
+      if (scene.active == KODI::AUDIO::OMNIPHONY::BINAURAL)
       {
         outline(at(0, -29), at(12 * side, -27));
         outline(at(12 * side, -27), at(21 * side, -19));
@@ -1000,7 +1088,7 @@ struct Room
       else
         PlanSpeaker(p, speaker, level);
     }
-    Listener(at(0, 0), scene.active == BINAURAL, true);
+    PlanListener(at(0, 0), scene);
   }
 
   void Draw(const KODI::AUDIO::OMNIPHONY::Snapshot& scene,
@@ -1063,7 +1151,7 @@ struct Room
     for (auto it = actors.begin(); it != last; ++it)
     {
       if (it->kind == Actor::HEAD)
-        Listener(it->point, scene.active == BINAURAL);
+        Listener(it->point, scene);
       else if (it->kind == Actor::SPEAKER)
         Cabinet(speakers[it->index]);
       else
@@ -1670,7 +1758,7 @@ bool CVideoAnalyzerPanel::Update(unsigned int time)
   if (IsAudio())
   {
     using namespace KODI::AUDIO::OMNIPHONY;
-    const auto scene = Read(true);
+    const auto scene = ReadScope();
     if (!v.next || time >= v.signalRefresh || v.audioHistory.generation != scene.generation)
     {
       v.signal = GetSignal(scene.serial);

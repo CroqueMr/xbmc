@@ -191,6 +191,7 @@ public:
   void GainMeter(Frame& frame) const
   {
 #if ORENDER_ABI_MINOR >= 18
+    frame.gainValid = false;
     OrenderGain value{};
     if (m_handle && m_api.read_gain && m_api.read_gain(m_handle, &value))
     {
