@@ -748,7 +748,8 @@ bool CVideoPlayerAudio::ProcessDecoderOutput(DVDAudioFrame &audioframe)
     }
   }
 
-  int framesOutput = m_audioSink.AddPackets(audioframe);
+  int framesOutput =
+      m_audioSink.AddPackets(audioframe, m_pAudioCodec ? m_pAudioCodec->StereoTrim() : nullptr);
 
   // guess next pts
   m_audioClock += audioframe.duration * ((double)framesOutput / audioframe.nb_frames);

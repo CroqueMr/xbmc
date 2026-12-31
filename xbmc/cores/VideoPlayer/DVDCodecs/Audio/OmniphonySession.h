@@ -175,6 +175,38 @@ public:
 
   uint32_t Channels() const { return m_count; }
   uint8_t Label(size_t i) const { return m_layout[i]; }
+  template<class Settings>
+  bool UpdateGain(const Settings& previous, const Settings& next)
+  {
+#if ORENDER_ABI_MINOR >= 18
+    return m_handle && m_api.set_gain &&
+           m_api.set_gain(m_handle, next.master, next.master != previous.master,
+                          next.automatic, next.ceiling) == 1;
+#else
+    return false;
+#endif
+  }
+
+  template<class Frame>
+  void GainMeter(Frame& frame) const
+  {
+#if ORENDER_ABI_MINOR >= 18
+    frame.gainValid = false;
+    OrenderGain value{};
+    if (m_handle && m_api.read_gain && m_api.read_gain(m_handle, &value))
+    {
+      frame.gainValid = true;
+      frame.effective = value.master_db;
+      frame.clips = value.clips;
+      std::copy_n(value.head, frame.head.size(), frame.head.begin());
+      frame.clipChannel = value.last_channel;
+      frame.correctionDb = value.dialnorm_correction_db;
+      if (m_api.dialnorm_db)
+        frame.dialnorm = m_api.dialnorm_db(m_handle);
+    }
+#endif
+  }
+
   uint32_t Rate() const { return m_rate; }
   uint64_t Consumed() const { return m_position + (m_delay - m_skip); }
   uint64_t Position() const { return m_position - m_frames; }
@@ -240,7 +272,8 @@ private:
       }
 #endif
       const uint64_t latency = m_api.output_latency_samples(m_handle);
-      if (latency > 16384)
+      // FIR crossovers can exceed one output buffer at 192 kHz.
+      if (latency > std::max<uint64_t>(16384, m_rate / 4))
         return false;
       m_skip = m_delay = static_cast<uint32_t>(latency);
       m_primed = true;

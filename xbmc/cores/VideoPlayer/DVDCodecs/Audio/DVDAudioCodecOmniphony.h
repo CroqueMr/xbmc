@@ -33,6 +33,10 @@ public:
   int GetProfile() override;
   AEAudioFormat GetFormat() override;
   void EndInput() override { m_ending = true; }
+  std::shared_ptr<CAEStereoTrim> StereoTrim() const override
+  {
+    return m_bypass ? nullptr : m_live.stereo;
+  }
   bool IsOmniphony() const override { return !m_bypass; }
 
 private:
@@ -56,6 +60,7 @@ private:
   bool m_proved{};
   void NativeData(DVDAudioFrame& frame);
   KODI::AUDIO::OMNIPHONY::Timeline m_timeline;
+  KODI::AUDIO::OMNIPHONY::GainSettings m_pendingGain;
   uint64_t m_track{};
   uint8_t m_sensor{};
   int m_profile{};

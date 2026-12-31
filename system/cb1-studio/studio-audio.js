@@ -6,7 +6,7 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
   const t=key=>document.documentElement.lang.startsWith('fr-')&&Object.hasOwn(omniFrench,key)?
     omniFrench[key]:translate(key);
   const modes=['Kodi','Omniphony · Speakers','Omniphony · Headphones'];
-  const tabs=['Audio rendering','3D scene','Room correction','Diagnostics'];
+  const tabs=['Audio rendering','3D scene','Room correction','Diagnostics','Gain and dynamics'];
   const colours=["#69caff","#d4afff","#ffbe71","#69f4bd","#fa908d","#f1d371","#60dfeb","#99a8ff"];
   const find=id=>root.querySelector('#audio-'+id);
   const text=(id,value)=>{const node=find(id);if(node && node.textContent!==String(value))node.textContent=value;};
@@ -18,6 +18,7 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
   const fill=v=>Math.max(0,Math.min(100,(60+20*Math.log10(Math.max(.001,v)))*100/60));
   const fmt=v=>v>0?Number(v).toLocaleString(document.documentElement.lang):'—';
   let open=false, page=0, epoch=0, timer=0, info=null, frame=null, pending=false, record=[], nextStatus=0;
+  let gainHistory=[];
   let poseKey='',hadPose=false,recenteredUntil=0;
   let yaw=-24, tilt=27, mode=0, energy=false, drag=null, lastKey='';
   let syncLayout, syncOutput;
@@ -47,7 +48,7 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
       <header class="om-title"><h1><svg aria-hidden="true" viewBox="0 0 48 48"><use href="#omni-symbol"/></svg>${tr('Audio : Omniphony')}</h1>
         <button id="audio-save" class="om-main" hidden>${tr('Set as default')}</button>
         <div id="audio-route" hidden></div></header>
-      <div class="om-tabs">${tabs.map((name,i)=>`<button data-otab="${i}" aria-label="${tr(name)}"><span>${tr(name)}</span><span class="om-short">${tr(['Rendering','3D scene','Room','Status'][i])}</span></button>`).join('')}</div>
+      <div class="om-tabs">${[0,4,1,2,3].map(i=>`<button data-otab="${i}" aria-label="${tr(tabs[i])}"><span>${tr(tabs[i])}</span><span class="om-short">${tr(['Rendering','3D scene','Room','Status','Gain'][i])}</span></button>`).join('')}</div>
       <section id="audio-render">
         <div class="om-choice om-title">
           <div><h2 id="audio-scope"></h2><small id="audio-why"></small></div>
@@ -216,8 +217,9 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
   }
   const initial={...opts};
   function setPage(next){
+    if(next!==page){gainHistory=[];lastKey='';}
     page=next;select('otab',page);selectView();
-    ['render','scene','correction','diag'].forEach((id,i)=>show(id,i===page));
+    ['render','scene','correction','diag'].forEach((id,i)=>show(id,i===page||(page===4&&i===0)));
     displayLevels();
     if(info)refreshLabels();
     clearTimeout(timer);
@@ -301,11 +303,12 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
     for(const id of ['renderer','actual','step1'])text(id,playing?t(modes[a.active]):'—');
     text('sink',playing?[t(modes[a.active]),output].filter(Boolean).join(' · '):'—');
     text('fx',a.active===1?t(a.room?'On':'Off'):'—');
-    const edit=page===0&&current!==0;
-    show('kodi',current===0);
+    const edit=(page===0||page===4)&&current!==0;
+    find('render').querySelector('.om-choice').hidden=page===4&&current!==0;
+    show('kodi',current===0&&page===0);
     show('tuning',edit);
     syncOutput(page===0&&!current);
-    if(edit)syncLayout(current===2?2:(a.renderChannels===8||a.roomChannels===8?8:6));
+    if(edit)syncLayout(current===2?2:a.stereo?20:(a.renderChannels===8||a.roomChannels===8?8:6));
     show('tracker',a.active===2&&!!a.tracking);
     const pose=['','Waiting for head movement','Head tracking active','Head tracking signal lost'];
     const key=[a.serial,a.generation,a.active].join('/');
@@ -325,9 +328,24 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
     const key=[next.serial,next.generation,next.active].join('/');
     if(lastKey!==key||Number(next.seq)<Number(frame?.seq))clearScope();
     lastKey=key;
-    if(next.seq===frame?.seq)return;
+    if (frame && next.seq === frame.seq) {
+      // The sensor can time out while the audio clock is paused.
+      if (next.headTracked !== frame.headTracked) {
+        frame.headTracked = next.headTracked;
+        frame.head = next.head;
+        draw();
+      }
+      return;
+    }
     const valid=next.active&&next.rate&&Number(next.seq)>0;
     const index=name=>speakerPos.findIndex(s=>s[0]===name);
+    if(page===4&&valid){
+      const time=performance.now(),mix=next.mix?.length===3;
+      const meters=mix?[{channel:'L',peak:next.mix[0]},{channel:'R',peak:next.mix[1]}]:next.meters;
+      if(gainHistory.at(-1)?.mix!==mix)gainHistory=[];
+      gainHistory.push({time,mix,meters,peak:Math.max(0,...meters.map(m=>m.peak)),rms:mix?next.mix[2]:next.rms});
+      while(time-gainHistory[0].time>30000||gainHistory.length>360)gainHistory.shift();
+    }else if(!valid)gainHistory=[];
     next.meters.sort((a,b)=>index(a.channel)-index(b.channel));
     frame=next;
     if(valid){
@@ -397,8 +415,9 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
     items.forEach((v,i)=>{
       const row=node.children[i];
       let hold=v.peak;
-      for(let j=record.length-1;j>=0&&now-record[j].time<500;j--){
-        const r=record[j];
+      const history=id==='gainmeters'?gainHistory:record;
+      for(let j=history.length-1;j>=0&&now-history[j].time<500;j--){
+        const r=history[j];
         const value=id==='master'?r.peak:v.channel?r.meters[i]?.peak:r.points.get(v.index)?.[3];
         if(value>hold)hold=value;
         if(!r.continuous)break;
@@ -409,18 +428,52 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
     });
   }
   function clearScope(){
-    frame=null;record=[];lastKey='';
+    frame=null;record=[];gainHistory=[];lastKey='';
     if(open&&find('objects'))displayLevels();
   }
   const cl=(n,min,max)=>Math.max(min,Math.min(max,n));
   const hex=(colour,opacity)=>colour+Math.round(cl(opacity,0,1)*255).toString(16).padStart(2,'0');
+  function trackedHead() {
+    return frame?.active === 2 && (frame.headTracked ?? info?.tracking === 2) &&
+      frame.gain?.valid && frame.head?.length === 4 && frame.head.every(Number.isFinite)
+      ? frame.head : null;
+  }
   function draw(){
     if(!open)return;
     if(page===1)drawRoom();
     if(page===3)drawHistory();
+    if(page===4&&find('gainchart'))gainMeters();
+    const heading=find('heading');
+    if(heading){
+      const tracked=trackedHead();
+      heading.setAttribute('visibility',tracked?'visible':'hidden');
+      if(tracked){
+        const [w,x,y,z]=tracked;
+        const angles=[Math.atan2(2*(w*z-x*y),1-2*(z*z+x*x)),Math.asin(cl(2*(w*x+y*z),-1,1)),
+          Math.atan2(2*(w*y-x*z),1-2*(x*x+y*y))].map(v=>Math.round(v*180/Math.PI));
+        heading.setAttribute('transform','rotate('+angles[0]+')');
+        text('orientation',angles.map(n=>n+'°').join(' · '));
+      }else text('orientation','—');
+    }
   }
-  function drawHistory(){
-    const histo=surface('history');
+  function gainMeters(){
+    const sample=gainHistory.at(-1),g=frame?.gain;
+    const valid=!!(sample&&g?.valid);
+    const signed=v=>(v>0?'+':'')+v.toFixed(1)+' dB';
+    text('gpeak',sample?db(sample.peak)+' dBFS':'—');
+    text('gspace',sample?.peak>0?signed(-20*Math.log10(sample.peak)):'—');
+    text('geffective',valid?signed(g.effective):'—');
+    text('greduction',valid?signed(Math.min(0,g.effective-g.master)):'—');
+    text('gclips',valid?[g.clips,g.clipChannel].filter(v=>v!==''&&v!=null).join(' · '):'—');
+    text('gcorrection',valid&&g.dialnorm!==-2147483648?signed(g.correction):'—');
+    text('gsource',valid&&g.dialnorm!==-2147483648?g.dialnorm+' dBFS':'—');
+    text('gstate',sample?'● '+t('Live'):'—');
+    text('speaker-title',sample?.mix?'PCM 2.0':t('Renderer PCM'));
+    meters('gainmeters',sample?.meters||[],'');
+    drawHistory('gainchart',gainHistory,30000);
+  }
+  function drawHistory(id='history',samples=record,span=5000){
+    const histo=surface(id);
     if(!histo)return;
     const style=getComputedStyle(root);
     const muted=style.getPropertyValue('--muted'),accent=style.getPropertyValue('--hi'),blue=style.getPropertyValue('--scope-input');
@@ -434,8 +487,8 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
     for(const [name,col] of [['peak',accent],['rms',blue]]){
       ctx.beginPath();ctx.strokeStyle=col;ctx.lineWidth=1.6;
       let prev=-1e9;
-      for(const b of record){
-        const x=W-2-(W-30)*(record.at(-1).time-b.time)/5000;
+      for(const b of samples){
+        const x=W-2-(W-30)*(samples.at(-1).time-b.time)/span;
         if(b.time-prev>350)ctx.moveTo(x,at(b[name]));else ctx.lineTo(x,at(b[name]));
         prev=b.time;
       }
@@ -637,105 +690,115 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
       });
     };
 
-    function cabinet(info, amp) {
-      let [id, x, y, z] = info, pp = P(x, y, z), sub = id === "LFE";
-      let co = "#93bedb",
-        sv = sub ? .175 : .124,
-        sz = sub ? .235 : .20;
-      let yaw = Math.atan2(-x, -y),
-        tr = (a, b, h) => P(x + a * Math.cos(yaw) + b * Math.sin(yaw), y - a * Math.sin(yaw) + b * Math.cos(yaw),
-          z + h);
-      let vv = [
-        [-sv, -sv],
-        [-sv, sv],
-        [sv, sv],
-        [sv, -sv]
-      ].map(r => tr(...r, -sz));
-      vv.push(...[
-        [-sv, -sv],
-        [-sv, sv],
-        [sv, sv],
-        [sv, -sv]
-      ].map(r => tr(...r, sz)));
-      if (opts.depth && !top && !front) line(P(x, y, 0), pp, '#8bbde95c', .8, [2, 3]);
-      if (amp > .00001) glow(pp, (sub ? 25 : 20) * U, co, .14 + .2 * cl(amp, 0, 1));
-      if (scale < 23) {
-        dot(pp, 5, co, '#142234', 1);
-        return
-      }
-      let panels = [
-        [0, 1, 5, 4],
-        [1, 2, 6, 5],
-        [2, 3, 7, 6],
-        [3, 0, 4, 7],
-        [4, 5, 6, 7],
-        [0, 1, 2, 3]
-      ].map((indices, n) => ({
-        n,
-        points: indices.map(k => vv[k])
-      })).sort((a, b) => b.points.reduce((m, p) => m + p[2], 0) - a.points.reduce((m, p) => m + p[2], 0));
-      for (let d of panels) {
-        let u = d.n;
-        path(d.points, ['#2a4a60', '#365977', '#35536a', '#294359', co, '#172a3d'][u], hex(co, .82), .84);
-        if (u === 1) {
-          for (let k of [0, 1]) {
-            let r = k ? sv * .24 : sv * .63;
-            if (sub && k) continue;
-            path(Array.from({
-              length: 21
-            }, (_, j) => tr(r * Math.cos(j * pi / 10), sv, (sub ? 0 : k ? .10 : -.05) + r * Math.sin(j *
-              pi / 10))), '#0a1a2c', co, .8)
-          }
-        }
-      }
+    function cabinet(info,amp) {
+     let [id,x,y,z]=info,pp=P(x,y,z),sub=id==='LFE',tower=id==='L'||id==='R',center=id==='C';
+     const wide=tower ? .156:center ? .388:sub ? .197:.124,deep=tower ? .167:center ? .147:sub ? .18:.124;
+     const bottom=tower ? .052:center ? .51:z-(sub ? .235:.20),high=tower?1.18:center ? .80:z+(sub ? .235:.20);
+     const rotation=Math.atan2(-x,-y);
+     const tr=(a,b,h)=>P(x+a*Math.cos(rotation)+b*Math.sin(rotation),y-a*Math.sin(rotation)+b*Math.cos(rotation),h);
+     const section=(w,d,h)=>[tr(-w,-d,h),tr(-w,d,h),tr(w,d,h),tr(w,-d,h)];
+     const lens=(cx,cz,r,fill,col,l=.9)=>path(Array.from({length:41},(_,k)=>tr(cx+r*Math.cos(k*pi/20),deep+.002,cz+r*Math.sin(k*pi/20))),fill,col,l);
+     if(opts.depth &&!top&&!front&&!tower&&!sub)line(P(x,y,0),pp,'#8bbde95c',.8,[2,3]);
+     if(amp>.00001)glow(pp,(sub?25:20)*U,'#93bedb',.14+.2*cl(amp,0,1));
 
-      label(id, pp[0], pp[1] + sz * scale + 11, cl(U * 11, 10, 13), co);
+     if(tower)path(section(wide+.024,deep+.014,.032),'#26425c','#6a92b1',.76);
+     if(center){line(P(x,y,.04),P(x,y,bottom),'#6783a3',4.4);path(section(.195,.143,.025),'#233b52','#90b3d2',.95)}
+     let vv=section(wide,deep,bottom).concat(section(wide,deep,high));
+     const panels=[[0,1,5,4],[1,2,6,5],[2,3,7,6],[3,0,4,7],[4,5,6,7],[0,1,2,3]].map((ii,n)=>({n,points:ii.map(i=>vv[i])})).sort((a,b)=>b.points.reduce((m,p)=>m+p[2],0)-a.points.reduce((m,p)=>m+p[2],0));
+     for(const f of panels){
+     let c=['#2a445f','#1c324b','#355677','#395777','#7899b8','#192737'][f.n];
+     path(f.points,c,'#9bbbd8',.85);
+     if(f.n!==1)continue;
+     const drivers=tower?[[0,.99,.041],[0,.672,.092],[0,.31,.092]]:center?[[-.235,.655,.084],[0,.655,.036],[.235,.655,.084]]:sub?[[0,z,.152]]:[[0,z+.1,.036],[0,z-.05,.081]];
+     for(let [cx,cz,r] of drivers){
+     lens(cx,cz,r,r<.05?'#b8d5f1':'#102035','#afd0ee',r<.05 ? .4:1.15);
+     }
+
+     }
+     label(id,pp[0],pp[1]+24,cl(U*11,10,13),'#accfec');
     }
-    let head = P(0, 0, 1.12);
-
+    const head = P(0, 0, 1.12);
     function hear() {
-      let hs = 15 * U;
+      const tracked = trackedHead();
       let pos = P(0, 0, 0);
       line(pos, head, hex(accent, .48), 1, [2, 3]);
       let ring = Array.from({
         length: 65
       }, (_, i) => P(.42 * Math.cos(i * pi / 32), .42 * Math.sin(i * pi / 32), 0));
       path(ring, hex(accent, .045), hex(accent, .51), 1);
-      let nose = P(0, .66, 1.12),
-        d = Math.atan2(nose[1] - head[1], nose[0] - head[0]);
+      // Like Kodi, invert the renderer's world-to-head rotation before projecting it.
+      const [w, x, y, z] = tracked || [1, 0, 0, 0];
+      const right = [1 - 2*(y*y + z*z), 2*(x*y - w*z), 2*(x*z + w*y)];
+      const forward = [2*(x*y + w*z), 1 - 2*(x*x + z*z), 2*(y*z - w*x)];
+      const up = [2*(x*z - w*y), 2*(y*z + w*x), 1 - 2*(x*x + y*y)];
+      const orient = (r, f, u) => P(...right.map((v, i) =>
+        r*v + f*forward[i] + u*up[i] + (i === 2 ? 1.12 : 0)));
+      const ink = '#102036', pale = '#c6deef', mint = '#7decda';
+      if (tracked) {
+        const aim = orient(0, 1, 0);
+        const dx = aim[0] - head[0], dy = aim[1] - head[1];
+        const length = Math.hypot(dx, dy);
+        if (length > .01) {
+          const reach = cl(length / U, 37, 52);
+          const tip = (r, f) => [head[0] + U*(f*dx - r*dy)/length,
+            head[1] + U*(f*dy + r*dx)/length];
+          path([head, tip(-6, reach-4), tip(6, reach-4)], hex(mint, .23));
+          path([tip(-6, reach-4), tip(0, reach+6), tip(6, reach-4), tip(0, reach-2)], mint);
+        }
+      }
+
       g.save();
       g.translate(head[0], head[1]);
-      g.rotate(d);
-      path([
-        [hs * .5, hs * .5],
-        [hs * 2.9, hs * .94],
-        [hs * 2.9, -hs * .94],
-        [hs * .5, -hs * .5]
-      ], hex(accent, .105));
-      line([hs, 0], [hs * 2.35, 0], hex(accent, .64), 1.2);
-      g.beginPath();
-      g.ellipse(-3, 0, hs * 1.2, hs * 1.42, 0, 0, pi * 2);
-      g.fillStyle = '#192e43';
-      g.fill();
-      g.strokeStyle = hex(accent, .63);
-      g.lineWidth = 1.4;
-      g.stroke();
-      let gg = g.createRadialGradient(-hs * .25, -hs * .4, 0, 0, 0, hs);
-      gg.addColorStop(0, '#f1f8ff');
-      gg.addColorStop(1, '#89a8c3');
-      dot([0, 0], hs * .78, gg);
-      path([
-        [hs * .5, -hs * .25],
-        [hs * 1.06, 0],
-        [hs * .5, hs * .25]
-      ], '#c5ddef');
-      for (let i of [-1, 1]) {
-        g.fillStyle = headphones ? accent : '#91b1cf';
+      g.scale(U, U);
+      // The torso is fixed while the ears and the band follow the listener.
+      const body = new Path2D('M-6 2H6V12Q6 14 15 15Q24 16 26 22Q28 26 22 28C6 34 -12 35 -24 32Q-29 31 -26 26Q-23 20 -13 18Q-6 16 -6 13Z');
+      g.fillStyle = pale;
+      g.fill(body);
+      g.strokeStyle = ink;
+      g.lineWidth = 2;
+      g.stroke(body);
+      path([[-6, 7], [6, 7], [6, 12], [-6, 15]], '#88abc9');
+      const project = (r, u) => {
+        const [px, py, depth] = orient(r, 0, u);
+        const k = 69.12 / scale;
+        return [(px-head[0])*k, (py-head[1])*k, depth];
+      };
+      const ear = side => {
+        if (!headphones) return;
+        const p = project(side * .20, 0);
         g.beginPath();
-        g.roundRect(-hs * .4, i * hs * .8 - hs * .12, hs * .9, hs * .29, hs * .11);
-        g.fill()
+        g.ellipse(p[0], p[1], 4, 7, 0, 0, 2*pi);
+        g.fillStyle = mint;
+        g.fill();
+        g.lineWidth = 2;
+        g.strokeStyle = ink;
+        g.stroke();
+      };
+      const near = project(.20, 0)[2] < head[2] ? 1 : -1;
+      ear(-near);
+      dot([0,-6], 14, '#507493', ink, 2);
+      path([[-13,-5], [-8,-8], [1,-9], [9,-8], [14,-5], [12,2], [7,8], [-6,8], [-12,4]], '#344e67');
+      if (headphones) {
+        g.beginPath();
+        let visible = false;
+        for (let i=0; i<=32; i++) {
+          const t = i*pi/32;
+          const [px, py, depth] = project(near*.22*Math.cos(t), .34*Math.sin(t));
+          if (depth < head[2] || py < -17) {
+            if (visible) g.lineTo(px, py);
+            else g.moveTo(px, py);
+            visible = true;
+          } else visible = false;
+        }
+        g.strokeStyle = ink;
+        g.lineWidth = 5.6;
+        g.stroke();
+        g.strokeStyle = pale;
+        g.lineWidth = 3;
+        g.stroke();
       }
-      g.restore()
+      ear(near);
+      g.restore();
     }
     actors.push({
       depth: head[2],
@@ -744,7 +807,7 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
 
     const actual = new Map(frame.meters.map(m => [m.channel, m.peak]));
     for (const spec of speakerPos) {
-      if (!headphones && !actual.has(spec[0])) continue;
+      if (headphones ? frame.virtualSpeakers === false : !actual.has(spec[0])) continue;
       actors.push({
         depth: P(...spec.slice(1))[2],
         draw: () => cabinet(spec, headphones ? 0 : actual.get(spec[0]) || 0)
@@ -848,18 +911,63 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
       }
     }
   }
-  function spatial(head,layout,selected){
- const byName=Object.fromEntries(layout.map(ch=>[speakerKey(ch),ch]));
- const ls=Object.keys(byName),key=speakerKey(selected);
- const pos={L:[170,72],C:[340,55],R:[510,72],SL:[96,242],SR:[584,242],BL:[201,351],BR:[479,351],LFE:[600,73]};
- let view=`<svg viewBox="0 0 680 400" role="group" aria-label="${tr(head?'Virtual speakers':'Speaker layout')}"><defs><radialGradient id="audio-halo"><stop stop-color="var(--hi)" stop-opacity=".14"/><stop offset="1" stop-color="var(--hi)" stop-opacity="0"/></radialGradient><linearGradient id="audio-ray" x1="0" x2="0" y1="0" y2="100%"><stop stop-color="var(--hi)" stop-opacity=".21"/><stop offset="1" stop-color="var(--hi)" stop-opacity="0"/></linearGradient></defs>
- <ellipse cx="340" cy="210" rx="305" ry="187" fill="url(#audio-halo)"/><g stroke="var(--scope-grid)" stroke-width="1" fill="none"><ellipse cx="340" cy="210" rx="249" ry="154"/><ellipse cx="340" cy="210" rx="164" ry="105" stroke-dasharray="4 5"/><ellipse cx="340" cy="210" rx="84" ry="57"/><path d="M37 210H643M340 26V384" stroke-dasharray="3 7"/></g>
- <path d="M242 9Q340 3 438 9" stroke="var(--muted)" stroke-width="4" fill="none" stroke-linecap="round"/><text x="340" y="28" fill="var(--muted)" font-size="13" text-anchor="middle">${tr(head?'Front':'Screen')}</text>`;
- if(!head&&ls.includes(key)){let [x,y]=pos[key];view+=`<g transform="translate(${x} ${y}) rotate(${Math.atan2(y-210,x-340)*180/Math.PI+90})"><path d="M0 0 L-42 ${Math.hypot(x-340,y-210)} H42Z" fill="url(#audio-ray)"/></g>`}
- view+=ls.map(k=>{let [x,y]=pos[k],hot=k===key;return `<g transform="translate(${x},${y})" aria-pressed="${hot}" class="om-speaker" tabindex="0" role="button" aria-label="${tr(channelNames[byName[k]])}" data-speaker="${k}">${k==='LFE'?'':`<path d="M0 0L${340-x} ${210-y}" stroke="${hot?'var(--hi)':'var(--scope-grid)'}" stroke-opacity="${hot?'.8':'1'}" fill="none" stroke-dasharray="${hot?'4 5':'2 4'}"/>`}${hot?'<circle r="33" fill="var(--hi)" opacity=".10"/><circle r="30" fill="none" stroke="var(--hi)" stroke-opacity=".55"/>':''}<rect class="om-disc" x="${k==='LFE'?-29:-23}" y="-21" width="${k==='LFE'?58:46}" height="42" rx="${k==='LFE'?9:22}" stroke="${hot?'var(--hi)':'var(--outline)'}" fill="${hot?'var(--hi)':'var(--active)'}"/><text x="0" y="6" fill="${hot?'var(--bg)':'var(--text)'}" font-size="16" font-weight="650" text-anchor="middle">${k}</text></g>`}).join('');
- view+=`<g transform="translate(340 210)"><circle r="49" fill="var(--panel)" stroke="var(--outline)"/><g fill="none" stroke="var(--text)" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round">${head?'<path d="M-25 9V-3a25 25 0 1 1 50 0V9"/><rect x="-25" y="1" width="12" height="21" rx="5"/><rect x="13" y="1" width="12" height="21" rx="5"/>':'<path d="M-9-46L0-56L9-46" stroke="var(--hi)" stroke-width="3.5"/><circle cy="-10" r="10.5" stroke-width="3.3"/><path d="M-20 20C-20 1 20 1 20 20Z" stroke-width="3.3"/>'}</g></g></svg>`;
- return `<div class="om-map">${view}</div>`;
-}
+  const dims={front:[24,55],centre:[60,21],sub:[30,30],sat:[21,30]}
+  function box(x,y,kind,scale=1,hot=false){
+   const [w,h]=dims[kind], color=hot?'#80ebd7':'#bbd9f6';
+   const ring=(x,y,r)=>'<circle cx="'+x+'" cy="'+y+'" r="'+r+'"/>',dot=(x,y)=>'<circle cx="'+x+'" cy="'+y+'" r="2.15" stroke="none" fill="'+color+'"/>';
+   const front=dot(0,-17)+ring(0,-2.5,6.1)+ring(0,14,6.1);
+   const centre=ring(-17,0,5.5)+dot(0,0)+ring(17,0,5.5);
+   const face={front,centre,sub:ring(0,0,8.7),sat:dot(0,-7)+ring(0,4.4,5.3)}[kind];
+   return '<g transform="translate('+x+' '+y+') scale('+scale+')" fill="none" stroke="'+color+'" stroke-width="1.85"><rect x="'+(-w/2)+'" y="'+(-h/2)+'" width="'+w+'" height="'+h+'" rx="5" fill="'+(hot?'#103339':'#0e2038')+'"/>'+face+'</g>'
+  }
+
+  const txt=(x,y,n,c='#c7dcf3',size=14,weight=540)=>`<text x="${x}" y="${y}" font-family="Segoe UI" text-anchor="middle" fill="${c}" font-weight="${weight}" font-size="${size}">${n}</text>`;
+  const lineart=(d,color="#86bde5",weight=1,dash='')=>`<path d="${d}" fill="none" stroke="${color}" stroke-width="${weight}" stroke-linecap="round" stroke-linejoin="round" ${dash?'stroke-dasharray="'+dash+'"':''}/>`;
+  function stereoArt(){
+   let body=`<svg viewBox="0 -13 720 253" width="100%" height="auto" style="display:block">`;
+
+   let a=[[52,'SL','sat',186],[175,'L','front',205],[360,'C','centre',225],[545,'R','front',515],[668,'SR','sat',534]];
+   for(let [x,k,type,tar] of a){
+     let sc=type=='front'?.94:1.10, yy=48;
+     body+=box(x,yy,type,sc,k==='C')+txt(x,9,k,k==='C'?'#86f4d8':'#cfeaff',15,630);
+     if(k!=='C'){
+      const y0=yy+dims[type][1]*sc/2+8;
+      let d=`M${x} ${y0} C${x} 131 ${tar} 115 ${tar} 177`;
+      body+=lineart(d,'#81a9d2',1.8);
+     }
+   }
+   body+=lineart('M360 65V91M360 91C360 129 225 113 225 177M360 91C360 129 495 113 495 177','#76e5ce',2.6)+`<circle cx="360" cy="91" r="4.3" fill="#9effe1"/>`+txt(409,83,info?.stereoMix?info.centre+' dB':'','#86ead7',15,600);
+   for(let [x,name] of [[205,tr('Left')],[515,tr('Right')]]){
+   body+=`<g transform="translate(${x} 198)"><rect x="-77" y="-20" width="154" height="40" rx="20" fill="#122d49" stroke="#84c2ff66"/><g stroke="#82f5d6" stroke-width="2.4" stroke-linecap="round">${[4,10,17,8,4].map((h,i)=>`<path d="M${-51+i*4.5} ${-h/2} v${h}"/>`).join('')}</g>${txt(14,6,name,'#e1efff',17,620)}</g>`;
+   }
+   body+=`<g opacity=".79">${box(360,175,'sub',.82)}${txt(360,213,'LFE','#bdcfe3',13)}</g></svg>`;
+   return body
+  }
+  function spatial(head,layout,selected,controls){
+    const byName=Object.fromEntries(layout.map(ch=>[speakerKey(ch),ch]));
+    const ls=Object.keys(byName),key=speakerKey(selected);
+    const pos={L:[170,72],C:[340,55],R:[510,72],SL:[96,242],SR:[584,242],BL:[201,351],BR:[479,351],LFE:[600,73]};
+    for(const [id,name] of Object.entries(byName)){
+      const v=controls[name]?.xyz;
+      if(v){
+        const angle=Math.atan2(v[0],v[1]);
+        pos[id]=[340+244*Math.sin(angle),210-147*Math.cos(angle)];
+      }
+    }
+    let view=`<svg viewBox="0 0 680 400" role="group" aria-label="${tr(head?'Virtual speakers':'Speaker layout')}"><defs><radialGradient id="audio-halo"><stop stop-color="var(--hi)" stop-opacity=".14"/><stop offset="1" stop-color="var(--hi)" stop-opacity="0"/></radialGradient><linearGradient id="audio-ray" x1="0" x2="0" y1="0" y2="100%"><stop stop-color="var(--hi)" stop-opacity=".21"/><stop offset="1" stop-color="var(--hi)" stop-opacity="0"/></linearGradient></defs>
+    <ellipse cx="340" cy="210" rx="305" ry="187" fill="url(#audio-halo)"/><g stroke="var(--scope-grid)" stroke-width="1" fill="none"><ellipse cx="340" cy="210" rx="249" ry="154"/><ellipse cx="340" cy="210" rx="164" ry="105" stroke-dasharray="4 5"/><ellipse cx="340" cy="210" rx="84" ry="57"/><path d="M37 210H643M340 26V384" stroke-dasharray="3 7"/></g>
+    <path d="M242 9Q340 3 438 9" stroke="var(--muted)" stroke-width="4" fill="none" stroke-linecap="round"/><text x="340" y="28" fill="var(--muted)" font-size="13" text-anchor="middle">${tr(head?'Front':'Screen')}</text>`;
+    if(!head&&ls.includes(key)){let [x,y]=pos[key];view+=`<g transform="translate(${x} ${y}) rotate(${Math.atan2(y-210,x-340)*180/Math.PI+90})"><path d="M0 0 L-42 ${Math.hypot(x-340,y-210)} H42Z" fill="url(#audio-ray)"/></g>`}
+    view+=ls.map(k=>{let [x,y]=pos[k],hot=k===key;return `<g transform="translate(${x},${y})" aria-pressed="${hot}" class="om-speaker" tabindex="0" role="button" aria-label="${tr(channelNames[byName[k]])}" data-speaker="${k}">${k==='LFE'?'':`<path d="M0 0L${340-x} ${210-y}" stroke="${hot?'var(--hi)':'var(--scope-grid)'}" stroke-opacity="${hot?'.8':'1'}" fill="none" stroke-dasharray="${hot?'4 5':'2 4'}"/>`}${hot?'<circle r="33" fill="var(--hi)" opacity=".10"/><circle r="30" fill="none" stroke="var(--hi)" stroke-opacity=".55"/>':''}${box(0,0,k==='LFE'?'sub':k==='C'?'centre':k==='L'||k==='R'?'front':'sat',1,hot)}<text x="${(x<340?-1:1)*(k==='C'?43:34)}" y="5" text-anchor="${x<340?'end':'start'}" fill="var(--text)" font-size="16" font-weight="650">${k}</text></g>`}).join('');
+    view+=`<g transform="translate(340 210)">${head?`<path id="audio-heading" d="M0 0L-23 -86Q0 -96 23 -86Z" fill="#76cfff44" visibility="hidden"/>`:''}<circle r="49" fill="var(--panel)" stroke="var(--outline)"/>
+    ${head?`<g fill="none" stroke="var(--text)" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round"><path d="M-25 9V-3a25 25 0 1 1 50 0V9"/><rect x="-25" y="1" width="12" height="21" rx="5"/><rect x="13" y="1" width="12" height="21" rx="5"/></g>`:
+    `<g fill="none" stroke="var(--hi)" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M-13 9C-23 10-32 14-32 21Q-32 25-26 26L-11 29Q0 31 11 29L26 26Q32 25 32 21C32 14 23 10 13 9" fill="#638ab841"/>
+      <path d="M-15-5C-15-17-10-23 0-23S15-17 15-5C15 5 10 13 0 13S-15 5-15-5Z" fill="#264362"/>
+      <path d="M-19-7Q-22-2-18 2M19-7Q22-2 18 2"/>
+    </g>`}</g></svg>`;
+    return `<div class="om-map">${view}</div>`;
+  }
   // Only expose controls implemented by the renderer. The file paths for
   // personal SOFA measurements are resolved in Kodi's current profile.
   function setupTuning(){
@@ -868,12 +976,13 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
       <div>
         <div class="om-title"><h2 id="audio-installation"></h2><small id="audio-port"></small></div>
         <div class="om-row" id="audio-configuration"><span>${tr('Layout to edit')}</span>
-          <div class="om-seg"><button data-layout="6">5.1</button><button data-layout="8">7.1</button></div>
+          <div class="om-seg"><button data-layout="20">2.0</button><button data-layout="6">5.1</button><button data-layout="8">7.1</button></div>
         </div>
         <p id="audio-alignment" hidden></p>
         <div class="om-row" id="audio-filters"><span>${tr('Room correction')}</span>
           <button class="om-link" id="audio-measures">${tr('Measurements and filters')} ›</button>
         </div>
+        <div id="audio-subtabs" class="om-seg"></div>
         <div class="om-devices"></div>
         <div class="om-tools">
           <button class="om-tool" id="audio-advanced" aria-expanded="false">${tr('Advanced settings')}</button>
@@ -884,11 +993,14 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
       <div>
         <div class="om-title"><h2 id="audio-speaker-title"></h2><small id="audio-arrangement"></small></div>
         <div id="audio-plan"></div>
-        <div class="om-row"><strong id="audio-speaker"></strong><small id="audio-values"></small></div>
+        <div id="audio-more"></div>
+        <div class="om-row" id="audio-selection"><strong id="audio-speaker"></strong><small id="audio-values"></small></div>
       </div>
     </div>
     <p role="status" id="audio-notice"></p>
     <div id="audio-expanded" hidden><div id="audio-extra"></div><div class="om-tools"></div></div>`;
+    const more=find('more'),subtabs=find('subtabs');
+    let tab=0,rendered='',polar=true,centreBusy=false;
     const toggle=find('advanced'),extras=find('extra'), main=area.querySelector('.om-devices');
     const apply=find('apply'),discard=find('discard'),result=find('notice');
     const tools=find('expanded').querySelector('.om-tools');
@@ -919,10 +1031,10 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
     }
     function highlight(){
       describe();
-      find('plan').innerHTML=spatial(count===2,channels(),channel);
+      find('plan').innerHTML=count===20?stereoArt():spatial(count===2,channels(),channel,data.tuning.controls);
     }
     function pick(name,keyboard=false){
-      if(!name||name===channel||busy)return;
+      if(!name||name===channel||busy||page===4)return;
       if(!channels().includes(name))return;
       channel=name;
       if(count===2)highlight();else render();
@@ -963,12 +1075,12 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
       range.oninput=()=>{el.value=range.value;el.dispatchEvent(new Event('input',{bubbles:true}));};
       el.addEventListener('input',sync);sync();
     }
-    const reset=btn('Restore defaults',()=>edit(structuredClone(data.defaults.controls)));
+    const reset=btn('Restore defaults',()=>edit(structuredClone(data.defaults)));
 
     const download=btn('Export JSON',()=>{
-      const a=document.createElement('a');a.download='Omniphony-'+count+'ch.json';
+      const a=document.createElement('a');a.download='Omniphony-'+(count===20?'stereo':count+'ch')+'.json';
       a.href=URL.createObjectURL(new Blob([JSON.stringify({format:'Omniphony tuning',channels:count,
-        controls:data.tuning.controls},null,2)],{type:'application/json'}));
+        controls:data.tuning.controls,processing:data.tuning.processing},null,2)],{type:'application/json'}));
       a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1500);
     });
     const picker=document.createElement('input');
@@ -989,8 +1101,19 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
         // A file must never start a new local sensor on the next playback.
         if(count===2&&data.defaults.controls.tracking!==undefined)
           raw.controls.tracking=data.tuning.controls.tracking;
-        verify(data.defaults.controls,raw.controls);
-        edit(raw.controls);
+        const model=structuredClone(data.defaults.controls);
+        if(count===6||count===8)for(const ch of data.channels){
+          const xyz=raw.controls[ch]?.xyz;
+          if(xyz!==undefined){
+            if(ch==='LFE'||!Array.isArray(xyz)||xyz.length!==3||!xyz.every(Number.isFinite)||
+               Math.hypot(...xyz)<.1||Math.hypot(...xyz)>15)throw Error();
+            model[ch].xyz=[0,0,0];
+          }
+        }
+        verify(model,raw.controls);
+        raw.processing??=structuredClone(data.defaults.processing);
+        verify(data.defaults.processing,raw.processing);
+        edit(raw);
       }catch{result.textContent=t('Check the file and speaker layout.');}
     };
     const upload=btn('Import JSON',()=>picker.click());
@@ -1001,7 +1124,7 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
       apply.hidden=discard.hidden=!changed;
       for(const b of [reset,download,upload])b.disabled=busy||!data;
       for(const b of area.querySelectorAll('[data-layout]'))b.disabled=busy||changed;
-      main.inert=extras.inert=busy;
+      main.inert=extras.inert=more.inert=subtabs.inert=busy;
       for(const b of root.querySelectorAll('[data-omovie],[data-odefault]')){
         if(busy||changed)b.disabled=true;
         else if(info)b.disabled=!!(pending||info.busy||(b.hasAttribute('data-omovie')&&!info.switchable));
@@ -1009,18 +1132,45 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
     }
     const touch=()=>{changed=true;result.textContent='';lock();};
     function edit(value){
-      data.tuning.controls=value;touch();render();
+      data.tuning.controls=value.controls;
+      data.tuning.processing=value.processing;
+      touch();render();
     }
     function render(){
       main.replaceChildren();extras.replaceChildren();
-      const c=data.tuning.controls,head=count===2;
+      const c=data.tuning.controls,head=count===2,stereo=count===20,gain=page===4;
+      const p=data.tuning.processing;
+      rendered=[page,info?.serial,info?.generation,info?.stereoMix].join(':');
+      more.replaceChildren();subtabs.replaceChildren();
+      show('selection',!gain&&!stereo&&tab===0);
+      show('subtabs',!gain&&!stereo);
+      apply.textContent=t(gain?'Save':'Apply to next playback');
+      const heading=(container,key)=>{
+        const h=document.createElement('h2');h.textContent=t(key);container.append(h);
+      };
+      const note=(container,key)=>{
+        const el=document.createElement('p');el.textContent=t(key);container.append(el);
+      };
+      if(!gain&&!stereo){
+        const labels=head?['Rendering','Acoustics','Head tracking']:['Speakers','Bass management','Spatialisation'];
+        labels.forEach((key,i)=>{
+          const b=document.createElement('button');b.textContent=t(key);
+          b.setAttribute('aria-pressed',i===tab);b.onclick=()=>{tab=i;render();};subtabs.append(b);
+        });
+      }
       if(!channels().includes(channel))channel='FL';
-      text('installation',t(head?'Headphone listening':'Setup'));
+      text('installation',t(gain?'Output level':head?'Headphone listening':'Setup'));
       text('speaker-title',t(head?c.mode==='direct'?'Listening positions':'Virtual speakers':'Speaker layout'));
       text('arrangement',head?(c.mode==='direct'?'':'7.1 · ')+t('Virtual scene'):(count===6?'5.1':'7.1')+' · '+t('Top view'));
-      show('configuration',!head);show('filters',!head);
+      show('configuration',!head&&!gain);show('filters',!head&&!gain&&!stereo&&tab===0);
+      show('plan',gain||stereo||tab!==1);
+      if(stereo){
+        text('speaker-title',t('Stereo downmix'));
+        text('arrangement','5.1 → 2.0');
+      }
+      if(!head&&tab===2)text('speaker-title',t('Soundstage'));
       select('layout',count);
-      function row(owner,key,title,options,unit='',holder=main){
+      function row(owner,key,title,options,unit='',holder=main,commit=null){
         const [min,max,step]=options;
         const combo=Array.isArray(min);
         const el=field(combo?'select':'input',title,holder);
@@ -1039,45 +1189,181 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
         el.oninput=()=>{
           if(el.type==='number'&&!el.validity.valid)return;
           owner[key]=combo?el.value:min===undefined?el.checked:el.valueAsNumber;
+          if(commit){commit(owner[key]);return;}
+          if(key==='linked'&&p.linked || stereo&&p.linked&&owner===c[channel])
+            Object.assign(c[channel==='FL'?'FR':'FL'],c[channel]);
           if(key==='source'&&el.value==='brir'){c.mode='cascaded';c.reverb=false;c.reflections=false;}
-          if(key==='cutoff')for(const v of Object.values(c))v.cutoff=owner[key];
+          if(key==='perSpeaker'&&!p.perSpeaker||key==='cutoff'&&!p.perSpeaker)
+            for(const v of Object.values(c))v.cutoff=c.LFE.cutoff;
           touch();
-          if(key==='mode'||key==='source'||key==='reverb'||key==='tracking')render();
-          else describe();
+          if(['mode','source','reverb','tracking','reflections','diffuse','crossover','perSpeaker',
+              'drc','automatic','linked'].includes(key))render();
+          else if(!gain)describe();
         };
+        return el;
       }
-      if(count===2){
-        if(c.source!=='brir')row(c,'mode','Binaural',[['direct','Direct'],['cascaded','Virtual speakers']]);
-        row(c,'source','HRTF',[['saf','KEMAR'],['synthetic','Synthetic'],['sofa','SOFA',!data.sofa],['brir','BRIR',!data.brir]]);
-        if(c.source!=='brir'){
-          if(c.source!=='sofa')row(c,'radius','Head radius',[60,120,.5],'mm');
-          row(c,'reflections','Early reflections',[]);
-          row(c,'reverb','Reverb',[]);
-          if(c.reverb)row(c,'decay','Decay',[.1,3,.1],'s');
-        }
-        row(c,'left','Left',[-24,0,.1],'dB',extras);row(c,'right','Right',[-24,0,.1],'dB',extras);
-        if(data.tracker||c.tracking&&c.tracking!=='off'){
+      function centre(holder){
+        if(!info?.stereoMix||count!==20)return;
+        const {serial,generation}=info;
+        const state={centre:info.centre};
+        let timerId;
+        const field=row(state,'centre','Centre mix',[-10,30,1],'dB',holder,value=>{
+          clearTimeout(timerId);
+          timerId=setTimeout(async()=>{
+            if(!field.isConnected||centreBusy||serial!==info?.serial||generation!==info?.generation)return;
+            centreBusy=true;
+            const controls=field.closest('.om-adjust');
+            controls.inert=true;
+            try{
+              const response=await api('omniSet',{scope:'centre',serial,generation,centre:value});
+              if(info?.serial===serial&&info?.generation===generation){
+                info=response;
+                if(page===0)highlight();
+              }
+            }catch{
+              result.textContent=t('Check the settings and reload the current configuration.');
+              if(field.isConnected)render();
+            }finally{centreBusy=false;controls.inert=false;}
+          },180);
+        });
+        note(holder,'Kodi · '+t('Current movie'));
+      }
+      if(gain){
+        const active=info?.input&&info.active&&info.route===count;
+        text('arrangement','');
+        find('plan').innerHTML=`<div class="om-gain-stats">
+          ${stat('gpeak','Peak')}${stat('gspace','Headroom')}${stat('geffective','Applied')}</div>
+          <div id="audio-gainmeters"></div>
+          <div class="om-title"><strong>30 s</strong><small>${tr('Peak')} · RMS</small><small id="audio-gstate"></small></div>
+          <canvas id="audio-gainchart"></canvas>
+          <dl>${stat('greduction','Auto reduction')}${stat('gclips','Renderer clips')}${stat('gcorrection','DialNorm')}</dl>`;
+        text('speaker-title',t('Renderer PCM'));
+        row(p,'master','Master gain',[-24,12,.5],'dB');
+        row(p,'automatic','Auto reduction',[]);
+        if(p.automatic)row(p,'ceiling','After clipping',[-12,0,.5],'dBFS');
+        if(stereo)centre(main);
+        if(!active||info.dolby){
+          heading(main,'Dolby');
+          row(p,'dialnorm','DialNorm',[]);
+          const source=document.createElement('small');source.id='audio-gsource';main.append(source);
+          row(p,'drc','DRC',[['Off','Off'],['standard/line','Standard'],['heavy/RF','Heavy']]);
+          if(p.drc!=='Off')row(p,'weight','Intensity',[0,100,1],'%');
+        }else note(main,'No Dolby metadata');
+        if(!active||info.dolby)note(main,'DRC / DialNorm · '+t('Settings apply when the next audio stream opens.'));
+        lock();gainMeters();return;
+      }
+      if(head){
+        const room=c.source==='brir';
+        if(tab===0){
+          if(!room)row(c,'mode','Binaural',[['direct','Direct'],['cascaded','Virtual speakers']]);
+          row(c,'source','HRTF',[['saf','KEMAR'],['synthetic','Synthetic'],['sofa','SOFA',!data.sofa],['brir','BRIR',!data.brir]]);
+          if(!room&&c.source!=='sofa')row(c,'radius','Head radius',[60,120,.5],'mm');
+          row(c,'left','Left',[-24,0,.1],'dB');row(c,'right','Right',[-24,0,.1],'dB');
+          note(extras,'Local files');
+          extras.lastChild.textContent+=' · special://profile/omniphony/ · headphones.sofa · room.sofa';
+        }else if(tab===1){
+          text('speaker-title',t(room?'BRIR':'Virtual room'));
+          row(p,'lfe','LFE',[-20,15,.5],'dB');
+          if(room)row(p,'brirLevel','BRIR',[-30,6,.5],'dB',more);
+          else{
+            row(p,'air','Air absorption',[]);row(p,'equalize','Diffuse-field EQ',[]);
+            row(c,'reflections','Early reflections',[]);
+            if(c.reflections){
+              row(p,'reflectionLevel','Early reflections',[0,100,1],'%');
+              row(p,'wall','Wall cutoff',[1000,20000,100],'Hz');
+              row(p,'width','Width',[1,20,.1],'m',more);
+              row(p,'depth','Depth',[1,20,.1],'m',more);
+              row(p,'height','Height',[1,20,.1],'m',more);
+            }
+            row(c,'reverb','Reverb',[], '',more);
+            if(c.reverb){
+              row(p,'reverbLevel','Reverb',[0,100,1],'%');
+              row(p,'predelay','Pre-delay',[0,100,1],'ms',more);
+              row(c,'decay','Decay',[.1,3,.01],'s',more);
+              row(p,'low','RT60 · LF',[.25,4,.05],'×',more);
+              row(p,'high','RT60 · HF',[.25,4,.05],'×',more);
+            }
+          }
+        }else{
           row(c,'tracking','Head tracking',[['off','Off'],['nx','Waves Nx · Bluetooth',!data.tracker],
             ['sony','Sony · UDP',!data.tracker]]);
           if(c.tracking!=='off'){
-            const hint=document.createElement('p');
-            hint.textContent=t(c.tracking==='sony'?'Requires a local Sony pose sender on 127.0.0.1, port 4243.':
+            row(p,'smoothing','Smoothing',[0,99,1],'%');
+            row(p,'invert','Invert rotation',[]);
+            note(main,c.tracking==='sony'?'Requires a local Sony pose sender on 127.0.0.1, port 4243.':
               'Requires a Waves Nx tracker and Bluetooth LE.');
-            main.append(hint);
+            more.innerHTML='<div class="om-row"><span>'+tr('Head tracking')+'</span><strong id="audio-orientation"></strong></div>';
           }
+          if(room)row(p,'brirLevel','BRIR',[-30,6,.5],'dB');
         }
-        const note=document.createElement('p');note.textContent=t('Local files')+' · special://profile/omniphony/ · headphones.sofa · room.sofa';
-        extras.append(note);
-      }else{
+      }else if(stereo||tab===0){
         const sel=field('select','Channel',main);
         for(const ch of data.channels)sel.add(new Option(t(channelNames[ch]),ch));
         sel.value=channel;sel.onchange=()=>pick(sel.value);
         row(c[channel],'gain','Gain',[-24,0,.1],'dB');
         row(c[channel],'delay','Delay',[0,50,.1],'ms');
-        row(c.LFE,'cutoff','Object crossover',[0,200,1],'Hz',extras);
-        const note=document.createElement('p');
-        note.textContent=t('Speaker gains and relative delays apply to this layout across devices. Keep at least one channel at 0 ms.')+' '+t('Set 30–200 Hz to send object bass to the subwoofer, or 0 to disable. The original LFE feed is preserved.');
-        extras.append(note);
+        if(stereo){
+          row(p,'linked','Link L/R',[]);
+          centre(more);
+          note(more,'No tagged dialogue');
+        }else{
+          note(extras,'Speaker gains and relative delays apply to this layout across devices. Keep at least one channel at 0 ms.');
+          if(channel!=='LFE')position(c[channel]);
+        }
+      }else if(tab===1){
+        text('speaker-title',t('Object crossover'));
+        const on={bass:c.LFE.cutoff!==0};
+        row(on,'bass','Bass management',[],'',main,value=>{
+          for(const v of Object.values(c))v.cutoff=value?80:0;
+          touch();render();
+        });
+        if(on.bass){
+          row(p,'perSpeaker','Per speaker',[]);
+          row(p,'crossover','Filter',[['lr4','Linkwitz-Riley 4'],['fir','FIR']]);
+          if(p.crossover==='fir'){
+            row(p,'transition','Transition width',[5,200,1],'%');
+            note(main,'FIR · ~100 ms');
+          }
+          if(p.perSpeaker){
+            for(const ch of data.channels)row(c[ch],'cutoff',channelNames[ch],[30,200,1],'Hz',more);
+          }else row(c.LFE,'cutoff','Object crossover',[30,200,1],'Hz',more);
+        }
+        note(main,'Set 30–200 Hz to send object bass to the subwoofer, or 0 to disable. The original LFE feed is preserved.');
+      }else{
+        row(p,'phantom','Phantom sources',[['off','Off'],['broadband','Broadband'],['spectral','Spectral']]);
+        row(p,'surround','Surround',[['side','Side'],['back','Rear']]);
+        note(main,'Height speakers required');
+        row(p,'distance','Distance',[['none','Off'],['linear','Linear'],['quadratic','Quadratic'],['inverse-square','1 / r²']]);
+        row(p,'diffuse','Distance diffusion',[]);
+        if(p.diffuse){
+          row(p,'threshold','Threshold',[.1,10,.1],'×');
+          row(p,'curve','Curve',[.1,8,.1],'×',more);
+        }
+      }
+      function position(speaker){
+        const name=channel;
+        const preset={custom:!!speaker.xyz};
+        row(preset,'custom','Custom position',[],'',main,on=>{
+          if(on)speaker.xyz=[name==='C'?0:name[1]==='L'?-1:1,name[0]==='B'?-1:name[0]==='S'?0:1,0];
+          else delete speaker.xyz;
+          touch();render();
+        });
+        if(!speaker.xyz)return;
+        const [x,y,z]=speaker.xyz,deg=Math.PI/180;
+        const values={x,y,z,r:Math.hypot(x,y,z),az:Math.atan2(x,y)/deg,el:Math.atan2(z,Math.hypot(x,y))/deg};
+        const fmt=v=>Math.round(v*100)/100;
+        Object.keys(values).forEach(key=>values[key]=fmt(values[key]));
+        row({unit:polar?'polar':'xyz'},'unit','Position',[['polar',t('Distance')+' · °'],['xyz','X Y Z']],'',main,v=>{polar=v==='polar';render();});
+        const update=()=>{
+          const {x,y,z,r,az,el}=values;
+          speaker.xyz=polar?[r*Math.cos(el*deg)*Math.sin(az*deg),r*Math.cos(el*deg)*Math.cos(az*deg),r*Math.sin(el*deg)]:[x,y,z];
+          touch();highlight();
+        };
+        if(polar){
+          row(values,'r','Distance',[.1,15,.01],'m',more,update);
+          row(values,'az','Azimuth',[-180,180,.01],'°',more,update);
+          row(values,'el','Elevation',[-90,90,.01],'°',more,update);
+        }else for(const key of ['x','y','z'])row(values,key,key.toUpperCase(),[-15,15,.01],'m',more,update);
       }
       highlight();lock();
     }
@@ -1087,10 +1373,10 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
         for(const el of area.querySelectorAll('input,select')){
           if(!el.reportValidity())return;
         }
-        if(n!==2&&!Object.values(data.tuning.controls).some(v=>v.delay===0)){
+        if(n!==2&&n!==20&&!Object.values(data.tuning.controls).some(v=>v.delay===0)){
           result.textContent=t('Keep at least one channel at 0 ms.');return;
         }
-        if(n!==2&&Object.values(data.tuning.controls).some(v=>v.cutoff!==data.tuning.controls.LFE.cutoff||v.cutoff>0&&v.cutoff<30)){
+        if(n!==2&&n!==20&&Object.values(data.tuning.controls).some(v=>v.cutoff>0&&v.cutoff<30)){
           result.textContent=t('Set 30–200 Hz to send object bass to the subwoofer, or 0 to disable. The original LFE feed is preserved.');return;
         }
       }
@@ -1099,26 +1385,29 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
         const response=await api(save?'omniSaveTuning':'omniTuning',save?{channels:n,tuning:data.tuning}:{channels:n});
         if(!area.isConnected)return;
 
+        if(count!==n)tab=0;
         data=response;changed=false;count=n;
 
         render();
         alignment();
-        result.textContent=save?t('Settings apply when the next audio stream opens.'):'';
+        result.textContent=save&&page!==4?t('Settings apply when the next audio stream opens.'):'';
       }catch{result.textContent=t('Check the settings and reload the current configuration.');}
       finally{busy=false;lock();}
     }
     function alignment(){
       if(!info)return;
-      const actual=({6:'5.1',8:'7.1'})[info.roomChannels];
+      const actual=info.stereo?'2.0':({6:'5.1',8:'7.1'})[info.roomChannels];
       const port=info.roomDevice||'';
-      text('port',count===2?port:[port,actual].filter(Boolean).join(' · '));
+      const editing=count===2?t('Headphones'):count===20?'2.0':count===8?'7.1':'5.1';
+      text('port',page===4?editing:count===2?port:[port,actual].filter(Boolean).join(' · '));
       find('port').title=find('port').textContent;
-      show('alignment',!!count&&count!==2&&count!==info.roomChannels);
-      text('alignment',t('To use these settings, set Kodi PCM channels to {layout}.').replace('{layout}',count===8?'7.1':'5.1'));
+      show('alignment',!!count&&count!==2&&count!==(info.stereo?20:info.roomChannels));
+      text('alignment',t('To use these settings, set Kodi PCM channels to {layout}.').replace('{layout}',count===20?'2.0':count===8?'7.1':'5.1'));
     }
     return n=>{
+      if(data&&rendered!==[page,info?.serial,info?.generation,info?.stereoMix].join(':'))render();
       alignment();
-      if(layout!==n){
+      if(layout!==n||page===4&&!changed){
         layout=n;wanted=n;
       }
       if(changed){
@@ -1137,7 +1426,7 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
         if(info?.serial!==s.serial||info?.active!==s.active)clearScope();
         info=s;refreshLabels();nextStatus=performance.now()+900;
       }
-      if(page===1||page===3){
+      if(page===1||page===3||page===4||(page===0&&info.active===2&&info.tracking===2)){
         const next=await api('omniLevels');
         if(token!==epoch)return;
         if(next.serial===info.serial&&next.active===info.active&&(info.generation==null||next.generation===info.generation))updateLevels(next);
@@ -1150,7 +1439,7 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
       show('tracker',false);
       root.querySelectorAll('[data-omovie],[data-odefault],#audio-save').forEach(b=>b.disabled=true);
     }
-    if(token===epoch&&open)timer=setTimeout(()=>poll(token),page===1?80:page===3?300:900);
+    if(token===epoch&&open)timer=setTimeout(()=>poll(token),page===1?80:page===4||info?.tracking===2?125:page===3?300:900);
   }
   root.addEventListener('click',async e=>{
     const button=e.target.closest('button');

@@ -9,12 +9,14 @@
 #pragma once
 
 #include "cores/AudioEngine/Utils/AEAudioFormat.h"
+#include <memory>
 #include <stdint.h>
 
 extern "C" {
 #include <libavcodec/avcodec.h>
 }
 
+class CAEStereoTrim;
 class IAudioCallback;
 
 /**
@@ -62,6 +64,7 @@ public:
     double pts = 0;
     bool hasDownmix = false;
     double centerMixLevel = 1;
+    std::shared_ptr<CAEStereoTrim> stereoTrim;
   };
 
 public:

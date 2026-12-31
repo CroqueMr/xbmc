@@ -40,6 +40,7 @@
 #include "cores/VideoPlayer/CB1ToneCurveRuntime.h"
 #include "cores/VideoPlayer/VideoRenderers/ExternalUpscaler.h"
 #include "dialogs/OmniphonyScope.h"
+#include "cores/VideoSettings.h"
 #include "cores/VideoPlayer/OmniphonyTuning.h"
 #include "cores/VideoPlayer/OmniphonyCalibration.h"
 #include "filesystem/SpecialProtocol.h"
@@ -721,6 +722,9 @@ Json OmniStatus()
       CSettings::SETTING_AUDIOOUTPUT_CHANNELS);
   return {{"version",1}, {"ok",true}, {"serial",scene.serial}, {"active",scene.active},
           {"default",DefaultMode()}, {"requested",scene.requested}, {"reason",scene.reason},
+          {"stereo",layout == AE_CH_LAYOUT_2_0}, {"route",scene.route},
+          {"dolby",scene.dolby},{"centre",signal.centre},
+          {"stereoMix",signal.stereoMix && scene.active==SPEAKERS && scene.route==TUNING::STEREO},
           {"renderer",Version()}, {"input",signal.input}, {"output",signal.output},
           {"switchable",signal.switchable && !Busy()}, {"busy",Busy()},
           {"generation",scene.generation}, {"tracking",TrackingState(scene.serial,scene.generation)},
@@ -733,7 +737,7 @@ Json OmniStatus()
 Json OmniLevels()
 {
   using namespace KODI::AUDIO::OMNIPHONY;
-  const auto scene = Read(true);
+  const auto scene = ReadScope();
   Json objects = Json::array(), meters = Json::array();
   for (size_t i = 0; i < scene.count; ++i)
   {
@@ -747,12 +751,35 @@ Json OmniLevels()
   return {{"version",1}, {"ok",true}, {"serial",scene.serial}, {"generation",scene.generation},
           {"seq",scene.sequence}, {"active",scene.active}, {"rate",scene.rate},
           {"latency",scene.latency}, {"rms",scene.rms}, {"objects",std::move(objects)},
+          {"gain",{{"valid",scene.gainValid},{"master",scene.gain.master},{"effective",scene.effective},
+                   {"auto",scene.gain.automatic},{"ceiling",scene.gain.ceiling},{"clips",scene.clips},
+                   {"clipChannel",scene.clipChannel>=0 && unsigned(scene.clipChannel)<scene.channels ?
+                      channels.at(scene.labels[scene.clipChannel]) : ""},{"dialnorm",scene.dialnorm},
+                   {"correction",scene.correctionDb},{"drc",scene.drc},{"weight",scene.weight}}},
+          {"head",scene.head}, {"headTracked",scene.headTracked},
+          {"virtualSpeakers",scene.virtualSpeakers},
+          {"mix",scene.stereo && scene.stereo->blocks.load() ?
+                     Json::array({scene.stereo->channel[0].peak.load(),scene.stereo->channel[1].peak.load(),
+                                  scene.stereo->rms.load()}) : Json::array()},
           {"meters",std::move(meters)}, {"audible",scene.audible}};
 }
 
 Json OmniSet(const Json& request)
 {
   using namespace KODI::AUDIO::OMNIPHONY;
+  if (request.at("scope")=="centre")
+  {
+    const auto scene = Read();
+    const auto player = CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
+    if (!player || scene.active!=SPEAKERS || scene.route!=TUNING::STEREO || Busy() ||
+        request.at("serial")!=scene.serial || request.at("generation")!=scene.generation ||
+        !GetSignal(scene.serial).stereoMix)
+      return Error("stale-player");
+    auto settings = player->GetVideoSettings();
+    settings.m_CenterMixLevel = request.at("centre").get<int>();
+    player->SetVideoSettings(settings);
+    return OmniStatus();
+  }
   const int mode = request.at("mode").get<int>();
   if (request.at("scope") == "default")
   {
@@ -802,9 +829,15 @@ Json Dispatch(const Json& request)
     const auto current = tune::Load(base,n);
     if (!current.is_object())
       return Error("invalid-or-stale-tuning");
+    if (op == "omniSaveTuning")
+    {
+      const auto& p = current.at("processing");
+      KODI::AUDIO::OMNIPHONY::QueueGain(n, {current.at("revision").get<uint64_t>(),
+          p.at("master").get<float>(), p.at("ceiling").get<float>(), p.at("automatic").get<bool>()});
+    }
     return {{"ok",true},{"version",1},{"tuning",current},{"defaults",tune::Default(n)},
             {"tracker",tracker},{"sofa",tune::HasFile(base,false)},{"brir",tune::HasFile(base,true)},
-            {"channels",KODI::AUDIO::OMNIPHONY::ROOM::Names(n)}};
+            {"channels",tune::Names(n)}};
   }
   if (op == "omniRoom" || op == "omniSaveRoom")
   {

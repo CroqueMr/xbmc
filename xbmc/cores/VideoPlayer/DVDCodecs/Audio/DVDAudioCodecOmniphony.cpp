@@ -75,8 +75,13 @@ bool CDVDAudioCodecOmniphony::Open(CDVDStreamInfo& hints, CDVDCodecOptions&)
   double tailMs = 0.;
   bool requireRoom = false;
   bool flat = false;
-  const int routes = headphones ? 2 : layout >= AE_CH_LAYOUT_7_0 ? 8 : 6;
-  if (headphones || layout == AE_CH_LAYOUT_5_1 || layout == AE_CH_LAYOUT_7_1)
+  const bool stereo = !headphones && layout == AE_CH_LAYOUT_2_0;
+  const int routes = headphones ? 2 : stereo ? TUNING::STEREO : layout >= AE_CH_LAYOUT_7_0 ? 8 : 6;
+  m_live.route = routes;
+  m_live.dolby = m_raw && hints.codec != AV_CODEC_ID_DTS;
+  if (stereo)
+    m_live.stereo = std::make_shared<CAEStereoTrim>();
+  if (headphones || stereo || layout == AE_CH_LAYOUT_5_1 || layout == AE_CH_LAYOUT_7_1)
   {
     const auto values = TUNING::Load(profile, routes);
     flat = TUNING::Flat(values, routes);
@@ -84,6 +89,21 @@ bool CDVDAudioCodecOmniphony::Open(CDVDStreamInfo& hints, CDVDCodecOptions&)
     {
       if (values.at("revision")!=0)
       {
+        const auto& p = values.at("processing");
+        m_live.gain = {values["revision"].get<uint64_t>(), p["master"].get<float>(),
+                       p["ceiling"].get<float>(), p["automatic"].get<bool>()};
+        m_live.drc = p["drc"]=="heavy/RF" ? 2 : p["drc"]=="standard/line" ? 1 : 0;
+        m_live.weight = p["weight"].get<float>();
+        if (stereo)
+        {
+          for (size_t i = 0; i < 2; ++i)
+          {
+            const auto& row = values.at("controls").at(i ? "FR" : "FL");
+            auto& channel = m_live.stereo->channel[i];
+            channel.gain = std::pow(10.f, row.at("gain").get<float>() / 20.f);
+            channel.delayMs = row.at("delay").get<float>();
+          }
+        }
         if (headphones)
         {
           requireRoom = values.at("controls").at("source")=="brir";
@@ -94,7 +114,9 @@ bool CDVDAudioCodecOmniphony::Open(CDVDStreamInfo& hints, CDVDCodecOptions&)
         else
           for (const auto& channel : values.at("controls"))
             tailMs = std::max(tailMs, channel.at("delay").get<double>());
-        (headphones ? config : speakers) = TUNING::Path(profile,routes).string();
+        config = TUNING::Path(profile,routes).string();
+        if (!headphones && !stereo)
+          speakers = config;
         CLog::Log(LOGINFO, "CB1 Omniphony: configuration revision={} channels={}",
                   values.at("revision").get<uint64_t>(),routes);
       }
@@ -298,6 +320,13 @@ void CDVDAudioCodecOmniphony::NativeData(DVDAudioFrame& frame)
 
 bool CDVDAudioCodecOmniphony::AddData(const DemuxPacket& packet)
 {
+  if (!m_bypass && m_track)
+  {
+    PendingGain(m_track, m_live.route, m_pendingGain);
+    if (m_pendingGain.revision > m_live.gain.revision &&
+        m_renderer.UpdateGain(m_live.gain, m_pendingGain))
+      m_live.gain = m_pendingGain;
+  }
   if (m_slice)
     return false;
   if (m_bypass || !m_raw)
@@ -485,6 +514,7 @@ void CDVDAudioCodecOmniphony::Monitor(size_t offset, size_t frames)
   }
   if (enabled)
   {
+    m_renderer.GainMeter(m_live);
     double energy = 0;
     for (size_t f = offset; f < offset + frames; ++f)
       for (uint32_t i = 0; i < m_live.channels; ++i)
