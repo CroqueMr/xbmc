@@ -88,7 +88,13 @@ void CGUIWindowHome::Announce(ANNOUNCEMENT::AnnouncementFlag flag,
   if (message == "OnScanStarted" || message == "OnCleanStarted")
     return;
 
-  bool onUpdate = message == "OnUpdate";
+  const bool onUpdate = message == "OnUpdate";
+  // A last-played or resume write does not invalidate artwork. The directory
+  // providers still receive OnUpdate and refresh their items independently.
+  if (onUpdate && (flag & ANNOUNCEMENT::VideoLibrary) && data["playbackonly"].asBoolean() &&
+      !data.isMember("playcount"))
+    return;
+
   // always update Totals except on an OnUpdate with no playcount update
   if (!onUpdate || data.isMember("playcount"))
     ra_flag |= Totals;
