@@ -50,7 +50,10 @@
 #include "utils/SystemInfo.h"
 #include "utils/XTimeUtils.h"
 #include "utils/log.h"
+#include "windowing/GraphicContext.h"
+#include "windowing/WinSystem.h"
 
+#include <mutex>
 #include <vector>
 
 using namespace KODI;
@@ -274,6 +277,8 @@ namespace XBMCAddon
         return ret;
       }
 
+      // A skin reload can destroy the control between lookup and label evaluation.
+      std::unique_lock lock(CServiceBroker::GetWinSystem()->GetGfxContext());
       CGUIInfoManager& infoMgr = CServiceBroker::GetGUI()->GetInfoManager();
       int ret = infoMgr.TranslateString(cLine);
       //doesn't seem to be a single InfoTag?
@@ -294,6 +299,7 @@ namespace XBMCAddon
           return ret;
         }
 
+      std::unique_lock lock(CServiceBroker::GetWinSystem()->GetGfxContext());
       CGUIInfoManager& infoMgr = CServiceBroker::GetGUI()->GetInfoManager();
       int ret = infoMgr.TranslateString(infotag);
       return infoMgr.GetImage(ret, WINDOW_INVALID);
