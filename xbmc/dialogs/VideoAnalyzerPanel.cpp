@@ -1203,7 +1203,7 @@ void Panel::Audio(const KODI::AUDIO::OMNIPHONY::Snapshot& scene,
       }
     }
     const int divider = expandedHeadingX + static_cast<int>(std::ceil(heading.GetTextWidth())) + 26;
-    const auto& mode = Text(!scene.active ? 44802 : headphones ? 44821 : 44813);
+    const auto& mode = Text(!scene.active ? 44802 : scene.active == MONITOR ? 44859 : headphones ? 44821 : 44813);
     if (divider + 64 + TextWidth(mode, "CB1.InfoLead") < tabStart)
     {
       Line(divider, 30, divider, 60, grid);
@@ -1309,7 +1309,7 @@ void Panel::Audio(const KODI::AUDIO::OMNIPHONY::Snapshot& scene,
     Line(mid - 35, 120, mid - 35, bottom, 0xff26394b);
     Line(last - 35, 120, last - 35, bottom, 0xff26394b);
     section(40, head, Text(44845));
-    reading(40, 44846, StringUtils::FormatNumber(scene.gain.master), "dB", white);
+    reading(40, 44846, scene.active == MONITOR ? "—" : StringUtils::FormatNumber(scene.gain.master), "dB", white);
     reading(279, 44847, scene.gainValid ? StringUtils::FormatNumber(scene.effective) : "—",
             "dB", mint);
     Line(40, 278, mid - 70, 278, grid);
@@ -1328,7 +1328,7 @@ void Panel::Audio(const KODI::AUDIO::OMNIPHONY::Snapshot& scene,
     else
       detail(561, Text(44831), scene.correction ? Text(44856) : "—");
 
-    section(mid, head, stereo ? "PCM 2.0" : Text(44851));
+    section(mid, head, stereo ? "PCM 2.0" : Text(scene.referenceMix ? 44862 : 44851));
     const float peak = history.points.empty() ? 0.f : history.points.back().mixPeak;
     reading(mid, 44815, value(peak), "dBFS", white);
     reading(mid + 290, 44848, peak > 0 ? StringUtils::FormatNumber(-20.f * std::log10(peak)) : "—",
@@ -1380,8 +1380,11 @@ void Panel::Audio(const KODI::AUDIO::OMNIPHONY::Snapshot& scene,
     if (scene.clips && scene.clipChannel >= 0 && unsigned(scene.clipChannel)<scene.channels)
       clips += std::string(" · ") + channels[scene.labels[scene.clipChannel]];
     metric(last,width-40,516,Text(44852),clips);
-    metric(last,width-40,574,Text(44858),scene.rate ?
-        StringUtils::Format("{} Hz  ·  {:.1f} ms",scene.rate,1000.f*scene.latency/scene.rate) : "—");
+    if (scene.active == MONITOR)
+      metric(last, width - 40, 574, Text(613), scene.rate ? StringUtils::Format("{} Hz", scene.rate) : "—");
+    else
+      metric(last,width-40,574,Text(44858),scene.rate ?
+          StringUtils::Format("{} Hz  ·  {:.1f} ms",scene.rate,1000.f*scene.latency/scene.rate) : "—");
     return;
   }
   const int margin = big ? 35 : 27;
@@ -1391,7 +1394,7 @@ void Panel::Audio(const KODI::AUDIO::OMNIPHONY::Snapshot& scene,
                              scene.channels == 2 ? " 2.0" : "";
   if (big && audioView)
     section(40, head, headphones ? (scene.virtualSpeakers ? Text(44835) + " 7.1" : Text(44821)) :
-        Text(44813) + layout);
+        Text(scene.referenceMix ? 44862 : 44813) + layout);
   else
     section(big ? 40 : 393, head, Text(big && headphones ? 44835 : 44810));
   const auto& objectsLabel = ActiveObjects(count);
@@ -1445,7 +1448,7 @@ void Panel::Audio(const KODI::AUDIO::OMNIPHONY::Snapshot& scene,
   }
   const int right = big ? width - 40 : 1380;
   section(speakerX, head,
-          headphones ? Text(big ? 44836 : 44821) : Text(44813) + (big ? layout : ""));
+          headphones ? Text(big ? 44836 : 44821) : Text(scene.referenceMix ? 44862 : 44813) + (big ? layout : ""));
   LabelAt(right, head, "dBFS", muted, XBFONT_RIGHT);
   const Box meters{speakerX + 32, upper, right - 12, base};
   if (big)

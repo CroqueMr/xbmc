@@ -142,11 +142,11 @@ inline bool DecodeRequestIdentifiers(Json& request)
              request.contains("serial") && DecodeIdentifier(request["serial"]) && request["serial"]!=0 &&
              request.contains("generation") && DecodeIdentifier(request["generation"]) && request["generation"]!=0;
     if (request.size() != 5 || !request.contains("mode") || !request["mode"].is_number_integer() ||
-        request["mode"] < 0 || request["mode"] > 2 || !request.contains("scope"))
+        request["mode"] < 0 || request["mode"] > 3 || !request.contains("scope"))
       return false;
     if (request["scope"] == "default")
       return request.contains("expected") && request["expected"].is_number_integer() &&
-             request["expected"] >= 0 && request["expected"] <= 2;
+             request["expected"] >= 0 && request["expected"] <= 3;
     return request["scope"] == "movie" && request.contains("serial") &&
            DecodeIdentifier(request["serial"]) && request["serial"] != 0;
   }

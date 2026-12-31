@@ -12,7 +12,9 @@
 namespace KODI::AUDIO::OMNIPHONY
 {
 constexpr auto SETTING = "audiooutput.omniphony";
-enum Mode : int { KODI_AUDIO, SPEAKERS, BINAURAL };
+enum Mode : int { KODI_AUDIO, SPEAKERS, BINAURAL, MONITOR };
+constexpr bool Native(int mode) { return mode == KODI_AUDIO || mode == MONITOR; }
+constexpr int ModeLabel(int mode) { return mode == MONITOR ? 44859 : 44802 + mode; }
 struct GainSettings
 {
   uint64_t revision{};
@@ -28,7 +30,7 @@ struct Snapshot
   float effective{}, weight{};
   int route{}, clipChannel{-1}, dialnorm{INT32_MIN}, correctionDb{}, drc{};
   uint32_t clips{};
-  bool dolby{}, gainValid{}, headTracked{};
+  bool dolby{}, gainValid{}, headTracked{}, referenceMix{};
   std::array<float,4> head{1,0,0,0};
   int requested{}, active{};
   bool virtualSpeakers{};
@@ -67,6 +69,9 @@ int TrackingState(uint64_t serial, uint64_t generation);
 bool Recenter(uint64_t serial, uint64_t generation);
 void Fallback(uint64_t track, std::string reason);
 bool Monitoring();
+uint64_t MonitorEpoch();
+void ResetMonitor();
+void PublishMonitor(const Snapshot& frame);
 void Publish(uint64_t track, const Snapshot& frame);
 }
 #endif

@@ -348,7 +348,7 @@ void CGUIDialogAudioSettings::InitializeSettings()
     const auto scene = KODI::AUDIO::OMNIPHONY::Read();
     m_audioOwner = scene.serial;
     AddList(groupAudio, "audio.omniphony", 44805, SettingLevel::Basic, scene.active,
-            TranslatableIntegerSettingOptions{{44802, 0}, {44803, 1}, {44804, 2}}, 44805);
+            TranslatableIntegerSettingOptions{{44802, 0}, {44803, 1}, {44804, 2}, {44861, 3}}, 44805);
     AddButton(groupAudio, "audio.omniphonydefault", 44806, SettingLevel::Basic);
   }
 #endif

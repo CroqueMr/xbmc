@@ -5,7 +5,8 @@
 window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
   const t=key=>document.documentElement.lang.startsWith('fr-')&&Object.hasOwn(omniFrench,key)?
     omniFrench[key]:translate(key);
-  const modes=['Kodi','Omniphony · Speakers','Omniphony · Headphones'];
+  const modes=['Kodi','Omniphony · Speakers','Omniphony · Headphones','Omniphony Monitor'];
+  const monitorHint='Visualisation and analysis only. Kodi handles the audio.';
   const tabs=['Audio rendering','3D scene','Room correction','Diagnostics','Gain and dynamics'];
   const colours=["#69caff","#d4afff","#ffbe71","#69f4bd","#fa908d","#f1d371","#60dfeb","#99a8ff"];
   const find=id=>root.querySelector('#audio-'+id);
@@ -33,14 +34,15 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
     stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="${{
       0:'M6 4l13 8L6 20z',1:'M5 2h14v20H5z M12 6v.1 M16 14a4 4 0 1 1-8 0 4 4 0 0 1 8 0',
       2:'M3 16v-5a9 9 0 1 1 18 0v5M3 13h5v8H5a2 2 0 0 1-2-2z M21 13h-5v8h3a2 2 0 0 0 2-2z',
+      3:'M2 12h4l3-7 4 14 3-7h6',
       cube:'M2 7l10-5 10 5v10l-10 5-10-5z M2 7l10 5 10-5M12 12v10',
       heat:'M12 2C11 9 4 10 4 15a8 7 0 0 0 16 0c0-3-1-5-3-7l-2 3z',
       trail:'M2 14q4-11 9 0t9-8m-3 3 3-3 2 3', reset:'M4 10A8.3 8.3 0 1 1 6 18M4 5v5h5',
       wave:'M2 10v4m5-9v14m5-17v20m5-15v10m5-7v4', source:'M3 4h18v16H3z M6 4v16 M18 4v16 M3 9h3 M3 15h3 M18 9h3 M18 15h3',
       next:'M5 12h14m-6-6 6 6-6 6', ok:'M4 12l5 5L20 6'
     }[key]}"${key===0?' fill="currentColor"':''}/></svg>`;
-  const routeButtons=scope=>`<div class="om-seg om-modes" id="audio-${scope}" hidden>${[0,2,1].map(i=>
-    `<button data-${scope}="${i}" aria-label="${tr(modes[i])}">${icon(i)}<span>${tr(modes[i])}</span><span class="om-short">${tr(['Kodi','Speakers','Headphones'][i])}</span></button>`).join('')}</div>`;
+  const routeButtons=scope=>`<div class="om-seg om-modes" id="audio-${scope}" hidden>${[0,3,2,1].map(i=>
+    `<button data-${scope}="${i}"${i===3?' title="'+tr(monitorHint)+'"':''} aria-label="${tr(modes[i])}">${icon(i)}<span>${tr(modes[i])}</span><span class="om-short">${tr(['Kodi','Speakers','Headphones','Monitor'][i])}</span></button>`).join('')}</div>`;
   function stat(id,label){return '<div><dt>'+tr(label)+'</dt><dd id="audio-'+id+'">—</dd></div>';}
   function build(){
     const facts=(fields)=>fields.map(([id,label])=>stat(id,label)).join('');
@@ -62,6 +64,15 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
           <div><div class="om-title"><h2>${tr('Signal path')}</h2></div><div class="om-flow">
             ${['source','wave',1].map((k,i)=>`<div>${icon(k)}<span><small>${tr(['Source','Audio rendering','Output'][i])}</small><strong id="audio-step${i}">—</strong></span></div>`).join('')}
           </div></div>
+        </div>
+        <div id="audio-observation" class="om-split" hidden>
+          <div><h2 id="audio-observed"></h2>
+            <div class="om-gain-stats">${facts([['opeak','Peak'],['ospace','Headroom'],['ocorrection','DialNorm']])}</div>
+            <div id="audio-ometers"></div>
+          </div>
+          <div><div class="om-title"><strong>30 s</strong><small>${tr('Peak')} · RMS</small></div>
+            <canvas id="audio-ochart"></canvas>
+          </div>
         </div>
         <div id="audio-tuning" hidden></div>
         <div id="audio-tracker" hidden><span id="audio-pose" role="status"></span>
@@ -97,7 +108,7 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
           </div>
         </div>
         <div class="om-right">
-          <div class="om-title"><h2>${tr('PCM output')}</h2><small id="audio-format"></small></div>
+          <div class="om-title"><h2 id="audio-scenemix"></h2><small id="audio-format"></small></div>
           <div class="om-master"><div>${tr('Master')}<strong id="audio-peak"></strong></div><div id="audio-master"></div></div>
           <div class="om-title"><b id="audio-channels"></b><small>dBFS</small></div>
           <div id="audio-meters"></div>
@@ -283,7 +294,8 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
     const output=settings.output(a);
     const fallback=!!(a.busy||a.reason||playing&&!a.switchable);
     text('scope',t(playing?'For this movie':'Default audio renderer'));
-    text('why',fallback?caption():playing?t('Default')+' · '+t(modes[a.default]):t('Nothing playing'));
+    const monitor=current===3;
+    text('why',monitor?t(monitorHint):fallback?caption():playing?t('Default')+' · '+t(modes[a.default]):t('Nothing playing'));
     text('route',playing?[a.input,output].filter(Boolean).join('   ›   '):t('Nothing playing'));
     show('route',page!==0);
     show('save',playing&&page===0);
@@ -300,14 +312,15 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
     save.disabled=pending||a.busy||!playing||a.active!==a.requested||saved;
     for(const id of ['source','codec','track','step0'])text(id,a.input||'—');
     for(const id of ['device','stream','step2'])text(id,output||'—');
-    for(const id of ['renderer','actual','step1'])text(id,playing?t(modes[a.active]):'—');
+    for(const id of ['renderer','actual','step1'])text(id,playing?t(modes[monitor?0:a.active]):'—');
     text('sink',playing?[t(modes[a.active]),output].filter(Boolean).join(' · '):'—');
     text('fx',a.active===1?t(a.room?'On':'Off'):'—');
-    const edit=(page===0||page===4)&&current!==0;
-    find('render').querySelector('.om-choice').hidden=page===4&&current!==0;
-    show('kodi',current===0&&page===0);
+    const edit=(page===0||page===4)&&(current===1||current===2);
+    find('render').querySelector('.om-choice').hidden=page===4&&edit;
+    show('observation',page===4&&monitor);
+    show('kodi',!edit&&page===0);
     show('tuning',edit);
-    syncOutput(page===0&&!current);
+    syncOutput(page===0&&!edit);
     if(edit)syncLayout(current===2?2:a.stereo?20:(a.renderChannels===8||a.roomChannels===8?8:6));
     show('tracker',a.active===2&&!!a.tracking);
     const pose=['','Waiting for head movement','Head tracking active','Head tracking signal lost'];
@@ -321,7 +334,7 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
     find('recenter').disabled=pending||a.busy||a.tracking!==2;
     text('version',a.renderer);
     text('wanted',t(modes[a.requested]));
-    text('reason',caption());
+    text('reason',monitor?t(monitorHint):caption());
     window.CB1Correction?.update?.(a,page===2);
   }
   function updateLevels(next){
@@ -366,7 +379,7 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
   function displayLevels(){
     const valid=record.length>0;
     const rate=valid?fmt(frame.rate/1000)+' kHz':'—';
-    const delay=valid?(1000*frame.latency/frame.rate).toFixed(2)+' ms':'—';
+    const delay=valid&&frame.active!==3?(1000*frame.latency/frame.rate).toFixed(2)+' ms':'—';
     const n=valid?frame.meters.length:0;
     const layout=n===2?'2.0':n===6?'5.1':n===8?'7.1':n?String(n):'';
     const peak=record.at(-1)?.peak;
@@ -385,6 +398,16 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
     meters('objects',active,valid?(frame.objects.length?'No active objects':'Channel-based audio'):'');
     meters('meters',valid?frame.meters:[],'');
     meters('master',valid?[{channel:'Master',peak}]:[],'');
+    const mix=frame?.referenceMix?'Reference mix':'PCM output';
+    text('scenemix',frame?.active===3&&!valid?'Omniphony Monitor':t(mix));
+    if(page===4&&info?.active===3){
+      const gain=frame?.gain;
+      text('observed',valid?t(mix):t('Waiting for audio'));
+      text('opeak',valid?db(peak)+' dBFS':'—');
+      text('ospace',valid&&peak>0?(-20*Math.log10(peak)).toFixed(1)+' dB':'—');
+      text('ocorrection',valid&&gain&&gain.dialnorm!==-2147483648?gain.correction+' dB':'—');
+      meters('ometers',valid?frame.meters:[],'');
+    }
     text('channels',t(frame?.active===2?'Headphone output':'Speakers'));
     text('peak',valid?db(peak)+' dBFS':'—');
     text('rms',valid?db(frame.rms)+' dBFS':'—');
@@ -442,7 +465,8 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
     if(!open)return;
     if(page===1)drawRoom();
     if(page===3)drawHistory();
-    if(page===4&&find('gainchart'))gainMeters();
+    if(page===4&&info?.active===3)drawHistory('ochart',gainHistory,30000);
+    else if(page===4&&find('gainchart'))gainMeters();
     const heading=find('heading');
     if(heading){
       const tracked=trackedHead();

@@ -1123,9 +1123,17 @@ body.editing #studio-shell #main{height:100%}
 :is(#omniphony .om-tabs,#editor .tabs,#editor .scope-tabs) button:enabled:hover:not([aria-pressed=true],[aria-selected=true]){color:var(--text)}
 #omniphony .om-choice{padding-block:clamp(12px,2.1dvh,25px);border-bottom:1px solid var(--line)}
 #omniphony .om-choice small{display:block;margin-top:3px}
-#omniphony .om-modes{width:clamp(620px,54%,960px)}
+#omniphony .om-modes{width:clamp(740px,65%,1080px);max-width:100%}
 #omniphony .om-modes button{min-height:42px;font-size:15px;white-space:nowrap;flex:1 1 auto}
-#omniphony .om-modes button:first-child{min-width:22%}
+#omniphony .om-modes button:first-child{min-width:12%}
+@media(max-width:1300px){
+  #omniphony .om-modes button>span:first-of-type{display:none}
+  #omniphony .om-modes .om-short{display:inline}
+}
+@media(max-width:680px){
+  #omniphony .om-modes:not([hidden]){display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  #omniphony .om-modes button{white-space:normal;overflow-wrap:anywhere}
+}
 #omniphony .om-split{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:var(--om-gap);row-gap:24px;padding-top:clamp(14px,2.7dvh,32px)}
 #omniphony .om-split .om-title{margin-bottom:8px}
 #omniphony .om-path{
@@ -1441,12 +1449,12 @@ body.editing #studio-shell #main{height:100%}
 #omniphony .om-gain-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:18px 0}
 #omniphony .om-gain-stats dt{color:var(--muted);font-size:14px;overflow-wrap:anywhere}
 #omniphony .om-gain-stats dd{margin:5px 0;color:var(--hi);font-size:clamp(16px,1.35vw,25px)}
-#audio-gainchart{width:100%;height:clamp(150px,22dvh,270px);display:block}
-#audio-gainmeters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 24px;margin-bottom:16px}
+#audio-gainchart,#audio-ochart{width:100%;height:clamp(150px,22dvh,270px);display:block}
+#audio-gainmeters,#audio-ometers{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 24px;margin-bottom:16px}
 #omniphony #audio-plan dl>div{display:flex;justify-content:space-between;gap:14px;margin:12px 0}
 #omniphony #audio-plan dl dd{margin:0}
 #omniphony #audio-tuning .om-speaker:is(:focus-visible,:hover) rect{stroke:var(--hi);stroke-width:3}
 @media(max-width:600px){
-  #audio-gainmeters{grid-template-columns:1fr}
+  #audio-gainmeters,#audio-ometers{grid-template-columns:1fr}
   #omniphony .om-gain-stats{grid-template-columns:1fr 1fr}
 }

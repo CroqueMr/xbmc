@@ -27,6 +27,18 @@ int g_route{};
 uint64_t g_track{}, g_generation{}, g_lastSegment{};
 std::atomic<int> g_pending{-1};
 std::atomic<int64_t> g_monitorUntil{0};
+std::atomic<uint64_t> g_monitorEpoch{0};
+
+// Native playback keeps its decoder and sink when the observer changes.
+void SetNativeMode(int mode)
+{
+  const auto serial = g_state.serial;
+  g_state = {};
+  g_state.serial = serial;
+  g_state.active = g_state.requested = mode;
+  g_state.generation = ++g_generation;
+  g_monitorEpoch.store(mode == MONITOR ? g_generation : 0);
+}
 int64_t Now()
 {
   using namespace std::chrono;
@@ -130,12 +142,13 @@ std::string SpeakerDevice(int channels)
 
 int DefaultMode()
 {
-  return std::clamp(CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(SETTING), 0, 2);
+  const int mode = CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(SETTING);
+  return mode >= KODI_AUDIO && mode <= MONITOR ? mode : KODI_AUDIO;
 }
 
 bool SaveDefault(int mode)
 {
-  if (Busy() || mode < 0 || mode > 2 || (mode != 0 && !Library().Compatible()))
+  if (Busy() || mode < 0 || mode > MONITOR || (mode != 0 && !Library().Compatible()))
     return false;
   auto s = CServiceBroker::GetSettingsComponent()->GetSettings();
   const int old = s->GetInt(SETTING);
@@ -154,13 +167,20 @@ bool SaveDefault(int mode)
 bool Choose(int mode, uint64_t serial)
 {
   const auto app = CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
-  if (mode < 0 || mode > 2 || !app || !serial || app->PlaybackOpenSerial() != serial ||
+  if (mode < 0 || mode > MONITOR || !app || !serial || app->PlaybackOpenSerial() != serial ||
       !app->IsPlayingVideo() || !app->HasAudio() || app->IsInMenu() || !app->CanSeek() ||
       (mode != 0 && !Library().Compatible()))
     return false;
   std::lock_guard lock(g_mutex);
   if (serial != g_state.serial)
     return false;
+  if (g_pending.load() < 0 && Native(mode) && Native(g_state.active) &&
+      g_state.active == g_state.requested && g_state.generation)
+  {
+    if (mode != g_state.active)
+      SetNativeMode(mode);
+    return true;
+  }
   g_pending.store(mode);
   return true;
 }
@@ -175,6 +195,7 @@ void Begin(uint64_t serial)
   g_state = {};
   g_state.serial = serial;
   g_state.requested = selected;
+  g_monitorEpoch.store(0);
   g_pending.store(-1);
 }
 
@@ -187,6 +208,7 @@ void End(uint64_t serial)
     g_state = {};
     g_pending.store(-1);
     g_monitorUntil.store(0);
+    g_monitorEpoch.store(0);
   }
 }
 
@@ -227,9 +249,11 @@ int TakeChange(uint64_t serial)
 bool ApplyChange(uint64_t serial, int mode)
 {
   std::lock_guard lock(g_mutex);
-  if (!serial || serial != g_state.serial || mode < KODI_AUDIO || mode > BINAURAL)
+  if (!serial || serial != g_state.serial || mode < KODI_AUDIO || mode > MONITOR)
     return false;
   g_state.requested = mode;
+  if (g_state.active == MONITOR)
+    g_monitorEpoch.store(mode == MONITOR ? g_state.generation : 0);
   return true;
 }
 
@@ -241,15 +265,49 @@ int Requested()
 
 Snapshot Read(bool monitor)
 {
-  if (monitor)
-    g_monitorUntil.store(Now() + 1500);
   std::lock_guard lock(g_mutex);
+  if (monitor)
+  {
+    const auto now = Now();
+    if (g_monitorUntil.exchange(now + 1500) <= now && g_state.active == MONITOR &&
+        g_state.requested == MONITOR)
+      SetNativeMode(MONITOR);
+  }
   return g_state;
 }
 
 bool Monitoring()
 {
   return Now() < g_monitorUntil.load();
+}
+
+uint64_t MonitorEpoch()
+{
+  const auto epoch = g_monitorEpoch.load();
+  return epoch && Monitoring() ? epoch : 0;
+}
+
+void ResetMonitor()
+{
+  if (g_monitorEpoch.load())
+  {
+    std::lock_guard lock(g_mutex);
+    if (g_state.active == MONITOR && g_state.requested == MONITOR)
+      SetNativeMode(MONITOR);
+  }
+}
+
+void PublishMonitor(const Snapshot& frame)
+{
+  std::unique_lock lock(g_mutex, std::try_to_lock);
+  if (!lock || !frame.generation || frame.generation != MonitorEpoch())
+    return;
+  const auto serial = g_state.serial;
+  const auto sequence = g_state.sequence;
+  g_state = frame;
+  g_state.serial = serial;
+  g_state.active = g_state.requested = MONITOR;
+  g_state.sequence = sequence + 1;
 }
 
 int TrackingState(uint64_t serial, uint64_t generation)
@@ -314,6 +372,9 @@ uint64_t OpenTrack(int mode, std::string reason, const Tracker& tracker, bool un
   g_state.requested = requested;
   g_state.generation = ++g_generation;
   g_lastSegment = 0;
+  if (mode == KODI_AUDIO && requested == MONITOR && reason.empty())
+    mode = MONITOR;
+  g_monitorEpoch.store(mode == MONITOR ? g_generation : 0);
   g_state.active = mode;
   g_tracking = tracker;
   g_trackerUnavailable = unavailable;
@@ -326,6 +387,7 @@ void Fallback(uint64_t track, std::string reason)
   std::lock_guard lock(g_mutex);
   if (track != g_track)
     return;
+  g_monitorEpoch.store(0);
   const auto serial = g_state.serial;
   const int requested = g_state.requested;
   g_state = {};
