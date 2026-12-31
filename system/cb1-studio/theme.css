@@ -13,7 +13,7 @@
   --back:linear-gradient(156deg,#0a1c34,#07142a 26%,#040e21 53%,#020918 87%);
 }
 :root[data-palette=Altair] {
-  --nav:#111d2e;--bg:#040a14;--bar:#0a1525;--panel:#0c192c;--active:#332d26;--focus:#4d402d;--surface-top:#192f4e;
+  --nav:#111d2e;--bg:#040a14;--bar:#0a1525;--panel:#0c192c;--active:#152842;--focus:#293f5f;--surface-top:#192f4e;
   --text:#d5deea;--muted:#aab8ca;--green:#d9b778;--scope-input:#b7d6f5;--track:var(--green);--filter-rail-color:#d9b778aa;--dtm:#ebc887;
   --back:linear-gradient(156deg,#0e1e33,#0a1525 26%,#070f1c 53%,#040a14 87%);
 }
@@ -43,6 +43,7 @@
   color:var(--text);background:var(--bg);
   scrollbar-color:color-mix(in srgb,var(--muted) 45%,transparent) transparent;
 }
+:root[data-palette=Altair] {--highlight:color-mix(in srgb,#b7d6f5 10%,transparent)}
 :root[data-palette=Ink] {--primary-hover:#d3e6fb}
 option,optgroup {color:var(--text);background:var(--panel)}
 ::selection {background:var(--focus);color:var(--text)}

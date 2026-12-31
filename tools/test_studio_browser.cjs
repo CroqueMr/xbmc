@@ -341,7 +341,7 @@ test('Studio and Remote follow the Kodi palette without mouse highlights on Stud
   const cases = [
     ['Vert', '#72e79d', '#72e79d', '#344655'],
     ['Ink', '#e4e9f1', '#8aaaca', '#29435f'],
-    ['Altair', '#d9b778', '#d9b778', '#4d402d'],
+    ['Altair', '#d9b778', '#d9b778', '#293f5f'],
     ['Frost', '#71e7d2', '#8cb4e1', '#234969'],
     ['Boreal', '#65e8c9', '#65e8c9', '#114d49']
   ];
