@@ -20,6 +20,7 @@
 #include <atomic>
 #include <chrono>
 #include <memory>
+#include <mutex>
 #include <set>
 #include <string>
 #include <vector>
@@ -267,6 +268,10 @@ private:
   std::chrono::milliseconds ScanOldestCache();
   bool CleanAllUnusedImagesJob(CGUIDialogProgress* progress);
 
+  // A queued, pausable job can outlive the profile which scheduled it.
+  std::mutex m_cleanerMutex;
+  unsigned int m_cleanerGeneration{0};
+  bool m_cleanerEnabled{false};
   std::atomic_flag m_cleaningInProgress;
   CTimer m_cleanTimer;
   CCriticalSection m_databaseSection;

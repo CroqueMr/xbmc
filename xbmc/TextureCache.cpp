@@ -68,7 +68,11 @@ void CTextureCache::CCachingQueue::OnJobComplete(unsigned int jobID, bool succes
 
 void CTextureCache::Initialize()
 {
-  m_cleanTimer.Start(60s);
+  {
+    std::unique_lock lock(m_cleanerMutex);
+    m_cleanerEnabled = true;
+    m_cleanTimer.Start(60s);
+  }
   std::unique_lock lock(m_databaseSection);
   if (!m_database.IsOpen())
     m_database.Open();
@@ -76,6 +80,14 @@ void CTextureCache::Initialize()
 
 void CTextureCache::Deinitialize()
 {
+  {
+    // CancelJobs drops callbacks but does not wait for a running cleaner.
+    // Drain only the active scan, before closing its databases. A job that
+    // has not started yet will see the generation change and simply return.
+    std::unique_lock lock(m_cleanerMutex);
+    m_cleanerEnabled = false;
+    ++m_cleanerGeneration;
+  }
   m_cleanTimer.Stop(true);
   m_cachingQueue.CancelJobs();
   CancelJobs();
@@ -484,6 +496,10 @@ bool CTextureCache::CleanAllUnusedImagesJob(CGUIDialogProgress* progress)
 
 void CTextureCache::CleanTimer()
 {
+  std::unique_lock lock(m_cleanerMutex);
+  if (!m_cleanerEnabled)
+    return;
+
   if (IsSleeping())
   {
     CLog::LogF(LOGDEBUG, "Texture cleanup postponed. System is sleeping.");
@@ -491,10 +507,22 @@ void CTextureCache::CleanTimer()
     return;
   }
 
+  const auto generation = m_cleanerGeneration;
+  lock.unlock();
   Submit(
-      [this]()
+      [this, generation]()
       {
-        auto next = m_cleaningInProgress.test_and_set() ? 1h : ScanOldestCache();
+        std::unique_lock guard(m_cleanerMutex);
+        if (!m_cleanerEnabled || m_cleanerGeneration != generation)
+          return;
+
+        if (m_cleaningInProgress.test_and_set())
+        {
+          m_cleanTimer.Start(1h);
+          return;
+        }
+
+        const auto next = ScanOldestCache();
         m_cleaningInProgress.clear();
         m_cleanTimer.Start(next);
       });
