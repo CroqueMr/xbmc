@@ -764,7 +764,7 @@ Json OmniLevels()
                       channels.at(scene.labels[scene.clipChannel]) : ""},{"dialnorm",scene.dialnorm},
                    {"correction",scene.correctionDb},{"drc",scene.drc},{"weight",scene.weight}}},
           {"head",scene.head}, {"headTracked",scene.headTracked},
-          {"virtualSpeakers",scene.virtualSpeakers},
+          {"virtualSpeakers",scene.active == BINAURAL && scene.room}, {"brir",scene.brir},
           {"geometry",scene.room ? TUNING::Geometry(*scene.room, true) : Json{}},
           {"mix",scene.stereo && scene.stereo->blocks.load() ?
                      Json::array({scene.stereo->channel[0].peak.load(),scene.stereo->channel[1].peak.load(),

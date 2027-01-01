@@ -1243,6 +1243,8 @@ body.editing #studio-shell #main{height:100%}
 #omniphony #audio-room-preview:active{cursor:grabbing}
 #omniphony .om-room-fields{display:grid;gap:15px;align-content:center}
 #omniphony .om-room-fields div{display:grid;gap:7px;grid-template-columns:repeat(3,minmax(0,1fr))}
+#omniphony .om-room-fields .om-footprint{display:flex;align-items:center;justify-content:space-between}
+#omniphony .om-footprint .om-seg{display:flex;gap:2px;white-space:nowrap}
 #omniphony .om-room-fields label{display:grid;min-width:0;gap:6px;color:var(--muted);font-size:14px}
 #omniphony .om-room-fields :is(input,select){width:100%;color:var(--text)}
 #omniphony .om-room-fields input[type=number]{padding:6px 5px 6px 10px;text-align:left}

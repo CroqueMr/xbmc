@@ -34,7 +34,7 @@ struct Snapshot
   bool dolby{}, gainValid{}, headTracked{}, referenceMix{};
   std::array<float,4> head{1,0,0,0};
   int requested{}, active{};
-  bool virtualSpeakers{};
+  bool brir{};
   uint32_t rate{}, latency{}, channels{}, count{}, audible{};
   std::array<OrenderObject,128> objects{};
   std::shared_ptr<const SceneLayout> room;

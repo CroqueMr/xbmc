@@ -52,10 +52,20 @@ int main()
       assert(Geometry(*scene,true).at("models") == reference.at("models"));
     }
     auto headset = Default(2);
+    assert(headset.at("controls").at("mode") == "direct");
     headset["room"] = room;
-    assert(!config(headset, 2).contains("speakers"));
+    assert(config(headset, 2) == config(Default(2), 2));
     headset["controls"]["mode"] = "cascaded";
     assert(config(headset, 2).at("speakers").size() == layout.speakers.size());
+
+    headset["controls"]["source"] = "brir";
+    const auto measured = config(headset, 2);
+    assert(measured.at("render").at("binaural").at("brir_sofa_path") == "/tmp/omniphony/room.sofa");
+    assert(!measured.contains("speakers"));
+    headset.erase("room");
+    assert(config(headset, 2) == measured);
+    headset["controls"]["mode"] = "direct";
+    assert(!Compile(headset, "/tmp", 2).is_object());
 
     for (const int n : {STEREO, 6, 8})
     {

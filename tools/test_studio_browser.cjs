@@ -454,6 +454,17 @@ test('Omniphony edits the reference room, keeps the physical output locked and r
   assert.equal(reference.room.positions.TFL[2],3);
   assert.equal(await page.locator('#audio-scale').innerText().then(s=>s.includes('7.1.4')),true);
   await page.click('#audio-reference');
+  await page.click('[data-footprint="6,6"]');
+  assert.equal(await page.inputValue('[data-size="0"]'),'6');
+  assert.equal(await page.inputValue('[data-size="1"]'),'6');
+  await page.click('[data-footprint="5,8"]');
+  assert.equal(await page.inputValue('[data-size="0"]'),'5');
+  assert.equal(await page.inputValue('[data-size="1"]'),'8');
+  assert.equal(await page.inputValue('[data-size="2"]'),'3');
+  assert.equal(await page.inputValue('#audio-room-preset'),'7.1.4');
+  await page.fill('[data-size="1"]','10');
+  await page.keyboard.press('Tab');
+  assert.equal(await page.locator('[data-footprint][aria-pressed=true]').count(),0);
   await page.click('#audio-room-reset');
   await page.click('#audio-room-cancel');
   assert.equal(writes,2);
@@ -469,6 +480,70 @@ test('Omniphony edits the reference room, keeps the physical output locked and r
   assert.equal(await page.inputValue('#audio-room-preset'),'7.1.4');
   assert.equal(await page.inputValue('[data-size="0"]'),'8');
   assert.equal(writes,2);
+});
+
+test('Headphones keep the saved virtual room out of Direct and measured BRIR playback', async t => {
+  const {page} = await fixture(t, {omniphony:true});
+  const state = {serial:'7',generation:'1',active:2,default:0,route:2,input:'TrueHD',output:'PCM 2.0'};
+  const controls = {mode:'direct',source:'saf',radius:87.5,left:0,right:0,tracking:'off',reverb:false,reflections:false};
+  const room = {layout:'3.0',size:[6,6,3],positions:{L:[-2,2,1.12],R:[2,2,1.12],C:[0,2,1.12]}};
+  let seq=0, brir=true, saved={controls,processing:{},room};
+  await page.route(studio+'api', route => {
+    const {op,tuning} = route.request().postDataJSON();
+    const reply = data => route.fulfill({json:{ok:true,version:1,...state,...data}});
+    if(op==='omniStatus')return reply({});
+    if(op==='omniTuning'||op==='omniSaveTuning'){
+      if(tuning)saved=tuning;
+      return reply({tuning:saved,channels:[],brir});
+    }
+    if(op==='omniLevels')return reply({seq:++seq,rate:48000,brir:true,virtualSpeakers:false,
+      meters:[{channel:'L',peak:.1},{channel:'R',peak:.2}],objects:[],audible:0,rms:.1});
+    return route.fallback();
+  });
+  await page.goto(studio);
+  await page.click('#studio-navigation');
+  await page.click('[data-page=omniphony]');
+  const source='#audio-tuning select:has(option[value=brir])';
+  const mode='#audio-tuning select:has(option[value=cascaded])';
+  const plan=async count=>{
+    assert.equal(await page.locator('#audio-plan [data-speaker]').count(),count);
+    assert.equal(await page.isVisible('#audio-edit-layout'),count!==0);
+    assert.equal(await page.isVisible('#audio-selection'),count!==0);
+    if(!count)assert.deepEqual(await page.locator('#audio-plan text').allTextContents().then(a=>a.slice(-2)),['L','R']);
+  };
+  await page.waitForSelector(mode);
+  assert.equal(await page.inputValue(mode),'direct');
+  await plan(0);
+  await page.selectOption(source,'brir');
+  await plan(0);
+  assert.match(await page.innerText('#audio-arrangement'),/BRIR/);
+  await page.selectOption(source,'saf');
+  assert.equal(await page.inputValue(mode),'direct');
+  await page.selectOption(mode,'cascaded');
+  await plan(3);
+  await page.selectOption(source,'brir');
+  await plan(0);
+  await page.selectOption(source,'saf');
+  await plan(3);
+  await page.selectOption(source,'brir');
+  await page.click('#audio-apply');
+  await page.waitForSelector('#audio-apply',{state:'hidden'});
+  assert.deepEqual(saved.room,room);
+  assert.equal(saved.controls.source,'brir');
+  await page.click('[data-otab="1"]');
+  await page.waitForFunction(()=>document.querySelector('#audio-layout').textContent==='BRIR');
+  assert.ok(await page.isHidden('#audio-keys span:first-child'));
+
+  brir=false;
+  await page.reload();
+  await page.click('#studio-navigation');
+  await page.click('[data-page=omniphony]');
+  await page.waitForSelector(source);
+  await plan(0);
+  assert.match(await page.innerText('#audio-arrangement'),/Unavailable/);
+  await page.selectOption(source,'saf');
+  assert.equal(await page.inputValue(mode),'direct');
+  assert.ok(await page.isEnabled('#audio-apply'));
 });
 
 test('Omniphony zooms the scene, resumes orbit after a pinch and resets the camera', async t => {

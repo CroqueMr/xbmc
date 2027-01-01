@@ -1059,7 +1059,7 @@ struct Room
       cone(0, -7, 2.2f);
       cone(0, 5, 6.2f);
     }
-    const int side = box.x < 0 ? -1 : 1;
+    const int side = box.label == 1 || (box.label != 0 && box.x < 0) ? -1 : 1;
     panel.LabelAt(p.x + side * (w + 14), p.y, KODI::AUDIO::OMNIPHONY::channels[box.label],
                   white, side < 0 ? XBFONT_RIGHT : 0, "CB1.InfoCaption");
   }
@@ -1087,22 +1087,22 @@ struct Room
     Stroke(at(0, -180), at(0, 185), 0x98c2e3, .45f, 3);
     for (int i = 0; i < 3; ++i)
       Stroke(at(-96, -205 + i), at(96, -205 + i), muted, .9f);
-    const bool direct = scene.active == BINAURAL && !scene.virtualSpeakers;
+    const bool ears = scene.active == BINAURAL && !scene.room;
     // The headphone meters are stereo, not per-virtual-speaker measurements.
-    const bool virtualBus = scene.active == BINAURAL && scene.virtualSpeakers;
+    const bool virtualBus = scene.active == BINAURAL && scene.room;
     const auto end = scene.labels.begin() + scene.channels;
     for (size_t i=0; i<geometry.speakers.size(); ++i)
     {
       const auto speaker = At(i);
       const auto found = std::find(scene.labels.begin(), end, speaker.label);
-      if (!virtualBus && found == end)
+      if ((ears && speaker.label > 1) || (!virtualBus && found == end))
         continue;
       const float level = virtualBus ? 0.f :
           1.f + Level(scene.levels[found - scene.labels.begin()]) / 60.f;
-      const auto p = direct ? at(speaker.label == 0 ? -164 : 164, 0) : at(speaker.x, speaker.y);
+      const auto p = ears ? at(speaker.label == 0 ? -164 : 164, 0) : at(speaker.x, speaker.y);
       if (speaker.label != 3)
         Stroke(at(0, 0), p, accent, .18f + .38f * level, 4);
-      if (direct)
+      if (ears)
       {
         Dot(p, 26, accent, .3f + .6f * level);
         Dot(p, 24, 0x112235);
@@ -1134,7 +1134,7 @@ struct Room
     {
       // The binaural renderer uses the 7.1 layout before the stereo output stage.
       // Direct HRTF rendering skips that stage entirely.
-      if (scene.active == BINAURAL ? !scene.virtualSpeakers :
+      if (scene.active == BINAURAL ? !scene.room :
           std::find(scene.labels.begin(), end, geometry.speakers[i].label) == end)
         continue;
       const auto p = At(i).anchor;
@@ -1217,7 +1217,7 @@ void Panel::Audio(const KODI::AUDIO::OMNIPHONY::Snapshot& scene,
     int tabStart = width / 2;
     if (scene.active)
     {
-      const std::array<unsigned, 3> views{44810, headphones && !scene.virtualSpeakers ? 44836u : 44839u, 44844};
+      const std::array<unsigned, 3> views{44810, headphones && !scene.room ? 44836u : 44839u, 44844};
       int span = 200;
       for (const auto id : views)
         span = std::max(span, TextWidth(Text(id), "CB1.AnalyzerTab") + 32);
@@ -1437,11 +1437,16 @@ void Panel::Audio(const KODI::AUDIO::OMNIPHONY::Snapshot& scene,
   Line(speakerX - margin, head - 22, speakerX - margin, big ? 380 : bottom, grid);
   const std::string layout = scene.room && !headphones ? " " + std::string(geometry.name) : scene.channels == 8 ? " 7.1" : scene.channels == 6 ? " 5.1" :
                              scene.channels == 2 ? " 2.0" : "";
-  if (big && audioView)
-    section(40, head, headphones ? (scene.virtualSpeakers ? Text(44835) + " " + std::string(geometry.name) : Text(44821)) :
-        Text(scene.referenceMix ? 44862 : 44813) + layout);
+  if (big && headphones)
+  {
+    const auto title = scene.room ? Text(44835) + " " + std::string(geometry.name)
+                                  : Text(44821) + (scene.brir ? " · BRIR" : " · Direct");
+    section(40, head, title);
+  }
+  else if (big && audioView)
+    section(40, head, Text(scene.referenceMix ? 44862 : 44813) + layout);
   else
-    section(big ? 40 : 393, head, Text(big && headphones ? 44835 : 44810));
+    section(big ? 40 : 393, head, Text(44810));
   const auto& objectsLabel = ActiveObjects(count);
   if (big)
     LabelAt(objX - 69, head, std::to_string(count) + " " + objectsLabel, accent, XBFONT_RIGHT,
