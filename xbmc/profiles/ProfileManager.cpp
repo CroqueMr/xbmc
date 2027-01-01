@@ -274,6 +274,11 @@ void CProfileManager::PrepareLoadProfile(unsigned int profileIndex)
 
 bool CProfileManager::LoadProfile(unsigned int index)
 {
+  return SwitchProfile(index, INVALID_PROFILE_ID);
+}
+
+bool CProfileManager::SwitchProfile(unsigned int index, int removingId)
+{
   std::unique_lock lock(m_critical);
 
   // check if the index is valid or not
@@ -286,6 +291,7 @@ bool CProfileManager::LoadProfile(unsigned int index)
   // The application thread serializes profile changes. Let the outgoing
   // service, JSON-RPC and texture workers finish reading the old profile
   // before we join them. Do not publish the new profile until they exit.
+  const unsigned int outgoing = m_currentProfile;
   const int targetId = m_profiles[index].getId();
   const bool saveSkin = !m_previousProfileLoadedForLogin;
   lock.unlock();
@@ -297,6 +303,7 @@ bool CProfileManager::LoadProfile(unsigned int index)
     if (pWindow)
       pWindow->ResetControlStates();
 
+    m_previousProfileLoadedForLogin = false;
     UpdateCurrentProfileDate();
     FinalizeLoadProfile();
 
@@ -322,7 +329,9 @@ bool CProfileManager::LoadProfile(unsigned int index)
   CServiceBroker::GetDatabaseManager().Deinitialize();
 
   lock.lock();
-  if (index >= m_profiles.size() || m_profiles[index].getId() != targetId)
+  if (index >= m_profiles.size() || m_profiles[index].getId() != targetId ||
+      (removingId != INVALID_PROFILE_ID &&
+       (outgoing >= m_profiles.size() || m_profiles[outgoing].getId() != removingId)))
   {
     CLog::LogF(LOGERROR, "Target profile changed during shutdown");
     return false;
@@ -349,6 +358,9 @@ bool CProfileManager::LoadProfile(unsigned int index)
               m_profiles.at(index).getName());
     return false;
   }
+  if (removingId != INVALID_PROFILE_ID)
+    EraseProfile(outgoing);
+
   // Depends on database initialization, order matters.
   CServiceBroker::GetTextureCache()->Initialize();
   CServiceBroker::GetInputManager().LoadKeymaps();
@@ -530,19 +542,31 @@ bool CProfileManager::DeleteProfile(unsigned int index)
   if (index >= m_profiles.size() || m_profiles[index].getId() != deletingId)
     return false;
 
-  // Readers must still resolve the outgoing profile until its services
-  // have stopped. Erasing it first could point them at the next user.
+  // The outgoing entry must survive until its readers stop, but must be
+  // removed before starting network and service workers as the master.
   if (index == m_currentProfile)
   {
     lock.unlock();
-    if (!LoadProfile(MASTER_PROFILE_ID))
+    if (!SwitchProfile(MASTER_PROFILE_ID, deletingId))
       return false;
     m_settings->Save();
-    lock.lock();
-    if (index >= m_profiles.size() || m_profiles[index].getId() != deletingId)
-      return false;
+  }
+  else
+  {
+    EraseProfile(index);
+    lock.unlock();
   }
 
+  if (!Save())
+    return false;
+  if (deleteFiles)
+    CFileUtils::DeleteItem(item);
+
+  return true;
+}
+
+void CProfileManager::EraseProfile(unsigned int index)
+{
   // Keep auto-login and last-used indices consistent with the vector after
   // the erase, regardless of which profile is being removed.
   if (static_cast<int>(index) == m_autoLoginProfile)
@@ -563,11 +587,6 @@ bool CProfileManager::DeleteProfile(unsigned int index)
     // shifted down, so keep it pointing at the same profile.
     SetCurrentProfileId(m_currentProfile - 1);
   }
-
-  if (deleteFiles)
-    CFileUtils::DeleteItem(item);
-
-  return Save();
 }
 
 void CProfileManager::CreateProfileFolders()
@@ -596,6 +615,18 @@ const CProfile& CProfileManager::GetMasterProfile() const
 
   CLog::Log(LOGERROR, "{}: master profile doesn't exist", __FUNCTION__);
   return EmptyProfile;
+}
+
+std::vector<CProfile> CProfileManager::GetProfilesSnapshot() const
+{
+  std::unique_lock lock(m_critical);
+  return m_profiles;
+}
+
+CProfile CProfileManager::GetCurrentProfileSnapshot() const
+{
+  std::unique_lock lock(m_critical);
+  return GetCurrentProfile();
 }
 
 const CProfile& CProfileManager::GetCurrentProfile() const

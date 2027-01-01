@@ -390,8 +390,13 @@ void CApplicationMessageHandling::OnApplicationMessage(MESSAGING::ThreadMessage*
     {
       const int profile = pMsg->param1;
       if (profile > INVALID_PROFILE_ID)
-        CServiceBroker::GetSettingsComponent()->GetProfileManager()->LoadProfile(
-            static_cast<unsigned int>(profile));
+      {
+        const auto manager = CServiceBroker::GetSettingsComponent()->GetProfileManager();
+        const auto* target = manager->GetProfile(profile);
+        // A queued request must not open a different account after a deletion.
+        if (target && (pMsg->param2 == INVALID_PROFILE_ID || pMsg->param2 == target->getId()))
+          manager->LoadProfile(static_cast<unsigned int>(profile));
+      }
     }
 
     break;

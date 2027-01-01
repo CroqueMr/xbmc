@@ -16,7 +16,10 @@
 #include "profiles/ProfileManager.h"
 #include "settings/SettingsComponent.h"
 #include "utils/Digest.h"
+#include "utils/StringUtils.h"
 #include "utils/Variant.h"
+
+#include <algorithm>
 
 using namespace JSONRPC;
 using KODI::UTILITY::CDigest;
@@ -27,11 +30,11 @@ JSONRPC_STATUS CProfilesOperations::GetProfiles(const std::string &method, ITran
 
   CFileItemList listItems;
 
-  for (unsigned int i = 0; i < profileManager->GetNumberOfProfiles(); ++i)
+  const auto profiles = profileManager->GetProfilesSnapshot();
+  for (const CProfile& profile : profiles)
   {
-    const CProfile *profile = profileManager->GetProfile(i);
-    CFileItemPtr item(new CFileItem(profile->getName()));
-    item->SetArt("thumb", profile->getThumb());
+    CFileItemPtr item(new CFileItem(profile.getName()));
+    item->SetArt("thumb", profile.getThumb());
     listItems.Add(item);
   }
 
@@ -45,13 +48,8 @@ JSONRPC_STATUS CProfilesOperations::GetProfiles(const std::string &method, ITran
       for (CVariant::iterator_array profileiter = result["profiles"].begin_array(); profileiter != result["profiles"].end_array(); ++profileiter)
       {
         std::string profilename = (*profileiter)["label"].asString();
-        int index = profileManager->GetProfileIndex(profilename);
-        const CProfile *profile = profileManager->GetProfile(index);
-        LockMode locktype = LockMode::UNKNOWN;
-        if (index == 0)
-          locktype = profileManager->GetMasterProfile().getLockMode();
-        else
-          locktype = profile->getLockMode();
+        const auto it = std::ranges::find(profiles, profilename, &CProfile::getName);
+        const auto locktype = it != profiles.end() ? it->getLockMode() : LockMode::UNKNOWN;
         (*profileiter)["lockmode"] = static_cast<int>(locktype);
       }
       break;
@@ -64,7 +62,7 @@ JSONRPC_STATUS CProfilesOperations::GetCurrentProfile(const std::string &method,
 {
   const std::shared_ptr<CProfileManager> profileManager = CServiceBroker::GetSettingsComponent()->GetProfileManager();
 
-  const CProfile& currentProfile = profileManager->GetCurrentProfile();
+  const CProfile currentProfile = profileManager->GetCurrentProfileSnapshot();
   CVariant profileVariant = CVariant(CVariant::VariantTypeObject);
   profileVariant["label"] = currentProfile.getName();
   for (CVariant::const_iterator_array propertyiter = parameterObject["properties"].begin_array(); propertyiter != parameterObject["properties"].end_array(); ++propertyiter)
@@ -88,16 +86,14 @@ JSONRPC_STATUS CProfilesOperations::LoadProfile(const std::string &method, ITran
   const std::shared_ptr<CProfileManager> profileManager = CServiceBroker::GetSettingsComponent()->GetProfileManager();
 
   std::string profilename = parameterObject["profile"].asString();
-  int index = profileManager->GetProfileIndex(profilename);
-
-  if (index <= INVALID_PROFILE_ID)
+  const auto profiles = profileManager->GetProfilesSnapshot();
+  const auto profile = std::ranges::find_if(
+      profiles, [&profilename](const CProfile& p)
+      { return StringUtils::EqualsNoCase(p.getName(), profilename); });
+  if (profile == profiles.end())
     return InvalidParams;
 
-  // get the profile
-  const CProfile *profile = profileManager->GetProfile(index);
-  if (profile == NULL)
-    return InvalidParams;
-
+  const int index = static_cast<int>(profile - profiles.begin());
   bool bPrompt = parameterObject["prompt"].asBoolean();
   bool bCanceled = false;
   bool bLoadProfile = false;
@@ -129,7 +125,7 @@ JSONRPC_STATUS CProfilesOperations::LoadProfile(const std::string &method, ITran
 
   if (bLoadProfile)
   {
-    CServiceBroker::GetAppMessenger()->PostMsg(TMSG_LOADPROFILE, index);
+    CServiceBroker::GetAppMessenger()->PostMsg(TMSG_LOADPROFILE, index, profile->getId());
     return ACK;
   }
   return InvalidParams;
