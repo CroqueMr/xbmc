@@ -41,6 +41,8 @@ public:
 
 #ifdef HAVE_DVBRIDGE
   const std::string& GetCB1Palette() const { return m_cb1Palette; }
+  const std::string& GetCB1PlayerPanel() const { return m_cb1PlayerPanel; }
+  bool HasCB1WindowBorders() const { return m_cb1WindowBorders; }
 #endif
 
   /*! \brief Load a colors list from a XML file
@@ -60,5 +62,7 @@ protected:
   std::map<std::string, KODI::UTILS::COLOR::Color> m_colors;
 #ifdef HAVE_DVBRIDGE
   std::string m_cb1Palette{"Ink"};
+  std::string m_cb1PlayerPanel{"Ink/cb1-switch-flat.png"};
+  bool m_cb1WindowBorders{false};
 #endif
 };

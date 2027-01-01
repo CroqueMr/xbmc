@@ -66,6 +66,8 @@ public:
 
   // based on grouplist orientation pick one value as minSize;
   void SetMinSize(float minWidth, float minHeight);
+  // Keep data providers running without reserving space for an empty row.
+  void SetCollapseDisabled(bool value) { m_collapseDisabled = value; }
   void SetMeasureButtons(bool enabled) { m_measureButtons = enabled; }
   // shut up warning about hiding an overloaded virtual function
   using CGUIControlGroup::GetFirstFocusableControl;
@@ -139,6 +141,8 @@ protected:
   std::optional<int> m_lastPageControlSize;
   std::optional<int> m_lastPageControlTotalSize;
 
+  bool InLayout(const CGUIControl* control) const;
+  bool m_collapseDisabled{false};
   bool m_measureButtons{false};
   bool m_useControlPositions;
   ORIENTATION m_orientation;

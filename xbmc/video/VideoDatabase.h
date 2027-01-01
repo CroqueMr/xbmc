@@ -209,10 +209,14 @@ public:
    \param count The playcount to set.
    \param date The date the file was last viewed (does not denote the video was watched to completion).
    If empty we use current datetime (if count > 0) or never viewed (if count = 0).
+   \param playbackOnly True only when the player writes its last played position.
    \return on success, the new last played time set, invalid datetime otherwise.
    \sa GetPlayCount, IncrementPlayCount, UpdateLastPlayed
    */
-  CDateTime SetPlayCount(const CFileItem& item, int count, const CDateTime& date = CDateTime());
+  CDateTime SetPlayCount(const CFileItem& item,
+                         int count,
+                         const CDateTime& date = CDateTime(),
+                         bool playbackOnly = false);
 
   /*! \brief Increment the playcount of an item
    Increments the playcount and updates the last played date

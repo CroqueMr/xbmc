@@ -71,6 +71,10 @@ public:
     */
   const CProfile& GetCurrentProfile() const;
 
+  // RPC work may outlive deletion or addition of a profile on the UI thread.
+  std::vector<CProfile> GetProfilesSnapshot() const;
+  CProfile GetCurrentProfileSnapshot() const;
+
   /*! \brief Retrieve the profile from an index
     \param unsigned index of the profile to retrieve
     \return const pointer to the profile, NULL if the index is invalid
@@ -197,6 +201,9 @@ private:
     */
   void SetCurrentProfileId(unsigned int profileId);
 
+  bool SwitchProfile(unsigned int index, int removingId);
+  void AppendProfile(const CProfile& profile);
+  void EraseProfile(unsigned int index);
   void PrepareLoadProfile(unsigned int profileIndex);
   void FinalizeLoadProfile();
 

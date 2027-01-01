@@ -12,6 +12,7 @@
 #include "addons/Addon.h"
 #include "addons/Skin.h"
 #include "addons/addoninfo/AddonInfo.h"
+#include "messaging/ApplicationMessenger.h"
 #include "resources/LocalizeStrings.h"
 #include "resources/ResourcesComponent.h"
 #include "settings/SettingAddon.h"
@@ -29,6 +30,26 @@
 #include "utils/Variant.h"
 
 using namespace JSONRPC;
+
+namespace
+{
+template<typename F>
+JSONRPC_STATUS ApplySettingChange(const CSetting& setting, F change)
+{
+  const auto& id = setting.GetId();
+  if (id != CSettings::SETTING_LOCALE_LANGUAGE && id != CSettings::SETTING_LOCALE_COUNTRY)
+    return change();
+
+  // Both setters replace the locale used by the GUI. Dispatch before taking the
+  // setting's write lock, and complete the change before replying to the client.
+  JSONRPC_STATUS status = InternalError;
+  auto apply = [&] { status = change(); };
+  KODI::MESSAGING::ThreadMessageCallback callback{
+      [](void* data) { (*static_cast<decltype(apply)*>(data))(); }, &apply};
+  CServiceBroker::GetAppMessenger()->SendMsg(TMSG_CALLBACK, 0, 0, &callback);
+  return status;
+}
+} // namespace
 
 JSONRPC_STATUS CSettingsOperations::GetSections(const std::string &method, ITransportLayer *transport, IClient *client, const CVariant &parameterObject, CVariant &result)
 {
@@ -280,8 +301,10 @@ JSONRPC_STATUS CSettingsOperations::SetSettingValue(const std::string &method, I
     if (!value.isString())
       return InvalidParams;
 
-    result = std::static_pointer_cast<CSettingString>(setting)->SetValue(value.asString());
-    break;
+    return ApplySettingChange(*setting, [&] {
+      result = std::static_pointer_cast<CSettingString>(setting)->SetValue(value.asString());
+      return OK;
+    });
 
   case SettingType::List:
   {
@@ -321,16 +344,16 @@ JSONRPC_STATUS CSettingsOperations::ResetSettingValue(const std::string &method,
   case SettingType::Number:
   case SettingType::String:
   case SettingType::List:
-    setting->Reset();
-    break;
+    return ApplySettingChange(*setting, [&] {
+      setting->Reset();
+      return ACK;
+    });
 
   case SettingType::Unknown:
   case SettingType::Action:
   default:
     return InvalidParams;
   }
-
-  return ACK;
 }
 
 SettingLevel CSettingsOperations::ParseSettingLevel(const std::string &strLevel)

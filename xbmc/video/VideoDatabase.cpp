@@ -6730,7 +6730,10 @@ void CVideoDatabase::UpdateFanart(const CFileItem& item, VideoDbContentType type
   }
 }
 
-CDateTime CVideoDatabase::SetPlayCount(const CFileItem& item, int count, const CDateTime& date)
+CDateTime CVideoDatabase::SetPlayCount(const CFileItem& item,
+                                      int count,
+                                      const CDateTime& date,
+                                      bool playbackOnly)
 {
   int id{-1};
   if (item.HasProperty("original_listitem_url") &&
@@ -6781,6 +6784,8 @@ CDateTime CVideoDatabase::SetPlayCount(const CFileItem& item, int count, const C
       // Only provide the "playcount" value if it has actually changed
       if (item.GetVideoInfoTag()->GetPlayCount() != count)
         data["playcount"] = count;
+      if (playbackOnly)
+        data["playbackonly"] = true;
       CServiceBroker::GetAnnouncementManager()->Announce(ANNOUNCEMENT::VideoLibrary, "OnUpdate",
                                                          std::make_shared<CFileItem>(item), data);
     }
@@ -6797,12 +6802,12 @@ CDateTime CVideoDatabase::SetPlayCount(const CFileItem& item, int count, const C
 
 CDateTime CVideoDatabase::IncrementPlayCount(const CFileItem& item)
 {
-  return SetPlayCount(item, GetPlayCount(item) + 1);
+  return SetPlayCount(item, GetPlayCount(item) + 1, CDateTime{}, true);
 }
 
 CDateTime CVideoDatabase::UpdateLastPlayed(const CFileItem& item)
 {
-  return SetPlayCount(item, GetPlayCount(item), CDateTime::GetCurrentDateTime());
+  return SetPlayCount(item, GetPlayCount(item), CDateTime::GetCurrentDateTime(), true);
 }
 
 void CVideoDatabase::UpdateMovieTitle(int idMovie,

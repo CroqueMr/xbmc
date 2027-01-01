@@ -59,6 +59,7 @@ void CApplicationSettingsHandling::RegisterSettings()
                                           CSettings::SETTING_LOOKANDFEEL_SKINTHEME,
                                           CSettings::SETTING_LOOKANDFEEL_SKINCOLORS,
                                           CSettings::SETTING_CB1_PALETTE,
+                                          CSettings::SETTING_CB1_WINDOW_BORDERS,
                                           CSettings::SETTING_LOOKANDFEEL_SKINZOOM,
                                           CSettings::SETTING_MUSICPLAYER_REPLAYGAINPREAMP,
                                           CSettings::SETTING_MUSICPLAYER_REPLAYGAINNOGAINPREAMP,

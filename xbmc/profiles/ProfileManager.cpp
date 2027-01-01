@@ -58,6 +58,7 @@
 #include "weather/WeatherManager.h" //! @todo Remove me
 
 #include <algorithm>
+#include <filesystem>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -163,7 +164,9 @@ bool CProfileManager::Load()
         {
           CProfile profile(defaultDir);
           profile.Load(pProfile, GetNextProfileId());
-          AddProfile(profile);
+          // Don't save a partial account list during startup. SetCurrentProfileId
+          // persists any migrated IDs once the whole document has been read.
+          AppendProfile(profile);
 
           pProfile = pProfile->NextSiblingElement(XML_PROFILE);
         }
@@ -238,7 +241,33 @@ bool CProfileManager::Save() const
   for (const auto& profile : m_profiles)
     profile.Save(pRoot);
 
-  // save the file
+#if defined(TARGET_LINUX)
+  // Other services read the account list during a profile change. On local
+  // storage replace the whole document, never truncate the live file.
+  const std::filesystem::path path{CSpecialProtocol::TranslatePath(file)};
+  if (path.is_absolute())
+  {
+    std::error_code ec;
+    const auto current = std::filesystem::symlink_status(path, ec);
+    if (std::filesystem::is_regular_file(current) ||
+        current.type() == std::filesystem::file_type::not_found)
+    {
+      const auto pending = file + "." + StringUtils::CreateUUID();
+      if (xmlDoc.SaveFile(pending))
+      {
+        ec.clear();
+        if (std::filesystem::is_regular_file(current))
+          std::filesystem::permissions(CSpecialProtocol::TranslatePath(pending),
+                                       current.permissions(), ec);
+        if (!ec && CFile::Rename(pending, file))
+          return true;
+      }
+      CFile::Delete(pending);
+      return false;
+    }
+  }
+#endif
+  // Preserve Kodi's VFS behaviour for linked and non-local profile files.
   return xmlDoc.SaveFile(file);
 }
 
@@ -274,6 +303,11 @@ void CProfileManager::PrepareLoadProfile(unsigned int profileIndex)
 
 bool CProfileManager::LoadProfile(unsigned int index)
 {
+  return SwitchProfile(index, INVALID_PROFILE_ID);
+}
+
+bool CProfileManager::SwitchProfile(unsigned int index, int removingId)
+{
   std::unique_lock lock(m_critical);
 
   // check if the index is valid or not
@@ -283,6 +317,13 @@ bool CProfileManager::LoadProfile(unsigned int index)
     return false;
   }
 
+  // The application thread serializes profile changes. Let the outgoing
+  // service, JSON-RPC and texture workers finish reading the old profile
+  // before we join them. Do not publish the new profile until they exit.
+  const unsigned int outgoing = m_currentProfile;
+  const int targetId = m_profiles[index].getId();
+  const bool saveSkin = !m_previousProfileLoadedForLogin;
+  lock.unlock();
   PrepareLoadProfile(index);
 
   if (index == MASTER_PROFILE_ID && IsMasterProfile())
@@ -291,6 +332,7 @@ bool CProfileManager::LoadProfile(unsigned int index)
     if (pWindow)
       pWindow->ResetControlStates();
 
+    m_previousProfileLoadedForLogin = false;
     UpdateCurrentProfileDate();
     FinalizeLoadProfile();
 
@@ -300,7 +342,7 @@ bool CProfileManager::LoadProfile(unsigned int index)
   // save any settings of the currently used skin but only if the (master)
   // profile hasn't just been loaded as a temporary profile for login
   auto skin = CServiceBroker::GetGUI()->GetSkinInfo();
-  if (skin && !m_previousProfileLoadedForLogin)
+  if (skin && saveSkin)
     skin->SaveSettings();
 
   // @todo: why is m_settings not used here?
@@ -314,6 +356,15 @@ bool CProfileManager::LoadProfile(unsigned int index)
 
   // Reset database manager state once database users are stopped (ex. texture cache)
   CServiceBroker::GetDatabaseManager().Deinitialize();
+
+  lock.lock();
+  if (index >= m_profiles.size() || m_profiles[index].getId() != targetId ||
+      (removingId != INVALID_PROFILE_ID &&
+       (outgoing >= m_profiles.size() || m_profiles[outgoing].getId() != removingId)))
+  {
+    CLog::LogF(LOGERROR, "Target profile changed during shutdown");
+    return false;
+  }
 
   SetCurrentProfileId(index);
   m_previousProfileLoadedForLogin = false;
@@ -336,6 +387,9 @@ bool CProfileManager::LoadProfile(unsigned int index)
               m_profiles.at(index).getName());
     return false;
   }
+  if (removingId != INVALID_PROFILE_ID)
+    EraseProfile(outgoing);
+
   // Depends on database initialization, order matters.
   CServiceBroker::GetTextureCache()->Initialize();
   CServiceBroker::GetInputManager().LoadKeymaps();
@@ -380,6 +434,7 @@ bool CProfileManager::LoadProfile(unsigned int index)
   UpdateCurrentProfileDate();
   FinalizeLoadProfile();
 
+  lock.lock();
   m_profileLoadedForLogin = false;
 
   return true;
@@ -490,7 +545,7 @@ bool CProfileManager::DeleteProfile(unsigned int index)
 {
   std::unique_lock lock(m_critical);
   const CProfile* profile = GetProfile(index);
-  if (!profile)
+  if (!profile || index == MASTER_PROFILE_ID)
   {
     CLog::LogF(LOGERROR, "Profile not deleted. Invalid profile id {}", index);
     return false;
@@ -509,8 +564,38 @@ bool CProfileManager::DeleteProfile(unsigned int index)
   // Doing it after a profile switch can prevent the confirmation dialog
   // from ever being shown (the old profile's windows are already gone).
   CGUIComponent* gui = CServiceBroker::GetGUI();
+  const int deletingId = m_profiles[index].getId();
+  lock.unlock();
   const bool deleteFiles = gui && gui->ConfirmDelete(item->GetPath());
+  lock.lock();
+  if (index >= m_profiles.size() || m_profiles[index].getId() != deletingId)
+    return false;
 
+  // The outgoing entry must survive until its readers stop, but must be
+  // removed before starting network and service workers as the master.
+  if (index == m_currentProfile)
+  {
+    lock.unlock();
+    if (!SwitchProfile(MASTER_PROFILE_ID, deletingId))
+      return false;
+    m_settings->Save();
+  }
+  else
+  {
+    EraseProfile(index);
+    lock.unlock();
+  }
+
+  if (!Save())
+    return false;
+  if (deleteFiles)
+    CFileUtils::DeleteItem(item);
+
+  return true;
+}
+
+void CProfileManager::EraseProfile(unsigned int index)
+{
   // Keep auto-login and last-used indices consistent with the vector after
   // the erase, regardless of which profile is being removed.
   if (static_cast<int>(index) == m_autoLoginProfile)
@@ -523,28 +608,14 @@ bool CProfileManager::DeleteProfile(unsigned int index)
   else if (index < m_lastUsedProfile)
     --m_lastUsedProfile;
 
-  const bool deletingCurrentProfile = (index == m_currentProfile);
-
   m_profiles.erase(m_profiles.begin() + index);
 
-  if (deletingCurrentProfile)
-  {
-    // Switch away from the deleted profile - this also releases open
-    // database and texture-cache handles so the folder can be removed.
-    LoadProfile(MASTER_PROFILE_ID);
-    m_settings->Save();
-  }
-  else if (index < m_currentProfile)
+  if (index < m_currentProfile)
   {
     // A profile before the current one was removed; the current index
     // shifted down, so keep it pointing at the same profile.
     SetCurrentProfileId(m_currentProfile - 1);
   }
-
-  if (deleteFiles)
-    CFileUtils::DeleteItem(item);
-
-  return Save();
 }
 
 void CProfileManager::CreateProfileFolders()
@@ -573,6 +644,18 @@ const CProfile& CProfileManager::GetMasterProfile() const
 
   CLog::Log(LOGERROR, "{}: master profile doesn't exist", __FUNCTION__);
   return EmptyProfile;
+}
+
+std::vector<CProfile> CProfileManager::GetProfilesSnapshot() const
+{
+  std::unique_lock lock(m_critical);
+  return m_profiles;
+}
+
+CProfile CProfileManager::GetCurrentProfileSnapshot() const
+{
+  std::unique_lock lock(m_critical);
+  return GetCurrentProfile();
 }
 
 const CProfile& CProfileManager::GetCurrentProfile() const
@@ -617,15 +700,16 @@ int CProfileManager::GetProfileIndex(const std::string &name) const
 
 void CProfileManager::AddProfile(const CProfile &profile)
 {
-  {
-    std::unique_lock lock(m_critical);
-    // data integrity check - covers off migration from old profiles.xml,
-    // incrementing of the m_nextIdProfile,and bad data coming in
-    m_nextProfileId = std::max(m_nextProfileId, profile.getId() + 1);
-
-    m_profiles.push_back(profile);
-  }
+  std::unique_lock lock(m_critical);
+  AppendProfile(profile);
   Save();
+}
+
+void CProfileManager::AppendProfile(const CProfile& profile)
+{
+  // Also migrate IDs when reading a profile list saved by an older version.
+  m_nextProfileId = std::max(m_nextProfileId, profile.getId() + 1);
+  m_profiles.push_back(profile);
 }
 
 void CProfileManager::UpdateCurrentProfileDate()
@@ -649,7 +733,14 @@ void CProfileManager::LoadMasterProfileForLogin()
     // determines that the (master) profile has only been loaded for login
     m_profileLoadedForLogin = true;
 
-    LoadProfile(MASTER_PROFILE_ID);
+    lock.unlock();
+    const bool loaded = LoadProfile(MASTER_PROFILE_ID);
+    lock.lock();
+    if (!loaded)
+    {
+      m_profileLoadedForLogin = false;
+      return;
+    }
 
     // remember that the (master) profile has only been loaded for login
     m_previousProfileLoadedForLogin = true;

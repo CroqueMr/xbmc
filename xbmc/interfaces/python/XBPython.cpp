@@ -162,9 +162,17 @@ void XBPython::Announce(ANNOUNCEMENT::AnnouncementFlag flag,
       OnDPMSActivated();
   }
 
+  CVariant publicData;
+  const CVariant* event = &data;
+  if ((flag & ANNOUNCEMENT::VideoLibrary) && message == "OnUpdate" && data.isMember("playbackonly"))
+  {
+    publicData = data;
+    publicData.erase("playbackonly");
+    event = &publicData;
+  }
   std::string jsonData;
   if (CJSONVariantWriter::Write(
-          data, jsonData,
+          *event, jsonData,
           CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_jsonOutputCompact))
     OnNotification(sender,
                    std::string(ANNOUNCEMENT::AnnouncementFlagToString(flag)) + "." +

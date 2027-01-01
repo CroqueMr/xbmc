@@ -33,6 +33,7 @@ public:
   static constexpr auto SETTING_LOOKANDFEEL_SKINSETTINGS = "lookandfeel.skinsettings";
   static constexpr auto SETTING_LOOKANDFEEL_SKINTHEME = "lookandfeel.skintheme";
   static constexpr auto SETTING_CB1_PALETTE = "cb1.palette";
+  static constexpr auto SETTING_CB1_WINDOW_BORDERS = "cb1.windowborders";
   static constexpr auto SETTING_LOOKANDFEEL_SKINCOLORS = "lookandfeel.skincolors";
   static constexpr auto SETTING_LOOKANDFEEL_FONT = "lookandfeel.font";
   static constexpr auto SETTING_LOOKANDFEEL_SKINZOOM = "lookandfeel.skinzoom";

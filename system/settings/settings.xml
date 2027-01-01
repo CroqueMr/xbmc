@@ -814,6 +814,64 @@
           </options></constraints>
           <control type="list" format="string" />
         </setting>
+        <setting id="cb1.windowborders" type="integer" label="44374" help="44375">
+          <requirement>HAVE_DVBRIDGE</requirement>
+          <level>0</level><default>2</default>
+          <constraints><options>
+            <option label="106">0</option>
+            <option label="107">2</option>
+            <option label="44376">1</option>
+          </options></constraints>
+          <control type="list" format="string" />
+        </setting>
+        <setting id="cb1.studiopalette" type="integer" label="44388" help="42753">
+          <requirement>HAVE_DVBRIDGE</requirement>
+          <level>3</level><default>-1</default>
+          <constraints><options>
+            <option label="44384">-1</option>
+            <option label="42755">1</option>
+            <option label="42754">0</option>
+            <option label="42756">2</option>
+            <option label="42757">3</option>
+            <option label="42758">4</option>
+          </options></constraints>
+          <control type="list" format="string" />
+        </setting>
+        <setting id="cb1.studiowindowborders" type="integer" label="44389" help="44375">
+          <requirement>HAVE_DVBRIDGE</requirement>
+          <level>3</level><default>2</default>
+          <constraints><options>
+            <option label="44384">-1</option>
+            <option label="106">0</option>
+            <option label="107">2</option>
+            <option label="44376">1</option>
+          </options></constraints>
+          <control type="list" format="string" />
+        </setting>
+        <setting id="cb1.mediapalette" type="integer" label="44390" help="42753">
+          <requirement>HAVE_DVBRIDGE</requirement>
+          <level>3</level><default>-1</default>
+          <constraints><options>
+            <option label="44384">-1</option>
+            <option label="42755">1</option>
+            <option label="42754">0</option>
+            <option label="42756">2</option>
+            <option label="42757">3</option>
+            <option label="42758">4</option>
+          </options></constraints>
+          <control type="list" format="string" />
+        </setting>
+        <setting id="cb1.mediawindowborders" type="integer" label="44391" help="44375">
+          <requirement>HAVE_DVBRIDGE</requirement>
+          <level>3</level><default>2</default>
+          <constraints><options>
+            <option label="44384">-1</option>
+            <option label="106">0</option>
+            <option label="107">2</option>
+            <option label="44376">1</option>
+          </options></constraints>
+          <control type="list" format="string" />
+        </setting>
         <setting id="dvbridge.studiolocal" type="boolean">
           <requirement><and><condition>HAVE_DVBRIDGE</condition><condition>HAS_WEB_SERVER</condition></and></requirement>
           <level>4</level><default>false</default>

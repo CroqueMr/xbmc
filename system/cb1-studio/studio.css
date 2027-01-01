@@ -59,9 +59,10 @@ nav button[aria-current] { background:var(--active); color:var(--green); font-we
 .side-info .muted { font-size:.9rem; display:block; margin:4px 0 10px; }
 .side-info strong { display:block; margin:6px 0; }
 .switch-row { display:flex; justify-content:space-between; align-items:center; gap:10px; }
-input.switch { appearance:none; height:21px; width:35px; border-radius:13px; background:var(--active); border:1px solid var(--outline); position:relative; cursor:pointer; margin:0; }
+input.switch { appearance:none; height:21px; width:35px; border-radius:13px; background:var(--bg); border:1px solid var(--outline); position:relative; cursor:pointer; margin:0; }
 input.switch::after { content:""; position:absolute; width:15px; height:15px; left:2px; top:2px; background:var(--muted); border-radius:50%; }
-input.switch:checked::after { left:16px; background:var(--green); }
+input.switch:checked { background:var(--track,var(--green)); border-color:transparent; }
+input.switch:checked::after { left:16px; background:var(--bar); }
 main { min-width:0; padding:32px 26px 40px 24px; }
 .page { display:grid; gap:18px; }
 .page-heading { display:flex; align-items:center; justify-content:space-between; gap:16px; margin-bottom:18px; }

@@ -35,6 +35,8 @@ namespace JSONRPC
       root["method"] = namespaceMethod;
 
       root["params"]["data"] = data;
+      if ((flag & ANNOUNCEMENT::VideoLibrary) && method == "OnUpdate" && data.isMember("playbackonly"))
+        root["params"]["data"].erase("playbackonly");
       root["params"]["sender"] = sender;
 
       std::string str;

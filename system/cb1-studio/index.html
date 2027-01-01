@@ -80,6 +80,7 @@
       <label class="switch-row"><strong id="enabled-text">Unavailable</strong><input id="enabled" class="switch" type="checkbox" aria-label="Enable processing profiles" disabled></label>
     </div>
     <div class="studio-account">
+      <button type="button" class="text-button" id="appearance-button" aria-haspopup="dialog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18Z" fill="currentColor"/></svg> Appearance</button>
       <div class="studio-language"><select id="studio-language" aria-label="Language"></select></div>
       <button id="sign-out" type="button" class="text-button" hidden>Sign out</button>
     </div>
@@ -422,6 +423,7 @@
             <p id="build-name" class="system-build-name"></p>
             <dl class="build-details" id="build-details"></dl>
             <p id="build-status" class="muted" role="status"></p>
+            <p class="muted" dir="ltr">Charles de Bourqueney (CroqueMr)</p>
             <a href="https://github.com/CroqueMr/libreelec-CB1" target="_blank" rel="noopener noreferrer">LibreELEC CB1 on GitHub ↗</a>
           </section>
           <section class="panel system-restart">
@@ -464,6 +466,15 @@
 <div id="setting-info-popover" popover="auto" role="dialog" aria-labelledby="setting-info-title"><div class="panel-heading"><h3 id="setting-info-title"></h3><button id="setting-info-close" aria-label="Close information">×</button></div><div id="setting-info-body"></div></div>
 <dialog id="dialog" aria-labelledby="dialog-title"><div class="panel-heading"><h2 id="dialog-title"></h2><button id="dialog-close" class="text-button" aria-label="Close dialog">×</button></div><div id="dialog-body"></div><div class="dialog-actions"><button id="dialog-cancel">Cancel</button><button class="primary" id="dialog-confirm">Confirm</button></div></dialog>
 
+<dialog id="app-appearance" aria-labelledby="appearance-heading">
+  <form method="dialog"><h2 id="appearance-heading">Appearance</h2><button aria-label="Close dialog" class="text-button">×</button></form>
+  <p>Only on this device</p>
+  <div id="studio-swatches"></div>
+  <label>Window borders<select id="studio-borders">
+    <option value="">Follow Kodi</option><option value="0">No</option>
+    <option value="2">Yes</option><option value="1">Playback panels only</option>
+  </select></label>
+</dialog>
 <dialog id="release-notes-dialog" aria-labelledby="release-notes-title">
   <header class="panel-heading"><h2 id="release-notes-title"></h2>
     <form method="dialog"><button type="submit" class="text-button" aria-label="Close dialog" autofocus>×</button></form></header>

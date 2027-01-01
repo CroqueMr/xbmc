@@ -48,6 +48,7 @@ CGUIControlGroupList::CGUIControlGroupList(const CGUIControlGroupList& other)
     m_focusedPosition(other.m_focusedPosition),
     m_totalSize(other.m_totalSize),
     m_scroller(other.m_scroller),
+    m_collapseDisabled(other.m_collapseDisabled),
     m_measureButtons(other.m_measureButtons),
     m_useControlPositions(other.m_useControlPositions),
     m_orientation(other.m_orientation),
@@ -74,7 +75,7 @@ void CGUIControlGroupList::Process(unsigned int currentTime, CDirtyRegionList &d
     control->UpdateVisibility(nullptr);
     GUIPROFILER_VISIBILITY_END(control);
     // Size both the text and shadow rows before their first centring pass.
-    if (m_measureButtons && control->IsVisible())
+    if (m_measureButtons && InLayout(control))
     {
       if (auto* button = dynamic_cast<CGUIButtonControl*>(control); button && button->m_minWidth &&
           !button->m_label.GetTextWidth())
@@ -122,7 +123,7 @@ void CGUIControlGroupList::Process(unsigned int currentTime, CDirtyRegionList &d
       CServiceBroker::GetWinSystem()->GetGfxContext().SetOrigin(m_posX + pos - m_scroller.GetValue(), m_posY);
     control->DoProcess(currentTime, dirtyregions);
 
-    if (control->IsVisible())
+    if (InLayout(control))
     {
       if (IsControlOnScreen(pos, control))
       {
@@ -150,6 +151,8 @@ void CGUIControlGroupList::Render()
     // note we render all controls, even if they're offscreen, as then they'll be updated
     // with respect to animations
     CGUIControl *control = *it;
+    if (m_collapseDisabled && control->IsDisabled())
+      continue;
     if (m_renderFocusedLast && control->HasFocus())
     {
       focusedControl = control;
@@ -163,7 +166,7 @@ void CGUIControlGroupList::Render()
         CServiceBroker::GetWinSystem()->GetGfxContext().SetOrigin(m_posX + pos - m_scroller.GetValue(), m_posY);
       control->DoRender();
     }
-    if (control->IsVisible())
+    if (InLayout(control))
       pos += Size(control) + m_itemGap;
     CServiceBroker::GetWinSystem()->GetGfxContext().RestoreOrigin();
   }
@@ -227,7 +230,7 @@ bool CGUIControlGroupList::OnMessage(CGUIMessage& message)
       for (iControls it = m_children.begin(); it != m_children.end(); ++it)
       {
         CGUIControl *control = *it;
-        if (!control->IsVisible())
+        if (!InLayout(control))
           continue;
         if (control->GetControl(message.GetControlId()))
         {
@@ -256,7 +259,7 @@ bool CGUIControlGroupList::OnMessage(CGUIMessage& message)
       for (iControls it = m_children.begin(); it != m_children.end(); ++it)
       {
         CGUIControl *control = *it;
-        if (!control->IsVisible())
+        if (!InLayout(control))
           continue;
         if (control->GetControl(m_focusedControl))
         {
@@ -271,7 +274,7 @@ bool CGUIControlGroupList::OnMessage(CGUIMessage& message)
       for (iControls it = m_children.begin(); it != m_children.end(); ++it)
       {
         CGUIControl *control = *it;
-        if (!control->IsVisible())
+        if (!InLayout(control))
           continue;
         if (control->CanFocus() && IsControlOnScreen(offset, control))
         {
@@ -426,6 +429,11 @@ void CGUIControlGroupList::SetMinSize(float minWidth, float minHeight)
     m_minSize = minWidth;
 }
 
+bool CGUIControlGroupList::InLayout(const CGUIControl* control) const
+{
+  return control->IsVisible() && (!m_collapseDisabled || !control->IsDisabled());
+}
+
 float CGUIControlGroupList::Size(const CGUIControl *control) const
 {
   return (m_orientation == VERTICAL) ? control->GetYPosition() + control->GetHeight() : control->GetXPosition() + control->GetWidth();
@@ -475,7 +483,7 @@ EVENT_RESULT CGUIControlGroupList::SendMouseEvent(const CPoint& point,
     for (ciControls i = m_children.begin(); i != m_children.end(); ++i)
     {
       CGUIControl *child = *i;
-      if (child->IsVisible())
+      if (InLayout(child))
       {
         if (IsControlOnScreen(pos, child))
         { // we're on screen
@@ -508,7 +516,7 @@ void CGUIControlGroupList::UnfocusFromPoint(const CPoint &point)
   for (iControls it = m_children.begin(); it != m_children.end(); ++it)
   {
     CGUIControl *child = *it;
-    if (child->IsVisible())
+    if (InLayout(child))
     {
       if (IsControlOnScreen(pos, child))
       { // we're on screen
@@ -555,7 +563,7 @@ std::string CGUIControlGroupList::GetLabel(int info) const
 int CGUIControlGroupList::GetNumItems() const
 {
   return std::count_if(m_children.begin(), m_children.end(), [&](const CGUIControl *child) {
-    return (child->IsVisible() && child->CanFocus());
+    return (InLayout(child) && child->CanFocus());
   });
 }
 
@@ -564,7 +572,7 @@ int CGUIControlGroupList::GetSelectedItem() const
   int index = 1;
   for (const auto& child : m_children)
   {
-    if (child->IsVisible() && child->CanFocus())
+    if (InLayout(child) && child->CanFocus())
     {
       if (child->HasFocus())
         return index;
@@ -587,7 +595,7 @@ void CGUIControlGroupList::CalculateItemGap()
     float itemsSize = 0;
     for (const auto& child : m_children)
     {
-      if (child->IsVisible())
+      if (InLayout(child))
       {
         itemsSize += Size(child);
         itemsCount++;
@@ -632,7 +640,7 @@ EVENT_RESULT CGUIControlGroupList::OnMouseEvent(const CPoint& point,
     for (ciControls it = m_children.begin(); it != m_children.end(); ++it)
     {
       CGUIControl *control = *it;
-      if (!control->IsVisible()) continue;
+      if (!InLayout(control)) continue;
       float nextOffset = offset + Size(control) + m_itemGap;
       if (event.m_id == ACTION_MOUSE_WHEEL_DOWN && nextOffset > m_scroller.GetValue() && m_scroller.GetValue() < m_totalSize - Size()) // past our current offset
       {
@@ -675,7 +683,7 @@ float CGUIControlGroupList::GetTotalSize() const
   for (ciControls it = m_children.begin(); it != m_children.end(); ++it)
   {
     CGUIControl *control = *it;
-    if (!control->IsVisible()) continue;
+    if (!InLayout(control)) continue;
     totalSize += Size(control) + m_itemGap;
   }
   if (totalSize > 0) totalSize -= m_itemGap;
@@ -688,7 +696,7 @@ float CGUIControlGroupList::GetControlOffset(const CGUIControl* control) const
   float offset{0.f};
   for (CGUIControl* child : m_children)
   {
-    if (child->IsVisible())
+    if (InLayout(child))
     {
       if (child == control)
       {
@@ -709,7 +717,7 @@ SGUIControlAndOffset CGUIControlGroupList::GetFocusableControlAt(float target, i
 
   for (CGUIControl* child : m_children)
   {
-    if (child->IsVisible())
+    if (InLayout(child))
     {
       if (child->CanFocus())
       {
@@ -810,8 +818,8 @@ CGUIControl* CGUIControlGroupList::GetFirstFocusableControl() const
 
 CGUIControl* CGUIControlGroupList::GetFirstVisibleFocusableControl() const
 {
-  const auto it = std::ranges::find_if(m_children, [](const auto* child)
-                                       { return child->IsVisible() && child->CanFocus(); });
+  const auto it = std::ranges::find_if(m_children, [this](const auto* child)
+                                       { return InLayout(child) && child->CanFocus(); });
   return it != m_children.end() ? *it : nullptr;
 }
 

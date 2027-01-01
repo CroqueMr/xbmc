@@ -54,6 +54,14 @@ document.documentElement.lang = column < 0 ? 'en' : language.replace('_', '-');
 
 // Keep the remote self-contained so a Studio login is never needed for labels.
 const messages = {
+  "Theme": ["Thème", "Design", "Tema", "Tema", "Thema", "Téma", "Tema", "Motyw", "Тема", "Tema", "テーマ", "테마", "主题", "主題", "Tema"],
+  "Follow Kodi": ["Suivre Kodi", "Wie Kodi", "Usar Kodi", "Come Kodi", "Kodi volgen", "Kodi követése", "Seguir o Kodi", "Jak w Kodi", "Как в Kodi", "Kodi’yi izle", "Kodi に合わせる", "Kodi 설정 사용", "跟随 Kodi", "跟隨 Kodi", "Seguir o Kodi"],
+  "Window borders": ["Bordures des fenêtres", "Fensterrahmen", "Bordes de ventana", "Bordi delle finestre", "Vensterranden", "Ablakkeretek", "Bordas das janelas", "Obramowania okien", "Рамки окон", "Pencere kenarlıkları", "ウィンドウの枠線", "창 테두리", "窗口边框", "視窗邊框", "Bordas das janelas"],
+  "No": ["Non", "Aus", "No", "No", "Uit", "Ki", "Não", "Nie", "Нет", "Hayır", "オフ", "끄기", "关", "關", "Não"],
+  "Yes": ["Oui", "Ein", "Sí", "Sì", "Aan", "Be", "Sim", "Tak", "Да", "Evet", "オン", "켜기", "开", "開", "Sim"],
+  "Playback panels only": ["Lecture uniquement", "Nur Wiedergabe", "Solo en reproducción", "Solo in riproduzione", "Alleen bij afspelen", "Csak lejátszáskor", "Só na reprodução", "Tylko odtwarzanie", "При просмотре", "Yalnız oynatmada", "再生時のみ", "재생 중에만", "仅播放时", "僅播放時", "Só na reprodução"],
+  "Only on this device": ["Sur cet appareil uniquement", "Nur auf diesem Gerät", "Solo en este dispositivo", "Solo su questo dispositivo", "Alleen op dit apparaat", "Csak ezen az eszközön", "Só neste dispositivo", "Tylko na tym urządzeniu", "Только на этом устройстве", "Yalnız bu cihazda", "この端末のみ", "이 기기에서만", "仅此设备", "僅此裝置", "Só neste dispositivo"],
+
   "Playback changed": ["La lecture a changé","Wiedergabe geändert","Cambió la reproducción","Riproduzione cambiata","Afspelen gewijzigd","A lejátszás megváltozott","Reprodução alterada","Zmieniono odtwarzanie","Воспроизведение изменилось","Oynatma değişti","再生内容が変わりました","재생 항목이 변경되었습니다","播放内容已更改","播放內容已變更","Reprodução alterada"],
   "Open the Kodi keyboard first": ["Ouvrez d’abord le clavier dans Kodi","Zuerst die Kodi-Tastatur öffnen","Abre primero el teclado de Kodi","Apri prima la tastiera di Kodi","Open eerst het Kodi-toetsenbord","Előbb nyisd meg a Kodi billentyűzetét","Abra primeiro o teclado do Kodi","Najpierw otwórz klawiaturę Kodi","Сначала откройте клавиатуру Kodi","Önce Kodi klavyesini açın","先にKodiのキーボードを開いてください","먼저 Kodi 키보드를 여세요","请先打开 Kodi 键盘","請先開啟 Kodi 鍵盤","Abra primeiro o teclado do Kodi"],
   "Volume controlled by the receiver": ["Volume géré par l’ampli","Lautstärke am Receiver regeln","El receptor controla el volumen","Volume gestito dal ricevitore","Volume via de receiver","A hangerőt az erősítő vezérli","Volume controlado pelo recetor","Głośność reguluje amplituner","Громкость регулируется на ресивере","Ses düzeyini alıcı denetliyor","音量はアンプで調整します","리시버에서 음량을 조절하세요","音量由功放控制","音量由擴大機控制","Volume controlado pelo receptor"],
@@ -862,6 +870,27 @@ async function pairTV(address) {
   $('#pair button').disabled = true;
   return changeTV('pair', {value:address});
 }
+function remoteAppearance(data) {
+    const selected = savedAppearance('theme');
+    const chosen = selected === 'Slate' ? 'Vert' : selected;
+    const palette = ['Vert','Ink','Altair','Frost','Boreal'].includes(chosen) ? chosen : (['Vert', 'Ink', 'Altair', 'Frost', 'Boreal'][data.palette] || 'Ink');
+    const mediaBorders = savedAppearance('borders');
+    const borders = ['0','1','2'].includes(mediaBorders) ? mediaBorders : String(data.windowBorders ?? 2);
+    if (document.documentElement.dataset.windowBorders !== borders) document.documentElement.dataset.windowBorders = borders;
+    if (document.documentElement.dataset.palette !== palette) {
+      document.documentElement.dataset.palette = palette;
+      $('meta[name="theme-color"]').content =
+        getComputedStyle(document.documentElement).getPropertyValue('--bar').trim() || '#14171c';
+    }
+}
+function savedAppearance(key) {
+  try {return localStorage.getItem('cb1.remote.'+key)||'';} catch {return '';}
+}
+function appearanceField(key,label,values) {
+  const active=savedAppearance(key);
+  return '<label class="row">'+safe(t(label))+'<select data-look="'+key+'">'+
+    [['','Follow Kodi'],...values].map(([value,name])=>option(value,t(name),value===active)).join('')+'</select></label>';
+}
 function settings() {
   let html = serviceReady ? toggle('enabled',t('Control an LG TV')) :
     row('checkService',t('Reconnect'),errors['service-unavailable']);
@@ -893,6 +922,9 @@ function settings() {
     }
     if (paired()) html += row('forget',t('Forget this TV'));
   }
+  html+='<h3>'+safe(t('Only on this device'))+'</h3>'+
+    appearanceField('theme','Theme',['Ink','Slate','Altair','Frost','Boreal'].map(k=>[k,k]))+
+    appearanceField('borders','Window borders',[['0','No'],['2','Yes'],['1','Playback panels only']]);
   return html;
 }
 const controls = {
@@ -1158,6 +1190,11 @@ async function change(el) {
   if (el.closest('.volume')) await volume('volume',+el.value,el.dataset.target);
 }
 document.addEventListener('change', ({target:el}) => {
+  if (el.dataset.look) {
+    try {localStorage.setItem('cb1.remote.'+el.dataset.look,el.value);}catch{}
+    remoteAppearance(state);
+    return;
+  }
   change(el).catch(report).finally(() => {
     delete el.dataset.busy;
     delete el.dataset.target;
@@ -1204,12 +1241,7 @@ async function poll() {
     } else nextFullState = sampledAt+3000;
     const old = player, hadRenderer = hasRenderer();
     state = data;
-    const palette = ['Vert', 'Ink', 'Altair', 'Frost', 'Boreal'][data.palette] || 'Ink';
-    if (document.documentElement.dataset.palette !== palette) {
-      document.documentElement.dataset.palette = palette;
-      $('meta[name="theme-color"]').content =
-        getComputedStyle(document.documentElement).getPropertyValue('--bar').trim() || '#14171c';
-    }
+    remoteAppearance(data);
     player = state.player;
     const key = JSON.stringify([player.playing,player.serial,player.title,player.chapters?.length]);
     if (key !== titleKey) {

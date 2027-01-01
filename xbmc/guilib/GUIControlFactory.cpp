@@ -1338,6 +1338,9 @@ CGUIControl* CGUIControlFactory::Create(int parentID,
       bool measureButtons = false;
       if (XMLUtils::GetBoolean(pControlNode, "measurebuttons", measureButtons))
         static_cast<CGUIControlGroupList*>(control)->SetMeasureButtons(measureButtons);
+      bool collapseDisabled = false;
+      if (XMLUtils::GetBoolean(pControlNode, "collapsedisabled", collapseDisabled))
+        static_cast<CGUIControlGroupList*>(control)->SetCollapseDisabled(collapseDisabled);
 
       break;
     }

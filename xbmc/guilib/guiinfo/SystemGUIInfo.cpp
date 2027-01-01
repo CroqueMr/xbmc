@@ -307,6 +307,12 @@ bool CSystemGUIInfo::GetLabel(std::string& value,
       return true;
     }
 #ifdef HAVE_DVBRIDGE
+    case SYSTEM_CB1_PLAYER_PANEL:
+      value = CServiceBroker::GetGUI()->GetColorManager().GetCB1PlayerPanel();
+      return true;
+    case SYSTEM_CB1_WINDOW_BORDERS:
+      value = CServiceBroker::GetGUI()->GetColorManager().HasCB1WindowBorders() ? "1" : "0";
+      return true;
     case SYSTEM_CB1_PALETTE:
       value = CServiceBroker::GetGUI()->GetColorManager().GetCB1Palette();
       return true;
