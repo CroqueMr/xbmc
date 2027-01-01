@@ -4009,7 +4009,7 @@ void CVideoPlayer::HandleMessages()
         m_callback.OnPlayBackStarted(m_item);
       });
 
-      FlushBuffers(DVD_NOPTS_VALUE, true, true);
+      FlushBuffers(DVD_NOPTS_VALUE, true, true, FlushInput::Replace);
       m_renderManager.Flush(false, false);
       m_processInfo->ResetVideoCodecInfo();
       m_renderManager.ResetPictureInfo();
@@ -6153,11 +6153,14 @@ bool CVideoPlayer::CloseStream(CCurrentStream& current, bool bWaitForBuffers)
   return true;
 }
 
-void CVideoPlayer::FlushBuffers(double pts, bool accurate, bool sync)
+void CVideoPlayer::FlushBuffers(double pts, bool accurate, bool sync, FlushInput input)
 {
   if (m_bdjAudioHandoff)
     CloseStream(m_CurrentAudio, false);
-  ResetBdjPresentation();
+  // Closing a disc discards unpresented events. Releasing them here could
+  // start a new title in the outgoing Xlet before bd_close gets to run.
+  if (input == FlushInput::Keep)
+    ResetBdjPresentation();
   m_syncStartPtsWait.reset();
   CLog::Log(LOGDEBUG, "CVideoPlayer::FlushBuffers - flushing buffers");
 
@@ -6227,7 +6230,7 @@ void CVideoPlayer::FlushBuffers(double pts, bool accurate, bool sync)
     m_renderManager.DiscardBuffer(true);
 
 #if defined(HAVE_LIBBLURAY) && defined(BD_BDJ_PRESENTATION_TIMING)
-  if (IsBlurayInput())
+  if (input == FlushInput::Keep && IsBlurayInput())
     static_cast<CDVDInputStreamBluray&>(*m_pInputStream).CaptureBdjClockEpoch();
 #endif
 

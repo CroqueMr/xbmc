@@ -221,3 +221,33 @@ int main(){
  assert(next()==NEXTSTREAM_OPEN && steps==2);
 }
 """)
+
+    def test_file_replacement_does_not_release_the_outgoing_disc(self):
+        src = (PLAYER / "VideoPlayer.cpp").read_text()
+        header = (PLAYER / "VideoPlayer.h").read_text()
+        reopen = src[src.index("if (pMsg->IsType(CDVDMsg::PLAYER_OPENFILE)"):]
+        flush = src[src.index("void CVideoPlayer::FlushBuffers("):]
+        call = reopen[reopen.index("FlushBuffers("):].split(";", 1)[0]
+        signature = header[header.index("void FlushBuffers("):].split(";", 1)[0]
+        policy = header[header.index("enum class FlushInput"):].split(";", 1)[0] + ";"
+        run_cpp(r"""
+#include <cassert>
+constexpr double DVD_NOPTS_VALUE=-1;
+int released=0;
+bool m_bdjAudioHandoff=false;
+int m_CurrentAudio;
+void CloseStream(int,bool) {}
+void ResetBdjPresentation() { ++released; }
+@POLICY@
+@SIGNATURE@
+@BEGIN@
+}
+int main() {
+  @REOPEN@;
+  assert(released == 0);
+  FlushBuffers(2000,true,true);
+  assert(released == 1);
+}
+""".replace("@REOPEN@", call).replace("@SIGNATURE@", signature)
+            .replace("@BEGIN@", flush[flush.index("{"):flush.index("m_syncStartPtsWait.reset()")])
+            .replace("@POLICY@", policy))

@@ -529,7 +529,8 @@ protected:
   double GetQueueTime();
   CacheInfo GetCachingTimes();
 
-  void FlushBuffers(double pts, bool accurate, bool sync);
+  enum class FlushInput { Keep, Replace };
+  void FlushBuffers(double pts, bool accurate, bool sync, FlushInput input = FlushInput::Keep);
 
   void HandleMessages();
   bool OnReadWait();
