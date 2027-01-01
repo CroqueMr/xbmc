@@ -1734,6 +1734,9 @@ bool CDVDVideoCodecFFmpeg::ReprimeDVEnhancement(std::unique_ptr<CDVDVideoCodec>&
 void CDVDVideoCodecFFmpeg::Reopen()
 {
   Dispose();
+  // Replay can start on the last PTS seen by the previous decoder.
+  m_decoderPts = DVD_NOPTS_VALUE;
+  m_dts = DVD_NOPTS_VALUE;
   if (!Open(m_hints, m_options))
   {
     Dispose();

@@ -469,6 +469,7 @@ bool CDVDDemuxFFmpeg::Open(const std::shared_ptr<CDVDInputStream>& pInput, bool 
       {
         CLog::Log(LOGERROR, "{} - error probing input format, {}", __FUNCTION__,
                   CURL::GetRedacted(strFile));
+        Dispose();
         return false;
       }
       else
