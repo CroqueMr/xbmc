@@ -190,8 +190,8 @@ void CGUIDialogPlayerProcessInfo::AllocResources(bool forceLoad)
   if (enhanced && m_windowLoaded && m_panelTexture.empty())
   {
     auto* gui = CServiceBroker::GetGUI();
-    const auto& palette = gui->GetColorManager().GetCB1Palette();
-    const std::string path = "special://xbmc/media/cb1/" + palette + "/cb1-switch-panel.png";
+    const auto& surface = gui->GetColorManager().GetCB1PlayerPanel();
+    const std::string path = "special://xbmc/media/cb1/" + surface;
     if (gui->GetTextureManager().Load(path).size() > 0)
       m_panelTexture = path;
   }

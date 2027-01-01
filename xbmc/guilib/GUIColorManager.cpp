@@ -55,6 +55,12 @@ void CGUIColorManager::Load(const std::string &colorFile)
   // These indices are persisted by cb1.palette. The display order is independent.
   static constexpr std::array names{"Vert", "Ink", "Altair", "Frost", "Boreal"};
   m_cb1Palette = names[static_cast<size_t>(palette) < names.size() ? palette : 1];
+  const int borders = CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(
+      CSettings::SETTING_CB1_WINDOW_BORDERS);
+  m_cb1WindowBorders = borders == 2;
+  m_cb1PlayerPanel = m_cb1Palette + (m_cb1WindowBorders || borders == 1
+                                        ? "/cb1-switch-panel.png"
+                                        : "/cb1-switch-flat.png");
   // Player Info add-ons can mount over media/cb1 after the first skin load.
   for (const auto* folder : {"special://xbmc/media/cb1", "special://xbmc/system/cb1/palettes"})
   {
@@ -120,6 +126,10 @@ KODI::UTILS::COLOR::Color CGUIColorManager::GetColor(const std::string& color) c
   // look in our color map
   std::string trimmed(color);
   StringUtils::TrimLeft(trimmed, "= ");
+#ifdef HAVE_DVBRIDGE
+  if (!m_cb1WindowBorders && (trimmed == "CB1Edge" || trimmed == "CB1SheetEdge"))
+    return 0x00FFFFFF;
+#endif
   const auto it = m_colors.find(trimmed);
   if (it != m_colors.end())
     return (*it).second;

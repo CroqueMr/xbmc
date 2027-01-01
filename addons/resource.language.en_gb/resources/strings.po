@@ -29860,3 +29860,75 @@ msgstr ""
 msgctxt "#44862"
 msgid "Reference mix"
 msgstr ""
+
+msgctxt "#44374"
+msgid "Window borders"
+msgstr ""
+
+msgctxt "#44375"
+msgid "Show the fine outline around all windows or just the playback panels."
+msgstr ""
+
+msgctxt "#44376"
+msgid "Playback panels only"
+msgstr ""
+
+msgctxt "#44377"
+msgid "Turn off screen"
+msgstr ""
+
+msgctxt "#44378"
+msgid "CB1 stays on and available remotely."
+msgstr ""
+
+msgctxt "#44379"
+msgid "Blank screen"
+msgstr ""
+
+msgctxt "#44380"
+msgid "Shut down completely"
+msgstr ""
+
+msgctxt "#44381"
+msgid "You will lose remote access until CB1 is turned back on."
+msgstr ""
+
+msgctxt "#44382"
+msgid "A remote stream is active. Shutting down will stop it."
+msgstr ""
+
+msgctxt "#44383"
+msgid "Appearance"
+msgstr ""
+
+msgctxt "#44384"
+msgid "Follow Kodi"
+msgstr ""
+
+msgctxt "#44385"
+msgid "Theme"
+msgstr ""
+
+msgctxt "#44386"
+msgid "Only on this device"
+msgstr ""
+
+msgctxt "#44387"
+msgid "Choose the app to customise. A local choice in the app takes priority on that device."
+msgstr ""
+
+msgctxt "#44388"
+msgid "CB1 Studio · Theme"
+msgstr ""
+
+msgctxt "#44389"
+msgid "CB1 Studio · Window borders"
+msgstr ""
+
+msgctxt "#44390"
+msgid "CB1 Remote · Theme"
+msgstr ""
+
+msgctxt "#44391"
+msgid "CB1 Remote · Window borders"
+msgstr ""

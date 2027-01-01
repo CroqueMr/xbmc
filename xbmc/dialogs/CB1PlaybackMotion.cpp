@@ -103,8 +103,8 @@ void CB1::PanelMotion::Process(CGUIWindow& window, unsigned int now)
   }
   if (!m_surface)
   {
-    const auto& palette = CServiceBroker::GetGUI()->GetColorManager().GetCB1Palette();
-    CTextureInfo skin("special://xbmc/media/cb1/" + palette + "/cb1-switch-panel.png");
+    const auto& surface = CServiceBroker::GetGUI()->GetColorManager().GetCB1PlayerPanel();
+    CTextureInfo skin("special://xbmc/media/cb1/" + surface);
     skin.border = CRect(30, 30, 30, 30);
     m_surface.reset(CGUITexture::CreateTexture(m_origin.x1, m_origin.y1, m_origin.Width(),
                                                m_origin.Height(), skin));

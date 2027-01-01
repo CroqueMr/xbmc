@@ -566,9 +566,16 @@ Json StudioAudioOutput(const Json& playback)
           {"codec",AE::SinkCodec(format)}};
 }
 
-int StudioPalette()
+// A negative preference inherits the Kodi value. Apps cannot use this
+// read-only endpoint to change a television setting.
+int AppAppearance(bool remote, bool borders)
 {
-  return CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(CSettings::SETTING_CB1_PALETTE);
+  const auto settings = CServiceBroker::GetSettingsComponent()->GetSettings();
+  const auto key = borders ? (remote ? "cb1.mediawindowborders" : "cb1.studiowindowborders")
+                           : (remote ? "cb1.mediapalette" : "cb1.studiopalette");
+  const int selected = settings->GetInt(key);
+  return selected >= 0 ? selected :
+    settings->GetInt(borders ? CSettings::SETTING_CB1_WINDOW_BORDERS : CSettings::SETTING_CB1_PALETTE);
 }
 
 Json StudioState()
@@ -587,7 +594,7 @@ Json StudioState()
   const auto playback=CDVPlaybackModes::HandleProcessingRequest({{"op","state"},{"version",1}},true);
   const auto player=PlayerState();
   const auto observation=ObservationState(playback,player);
-  return {{"version",1},{"ok",true},{"palette",StudioPalette()},
+  return {{"version",1},{"ok",true},{"palette",AppAppearance(false, false)},{"windowBorders",AppAppearance(false, true)},
           {"omniphony",!KODI::AUDIO::OMNIPHONY::Version().empty()},
           {"enabled",DVBRIDGE::ProcessingTweaksEnabled()},{"defaults",defaults},
           {"playback",playback},{"observation",observation},{"videoInfo",StudioVideoInfo(player,observation)},
@@ -801,7 +808,8 @@ Json Dispatch(const Json& request)
     return OnNativeOwner([serial = request.value("transportOnly", false) ?
                                        request.value("serial", uint64_t{}) : uint64_t{}] {
       auto state = CB1::Studio::RemoteState(PlayerState(true, serial));
-      state["palette"] = StudioPalette();
+      state["palette"] = AppAppearance(true, false);
+      state["windowBorders"] = AppAppearance(true, true);
       return state;
     });
   if (op == "remoteAction")

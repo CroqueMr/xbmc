@@ -4401,6 +4401,45 @@ function startStudio() {
       applySystemReceipt('restart',await systemJob('restart'));
     }catch(error){systemFailure(error,'restart');}
   }));
+  // The host chooses each app's default. Browser overrides never write Kodi.
+  const studioThemes=['Vert','Ink','Altair','Frost','Boreal'];
+  const samples=['#17212b #36464f #70dca4','#0a1730 #29435f #aacdf4','#10213a #334b66 #f4cf87','#0b1f36 #2d5983 #a9ddff','#0b1f32 #246378 #69e3cb'];
+  const localAppearance={};
+  for(const field of ['theme','borders']){
+    try{localAppearance[field]=localStorage.getItem('cb1.studio.'+field)||'';}catch{}
+  }
+  function studioAppearance(){
+    const root=document.documentElement.dataset;
+    const palette=studioThemes.includes(localAppearance.theme)?localAppearance.theme:studioThemes[state.palette]||'Ink';
+    const borders=localAppearance.borders || String(state.windowBorders??2);
+    if(root.windowBorders!==borders) root.windowBorders=borders;
+    if(root.palette!==palette){root.palette=palette;analyzer?.draw();}
+  }
+  function chooseLook(field,value){
+    localAppearance[field]=value;
+    try{localStorage.setItem('cb1.studio.'+field,value);}catch{}
+    studioAppearance();
+    for(const button of all('#studio-swatches button'))
+      button.setAttribute('aria-pressed',String(button.value===(localAppearance.theme||'')));
+  }
+  bind('appearance-button',()=>{
+    const swatches=$('studio-swatches');
+    swatches.replaceChildren();
+    for(const idx of [-1,1,0,2,3,4]){
+      const button=document.createElement('button');
+      button.type='button';
+      button.value=studioThemes[idx]||'';
+      const icon=document.createElement('i');
+      samples[idx<0?(state.palette??1):idx].split(' ').forEach((colour,i)=>icon.style.setProperty(['--a','--b','--c'][i],colour));
+      button.append(icon,idx<0?t('Follow Kodi'):idx===0?'Slate':button.value);
+      button.setAttribute('aria-pressed',String(button.value===(localAppearance.theme||'')));
+      button.onclick=()=>chooseLook('theme',button.value);
+      swatches.append(button);
+    }
+    $('studio-borders').value=localAppearance.borders||'';
+    $('app-appearance').showModal();
+  });
+  $('studio-borders').onchange=e=>chooseLook('borders',e.target.value);
   if(languageSelect){
     bind('studio-language',async e=>{
       chosenLanguage=e.target.value===kodiLocale?'':e.target.value;
@@ -4427,11 +4466,7 @@ function startStudio() {
     try{
       const previous=state,refs=page==='editor'&&draft?currentRef():null;
       state=snapshot??await readStudioState(()=>api('studioState'),waitForStudioOwner);
-      const palette = ['Vert', 'Ink', 'Altair', 'Frost', 'Boreal'][state.palette] || 'Ink';
-      if (document.documentElement.dataset.palette !== palette) {
-        document.documentElement.dataset.palette = palette;
-        analyzer?.draw();
-      }
+      studioAppearance();
       const audioNav=document.querySelector('[data-page="omniphony"]');
       if(audioNav)audioNav.hidden=!state.omniphony;
       $('log-omni').hidden=!state.omniphony;

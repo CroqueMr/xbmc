@@ -49,3 +49,10 @@ option,optgroup {color:var(--text);background:var(--panel)}
 ::selection {background:var(--focus);color:var(--text)}
 :root[data-palette] body {background-image:var(--back);background-attachment:fixed;background-color:var(--bg)}
 :root[data-palette] dialog {background:var(--surface);color:var(--text);border:1px solid var(--outline)}
+
+/* Only floating windows own an optional rim. A panel in the page layout
+   may use its border for a column divider or row rule, including when docked. */
+:root:is([data-window-borders="0"],[data-window-borders="1"]) :is(dialog, [popover]:popover-open, .login-card):not(#video-analyzer),
+:root[data-window-borders="0"] #video-analyzer.detached {
+  border-color:transparent !important;
+}

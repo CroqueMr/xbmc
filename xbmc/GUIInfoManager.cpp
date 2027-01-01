@@ -2074,7 +2074,7 @@ constexpr std::array<InfoMap, 10> weather = {{
 ///     <p>
 ///   }
 // clang-format off
-constexpr std::array<InfoMap, 78> system_labels = {{
+constexpr std::array<InfoMap, 80> system_labels = {{
     {"hasnetwork",              SYSTEM_ETHERNET_LINK_ACTIVE},
     {"hasmediadvd",             SYSTEM_MEDIA_DVD},
     {"hasmediaaudiocd",         SYSTEM_MEDIA_AUDIO_CD},
@@ -2116,6 +2116,8 @@ constexpr std::array<InfoMap, 78> system_labels = {{
     {"freememory",              SYSTEM_FREE_MEMORY},
     {"language",                SYSTEM_LANGUAGE},
     {"cb1palette",              SYSTEM_CB1_PALETTE},
+    {"cb1playerpanel",          SYSTEM_CB1_PLAYER_PANEL},
+    {"cb1windowborders",        SYSTEM_CB1_WINDOW_BORDERS},
     {"temperatureunits",        SYSTEM_TEMPERATURE_UNITS},
     {"screenmode",              SYSTEM_SCREEN_MODE},
     {"screenwidth",             SYSTEM_SCREEN_WIDTH},
