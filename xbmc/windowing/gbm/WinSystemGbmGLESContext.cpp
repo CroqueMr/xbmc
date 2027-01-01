@@ -1239,11 +1239,14 @@ void CWinSystemGbmGLESContext::PresentFrame(bool rendered, bool videoLayer)
     const auto nativeGuard = NativeSDRHDMIFormatGuard(sdrFormat);
     if (!StageCB1ConnectorPreferences(false))
     {
-      if (RejectSDRHDMIFormat(sdrFormat) || RejectHDR10Reference42212(m_dvSelection.hdr10Reference42212, m_dvSelection.hdr10Reference44412))
+      if (RejectSDRHDMIFormat(sdrFormat) ||
+          (m_dvSelection.ExpandsSDRToHDR10() && m_dvSelection.hdr10Reference42212) ||
+          RejectHDR10Reference42212(m_dvSelection.hdr10Reference42212, m_dvSelection.hdr10Reference44412))
       {
         if (auto drm = std::dynamic_pointer_cast<CDRMAtomic>(m_DRM))
           drm->DiscardPendingColorRequest();
-        m_dvActivating = m_dvSuperseded = true;
+        m_dvActivating = true;
+        m_dvSuperseded = !m_dvSelection.ExpandsSDRToHDR10();
         RejectDVOutputSurface();
         DiscardDVBridgeFrame();
         return;
@@ -1287,6 +1290,7 @@ void CWinSystemGbmGLESContext::PresentFrame(bool rendered, bool videoLayer)
       m_DRM->RequestModeset();
     const bool signalChange = output && (m_sdrSignal != gamut || transportChange);
     bool signalRejected = false;
+    bool retryExpansion = false;
     const bool packed422 = !m_sdrConversion && m_dvSelection.hdr10Reference42212 == 8;
     if (m_dvFrame && m_dvBridge && m_dvBridge->ResolveHDR10(UseLimitedColor(), packed422))
     {
@@ -1364,6 +1368,22 @@ void CWinSystemGbmGLESContext::PresentFrame(bool rendered, bool videoLayer)
         presented = drm && (nvidiaRestore ? (valid && FlipDVBridgePage(m_dvState,true,false,true,bo,
                                 m_sdrConversion ? 0u : (exactHDR10Guard ? hdrGuard : 1u))) :
                             drm->FlipPageTransactional(valid ? bo : nullptr, false, asynchronous));
+        // Try a different wire format only after this activation's atomic
+        // mode test failed. A decoder error or a transient flip is unrelated.
+        if (valid && !presented && m_dvActivating && m_dvSelection.ExpandsSDRToHDR10() &&
+            drm->DVActivationFailures() > m_dvAttemptFailures && drm->DVActivationModeTestRejected())
+        {
+          const unsigned next = m_dvSelection.NextExpansionDepth(
+              HDR10Reference42212Depth(), HDR10Reference42210Depth());
+          if (next)
+          {
+            const auto key = SDRBT2020OutputKey();
+            std::lock_guard lock(m_dvCapabilityMutex);
+            m_expansionOutput = key;
+            m_expansionDepth = next;
+            retryExpansion = true;
+          }
+        }
         if (valid && !presented && !nvidiaRestore && !m_sdrConversion &&
             drm->StableDPHDR10Rejected())
           m_dvActivating = true;
@@ -1434,7 +1454,9 @@ void CWinSystemGbmGLESContext::PresentFrame(bool rendered, bool videoLayer)
     }
     else
     {
-      if (m_dvSelection.hdr10Reference42212 &&
+      if (retryExpansion)
+        m_dvSuperseded = true;
+      if (!m_dvSelection.ExpandsSDRToHDR10() && m_dvSelection.hdr10Reference42212 &&
           (HasPendingDVOutputSurface() || m_dvActivating) &&
           RejectHDR10Reference42212(true, m_dvSelection.hdr10Reference44412))
         m_dvActivating = m_dvSuperseded = true;
@@ -1446,10 +1468,10 @@ void CWinSystemGbmGLESContext::PresentFrame(bool rendered, bool videoLayer)
           failWideSDR(); // Retire the rejected gamut without failing the SDR circuit.
       }
       auto& curves = CB1::ToneCurves::RunningCurves::Get();
-      const bool rejectedCurve = m_dvBridge &&
+      const bool rejectedCurve = !retryExpansion && m_dvBridge &&
           FinishOutputCurveSwitch(m_dvBridge->PendingSourceGeneration(),
                                   m_dvBridge->PendingSelectionRevision(), false);
-      const bool retainedPreview = m_dvSelection.curve &&
+      const bool retainedPreview = !retryExpansion && m_dvSelection.curve &&
           curves.RefusePreviewRevision(curves.PreviewFile(), m_dvSelection.curve->revision);
       if (signalRejected || HasPendingDVOutputSurface() || m_dvActivating ||
           (!rejectedCurve && !retainedPreview))
@@ -3813,6 +3835,8 @@ DVBRIDGE::OutputSelection CWinSystemGbmGLESContext::SelectedDVOutput(const Video
   const auto binding = picture ? (picture->doviSourceBinding.Valid() ?
       picture->doviSourceBinding : picture->doviMetadata.Binding()) : DVBRIDGE::SourceBinding{};
   auto reason = DVBRIDGE::OutputReason::None;
+  unsigned expansionDepth = 0;
+  std::pair<uint64_t, std::string> expansionOutput;
   bool curveHDRFailed = false, curveSDRFailed = false, curveImportRejected = false;
   {
     std::lock_guard lock(m_dvCapabilityMutex);
@@ -3820,6 +3844,11 @@ DVBRIDGE::OutputSelection CWinSystemGbmGLESContext::SelectedDVOutput(const Video
         m_dvImportGeneration == m_dvCapabilities.generation && !m_dvImportUsable;
     if (binding.stream == m_dvActivationStream && preferences.revision == m_dvActivationPolicy)
     {
+      if (m_expansionDepth)
+      {
+        expansionDepth = m_expansionDepth;
+        expansionOutput = m_expansionOutput;
+      }
       curveHDRFailed = m_dvHDR10Failed;
       curveSDRFailed = m_dvSDRFailed;
       caps.nativeDV &= !m_dvNativeFailed;
@@ -3896,6 +3925,12 @@ DVBRIDGE::OutputSelection CWinSystemGbmGLESContext::SelectedDVOutput(const Video
                                config.gamut ? config.gamut : output.policy.sdr.gamut};
         }
         output.curve = config;
+        if (expansionDepth && output.ExpandsSDRToHDR10() && expansionOutput == SDRBT2020OutputKey())
+        {
+          output.hdr10Reference42212 = expansionDepth == 12 ? HDR10Reference42212Depth() :
+                                                             HDR10Reference42210Depth();
+          output.hdr10Reference42210 = expansionDepth == 10 && output.hdr10Reference42212;
+        }
         output.curveName = std::move(curveName);
         return output;
       }
@@ -4385,6 +4420,7 @@ void CWinSystemGbmGLESContext::ResetDVActivation(const VideoPicture* picture)
   {
     std::lock_guard lock(m_dvCapabilityMutex);
     if (binding.stream == m_dvActivationStream && revision == m_dvActivationPolicy) return;
+    m_expansionDepth = 0;
     m_dvActivationStream = binding.stream;
     m_dvActivationPolicy = revision;
     m_dvNativeFailed = m_dvHDR10Failed = m_dvSDRFailed = m_dvPlayerLedFailed = m_dvFallbackActive = false;
@@ -5308,7 +5344,8 @@ bool CWinSystemGbmGLESContext::SetVideoOutput(const VideoPicture* picture)
     UseDVOutputSurfaceTransaction(false);
     if (!staged)
     {
-      if (RejectHDR10Reference42212(m_dvSelection.hdr10Reference42212, m_dvSelection.hdr10Reference44412))
+      if (!m_dvSelection.ExpandsSDRToHDR10() &&
+          RejectHDR10Reference42212(m_dvSelection.hdr10Reference42212, m_dvSelection.hdr10Reference44412))
         m_dvActivating = m_dvSuperseded = true;
       if (m_dvRecoveryPending && m_dvSelection.route == DVBRIDGE::OutputRoute::SDR &&
           RejectSDRHDMIFormat(SDRHDMIOutputFormat()))
@@ -5678,7 +5715,8 @@ bool CWinSystemGbmGLESContext::PrepareDVOutputFrame(const VideoPicture& picture)
         ConfigureHDR10Conversion(picture) : BeginDVBridge();
     if (!ready)
     {
-      if (RejectHDR10Reference42212(m_dvSelection.hdr10Reference42212, m_dvSelection.hdr10Reference44412))
+      if (!m_dvSelection.ExpandsSDRToHDR10() &&
+          RejectHDR10Reference42212(m_dvSelection.hdr10Reference42212, m_dvSelection.hdr10Reference44412))
         m_dvActivating = m_dvSuperseded = true;
       if (m_dvSelection.route == DVBRIDGE::OutputRoute::SDR &&
           RejectSDRHDMIFormat(SDRHDMIOutputFormat()))
@@ -6530,6 +6568,7 @@ bool CWinSystemGbmGLESContext::RenderDVBridge(const CDVBridgeGLES::Layer& layer,
     RejectDVOutputSurface();
   }
   if (status == CDVBridgeGLES::FrameStatus::Failed &&
+      !m_dvSelection.ExpandsSDRToHDR10() &&
       RejectHDR10Reference42212(m_dvSelection.hdr10Reference42212 == 8, m_dvSelection.hdr10Reference44412))
   {
     m_dvActivating = m_dvSuperseded = true;
