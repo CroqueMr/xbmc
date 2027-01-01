@@ -30,7 +30,8 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
   let open=false, page=0, epoch=0, timer=0, info=null, frame=null, pending=false, record=[], nextStatus=0;
   let gainHistory=[];
   let poseKey='',hadPose=false,recenteredUntil=0;
-  let yaw=-24, tilt=27, mode=0, energy=false, drag=null, lastKey='';
+  let yaw=-24, tilt=27, mode=0, energy=false, lastKey='';
+  let zoom=1, offsetX=0, offsetY=0;
   let syncLayout, syncOutput;
   const speakerPos = [
     ['L',-1.99,2.95,1.08],['C',0,3.04,.93],['R',1.99,2.95,1.08],['LFE',2.52,2.77,.27],
@@ -243,16 +244,57 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
       };
     };
     configure();
+    const pointers=new Map();
+    let gesture;
+    const distance=(a,b)=>Math.max(1,Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY));
+    function startGesture(){
+      const [a,b]=pointers.values();
+      if(b)gesture={zoom,distance:distance(a,b),x:(a.clientX+b.clientX)/2,y:(a.clientY+b.clientY)/2};
+      else if(a)gesture={yaw,tilt,x:a.clientX,y:a.clientY};
+    }
+    function zoomAt(value,x,y){
+      const next=cl(value,.5,3);
+      if(next===zoom||!record.length)return;
+      const rect=canvas.getBoundingClientRect(), ratio=next/zoom;
+      // Keep the focus under the pointer and centre the room again when it fits.
+      const limit=Math.max(0,(next-1)/2);
+      offsetX=cl(offsetX*ratio+((x-rect.left)/rect.width-.5)*(1-ratio),-limit,limit);
+      offsetY=cl(offsetY*ratio+((y-rect.top)/rect.height-.5)*(1-ratio),-limit,limit);
+      zoom=next;
+      drawRoom();
+    }
+    canvas.addEventListener('wheel',e=>{
+      if(!record.length||!e.deltaY||e.ctrlKey||e.metaKey)return;
+      e.preventDefault();
+      const unit=e.deltaMode===1?16:e.deltaMode===2?canvas.clientHeight:1;
+      zoomAt(zoom*Math.exp(-e.deltaY*unit*.0015),e.clientX,e.clientY);
+    },{passive:false});
+    canvas.ondblclick=find('reset').onclick=()=>{
+      pointers.clear();
+      tilt=27;yaw=-24;mode=0;zoom=1;offsetX=offsetY=0;
+      selectView();draw();
+    };
     canvas.onpointerdown=e=>{
-      if(mode||!e.isPrimary||e.button!==0)return;
-      drag=[e.clientX,e.clientY,yaw,tilt];canvas.setPointerCapture(e.pointerId);
+      if(e.button!==0||pointers.size===2)return;
+      const [first]=pointers.values();
+      if(first&&(e.pointerType!=='touch'||first.pointerType!=='touch'))return;
+      canvas.setPointerCapture(e.pointerId);
+      pointers.set(e.pointerId,e);
+      startGesture();
     };
     canvas.onpointermove=e=>{
-      if(!drag||mode||!e.isPrimary)return;
-      yaw=drag[2]+(e.clientX-drag[0])*.48;
-      tilt=cl(drag[3]-(e.clientY-drag[1])*.45,3,88);draw();
+      if(!pointers.has(e.pointerId))return;
+      pointers.set(e.pointerId,e);
+      if(pointers.size===2){
+        zoomAt(gesture.zoom*distance(...pointers.values())/gesture.distance,gesture.x,gesture.y);
+      }else if(!mode){
+        yaw=gesture.yaw+(e.clientX-gesture.x)*.48;
+        tilt=cl(gesture.tilt-(e.clientY-gesture.y)*.45,3,88);draw();
+      }
     };
-    canvas.onlostpointercapture=canvas.onpointercancel=canvas.onpointerup=()=>{drag=null;};
+    canvas.onlostpointercapture=canvas.onpointercancel=canvas.onpointerup=e=>{
+      if(pointers.delete(e.pointerId))startGesture();
+    };
   }
   const initial={...opts};
   function setPage(next){
@@ -690,12 +732,14 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
       xmax = Math.max(...xs),
       ymin = Math.min(...ys),
       ymax = Math.max(...ys);
-    const U = cl(Math.min(w / 680, (h - 10) / 432), .62, 1.32),
-      margin = 16 * U,
-      scale = Math.min((w - 2 * margin) / (xmax - xmin), (h - 2 * margin) / (ymax - ymin));
+    const unit = cl(Math.min(w / 680, (h - 10) / 432), .62, 1.32),
+      U = unit * zoom,
+      margin = 16 * unit,
+      scale = zoom * Math.min((w - 2 * margin) / (xmax - xmin), (h - 2 * margin) / (ymax - ymin));
     let P = (x, y, z) => {
       let [u, v, d] = coords(x, y, z);
-      return [(u - (xmax + xmin) / 2) * scale + w / 2, (v - (ymax + ymin) / 2) * scale + h / 2, d]
+      return [(u - (xmax + xmin) / 2) * scale + w * (.5 + offsetX),
+        (v - (ymax + ymin) / 2) * scale + h * (.5 + offsetY), d]
     };
     const q = vertices.map(v => P(...v)),
       line = (p1, p2, co, l = 1, d = []) => path([p1, p2], null, co, l, d);
@@ -756,15 +800,15 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
     const actors = [],
       pendingLabels = [],
       occupied = [];
-    const label = (title, x, y, size, colour) => {
-      if (!opts.labels) return;
+    const label = (title, [x, y], dx, dy, size, colour) => {
+      if (!opts.labels || x < 0 || x > w || y < 0 || y > h) return;
       pendingLabels.push(() => {
         g.font = '600 ' + size + 'px system-ui';
         const width = g.measureText(title).width + 11,
           height = size + 7;
-        const px = cl(x, width / 2 + 1, w - width / 2 - 1);
+        const px = cl(x + dx, width / 2 + 1, w - width / 2 - 1);
         for (const delta of [0, height, -height, 2 * height, -2 * height]) {
-          const py = y + delta;
+          const py = y + dy + delta;
           if (py < height / 2 || py > h - height / 2) continue;
           if (occupied.some(r => Math.abs(r.x - px) < (width + r.width) / 2 + 1 && Math.abs(r.y - py) <
               height + 1)) continue;
@@ -811,7 +855,7 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
      }
 
      }
-     label(id,pp[0],pp[1]+24,cl(U*11,10,13),'#accfec');
+     label(id,pp,0,24*zoom,cl(U*11,10,13),'#accfec');
     }
     const head = P(0, 0, 1.12);
     function hear() {
@@ -979,7 +1023,7 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
               grad.addColorStop(1, hex(clr, .61));
               dot(p, r, grad, clr, .85);
             }
-            label(String(id).padStart(2, '0'), p[0] + r + 13, p[1] - 12, cl(U * 12.3, 11, 15), clr);
+            label(String(id).padStart(2, '0'), p, r + 13, -12, cl(U * 12.3, 11, 15), clr);
           }
         });
       }
@@ -1556,7 +1600,6 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
     if(Object.hasOwn(opts,layer)){
       opts[layer]=!opts[layer];button.setAttribute('aria-pressed',opts[layer]);draw();return;
     }
-    if(button===find('reset')){tilt=27;yaw=-24;mode=0;selectView();draw();return;}
     if(!info||pending||info.busy)return;
     if(button===find('recenter')&&info.tracking===2){
       const {serial,generation}=info;

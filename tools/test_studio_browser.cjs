@@ -393,6 +393,55 @@ test('Studio and Remote follow the Kodi palette and Studio tab hover changes onl
   }
 });
 
+test('Omniphony zooms the scene, resumes orbit after a pinch and resets the camera', async t => {
+  const {page} = await fixture(t, {omniphony: true});
+  const monitor = {serial: '8', generation: '1', active: 3};
+  let seq = 0;
+  await page.route(studio + 'api', route => {
+    const {op} = route.request().postDataJSON();
+    const reply = data => route.fulfill({json: {ok: true, version: 1, ...monitor, ...data}});
+    if (op === 'omniStatus') return reply({input:'TrueHD', output:'TrueHD', default:3, requested:3});
+    if (op === 'omniLevels') return reply({seq: ++seq, rate:48000, meters:[{channel:'L',peak:.1}],
+      rms:.05, objects:[], audible:0});
+    return route.fallback();
+  });
+  await page.goto(studio);
+  await page.click('#studio-navigation');
+  await page.click('[data-page=omniphony]');
+  await page.click('[data-otab="1"]');
+  await page.waitForSelector('#audio-live:not(:empty)');
+  const canvas = page.locator('#audio-room');
+  const view = () => canvas.evaluate(el => el.toDataURL());
+  const box = await canvas.boundingBox();
+  const x = Math.round(box.x + box.width/2), y = Math.round(box.y + box.height/2);
+  const original = await view();
+  await canvas.dispatchEvent('wheel', {clientX:x, clientY:y, deltaY:-120, cancelable:true});
+  const zoomed = await view();
+  assert.ok(zoomed !== original, 'wheel zooms');
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x+30, y-15);
+  await page.mouse.up();
+  assert.ok(await view() !== zoomed, 'drag still rotates after a wheel zoom');
+  await canvas.dblclick();
+  assert.ok(await view() === original, 'double-click restores the initial framing');
+
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setTouchEmulationEnabled', {enabled:true, maxTouchPoints:2});
+  const finger = (id, offset) => ({id, x:x + offset, y});
+  const touch = (type, ...touchPoints) => cdp.send('Input.dispatchTouchEvent', {type, touchPoints});
+  await touch('touchStart', finger(1,-40), finger(2,40));
+  await touch('touchMove', finger(1,-40), finger(2,80));
+  await touch('touchEnd', finger(1,-40));
+  const pinched = await view();
+  assert.ok(pinched !== original, 'moving the second finger zooms');
+  await touch('touchMove', finger(2,110));
+  await touch('touchEnd');
+  assert.ok(await view() !== pinched, 'the remaining finger rotates');
+  await page.click('#audio-reset');
+  assert.ok(await view() === original, 'the reset button also clears zoom');
+});
+
 test('Responsive Studio preserves all tabs and puts the analyzer at the bottom', async t => {
   const {page, player, requests} = await fixture(t);
   const screens = process.env.CB1_UI_SCREENSHOTS;
