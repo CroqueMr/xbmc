@@ -1059,7 +1059,8 @@ bool CVideoPlayer::OpenInputStream()
   if (m_pInputStream.use_count() > 1)
     throw std::runtime_error("m_pInputStream reference count is greater than 1");
   m_pInputStream.reset();
-  m_overlayContainer.Clear();
+  ResetBdjPresentation();
+  m_renderManager.SetDiscMenuPage({});
 
   // Flushes keep disc menu overlays, and the closed input stream can no longer remove them
   m_overlayContainer.Clear();
@@ -1981,10 +1982,14 @@ void CVideoPlayer::ProcessBdjPresentation()
     return;
   auto& bluray = static_cast<CDVDInputStreamBluray&>(*m_pInputStream);
   const double pts = m_VideoPlayerVideo->GetCurrentPts();
+  const bool inSync = m_CurrentVideo.inited &&
+                      m_CurrentVideo.syncState == IDVDStreamPlayer::SYNC_INSYNC;
+  if (inSync && pts != DVD_NOPTS_VALUE)
+    m_bdjPresented = true;
+
 #if defined(BD_BDJ_PLAYBACK_CLOCK)
-  if (pts != DVD_NOPTS_VALUE && m_CurrentVideo.inited &&
-      m_CurrentVideo.syncState == IDVDStreamPlayer::SYNC_INSYNC &&
-      m_CurrentVideo.dts != DVD_NOPTS_VALUE && m_CurrentVideo.dispTime >= 0)
+  if (inSync && pts != DVD_NOPTS_VALUE && m_CurrentVideo.dts != DVD_NOPTS_VALUE &&
+      m_CurrentVideo.dispTime >= 0)
   {
     // The demux position and DTS describe the same packet. Use them to put
     // the rendered PTS on the playlist timeline, even when the reader is ahead.
@@ -1994,12 +1999,26 @@ void CVideoPlayer::ProcessBdjPresentation()
     bluray.SetHdmvPresentedTime(presented);
   }
 #endif
+  // A stalled decoder reports no PTS. At a disc still the last picture is
+  // authoritative only once the drain and the final presentation have completed.
+  const bool stillPresented = m_bdjStillDraining && m_bdjPresented && inSync &&
+                              m_playSpeed == DVD_PLAYSPEED_NORMAL &&
+                              m_dvd.state == DVDSTATE_STILL && bluray.WaitingForBdjStill() &&
+                              !bluray.BdjEndSequence() && !m_VideoPlayerVideo->HasData() &&
+                              !m_renderManager.HasPendingVideoPresentation();
   while (!m_bdjPresentationEvents.empty())
   {
     const auto event = m_bdjPresentationEvents.front();
     if (event.seq == bluray.BdjEndSequence())
       break;
-    if (event.pts != DVD_NOPTS_VALUE && (pts == DVD_NOPTS_VALUE || pts < event.pts))
+    // Notices from probing have no DTS. Do not start a video-backed
+    // menu before its first picture, or wait for video in a Java-only menu.
+    if (event.pts == DVD_NOPTS_VALUE)
+    {
+      if (m_CurrentVideo.id >= 0 && !m_bdjPresented)
+        break;
+    }
+    else if (!stillPresented && (pts == DVD_NOPTS_VALUE || pts < event.pts))
       break;
     bluray.ReleaseBdjEvents(event.seq);
     m_bdjPresentationEvents.pop_front();
@@ -2030,6 +2049,8 @@ void CVideoPlayer::ResetBdjPresentation()
 #endif
   m_bdjPresentationEvents.clear();
   m_bdjDraining = false;
+  m_bdjPresented = false;
+  m_bdjStillDraining = false;
 }
 
 void CVideoPlayer::Process()
@@ -2325,6 +2346,9 @@ void CVideoPlayer::Process()
           CloseStream(m_CurrentSubtitle, false);
         m_bdjPresentationEvents.clear();
         m_bdjDraining = false;
+        m_bdjPresented = false;
+        m_bdjStillDraining = false;
+        stillDrainPending = false;
 
         m_syncStartPtsWait.reset();
         m_CurrentAudio.Clear();
@@ -2360,6 +2384,7 @@ void CVideoPlayer::Process()
         {
           m_VideoPlayerVideo->SendMessage(std::make_shared<CDVDMsg>(CDVDMsg::VIDEO_DRAIN));
           stillDrainPending = false;
+          m_bdjStillDraining = true;
         }
         CThread::Sleep(100ms);
         continue;
@@ -2502,7 +2527,10 @@ void CVideoPlayer::Process()
 
     // process the packet
     if (CheckIsCurrent(m_CurrentVideo, pStream, pPacket))
+    {
       stillDrainPending = true;
+      m_bdjStillDraining = false;
+    }
     ProcessPacket(pStream, pPacket);
   }
 }
@@ -3843,6 +3871,8 @@ void CVideoPlayer::OnExit()
   if (m_pInputStream.use_count() > 1)
     throw std::runtime_error("m_pInputStream reference count is greater than 1");
   m_pInputStream.reset();
+  m_renderManager.SetDiscMenuPage({});
+  ResetBdjPresentation();
 
   // clean up all selection streams
   m_SelectionStreams.Clear(StreamType::NONE, STREAM_SOURCE_NONE);
@@ -3979,7 +4009,7 @@ void CVideoPlayer::HandleMessages()
         m_callback.OnPlayBackStarted(m_item);
       });
 
-      FlushBuffers(DVD_NOPTS_VALUE, true, true);
+      FlushBuffers(DVD_NOPTS_VALUE, true, true, FlushInput::Replace);
       m_renderManager.Flush(false, false);
       m_processInfo->ResetVideoCodecInfo();
       m_renderManager.ResetPictureInfo();
@@ -4273,8 +4303,18 @@ void CVideoPlayer::HandleMessages()
       m_CurrentSubtitle.stream = NULL;
 
       // we need to reset the demuxer, probably because the streams have changed
-      if(m_pDemuxer)
-        m_pDemuxer->Reset();
+      if (m_pDemuxer && !m_pDemuxer->Reset())
+      {
+        // Reset disposed the old streams. Re-enter NextStream rather than
+        // reading a failed probe or matching a new playlist to the old IDs.
+        CLog::Log(LOGWARNING, "VideoPlayer: demuxer reset failed, closing invalid streams");
+        CloseDemuxer();
+        CloseStream(m_CurrentAudio, false);
+        CloseStream(m_CurrentVideo, false);
+        if (!KeepBluraySubtitleFile())
+          CloseStream(m_CurrentSubtitle, false);
+        ResetBdjPresentation();
+      }
       if(m_pSubtitleDemuxer)
         m_pSubtitleDemuxer->Reset();
     }
@@ -6113,11 +6153,14 @@ bool CVideoPlayer::CloseStream(CCurrentStream& current, bool bWaitForBuffers)
   return true;
 }
 
-void CVideoPlayer::FlushBuffers(double pts, bool accurate, bool sync)
+void CVideoPlayer::FlushBuffers(double pts, bool accurate, bool sync, FlushInput input)
 {
   if (m_bdjAudioHandoff)
     CloseStream(m_CurrentAudio, false);
-  ResetBdjPresentation();
+  // Closing a disc discards unpresented events. Releasing them here could
+  // start a new title in the outgoing Xlet before bd_close gets to run.
+  if (input == FlushInput::Keep)
+    ResetBdjPresentation();
   m_syncStartPtsWait.reset();
   CLog::Log(LOGDEBUG, "CVideoPlayer::FlushBuffers - flushing buffers");
 
@@ -6187,7 +6230,7 @@ void CVideoPlayer::FlushBuffers(double pts, bool accurate, bool sync)
     m_renderManager.DiscardBuffer(true);
 
 #if defined(HAVE_LIBBLURAY) && defined(BD_BDJ_PRESENTATION_TIMING)
-  if (IsBlurayInput())
+  if (input == FlushInput::Keep && IsBlurayInput())
     static_cast<CDVDInputStreamBluray&>(*m_pInputStream).CaptureBdjClockEpoch();
 #endif
 
@@ -6257,6 +6300,11 @@ int CVideoPlayer::OnDiscNavResult(void* pData, int iMessage)
     {
       auto& page = *static_cast<std::shared_ptr<CDVDOverlayGroup>*>(pData);
       m_renderManager.SetDiscMenuPage(page);
+      // An immediate disc page is a complete snapshot, including a clear.
+      // No new frame may arrive to retire the previous highlight.
+      std::unique_lock lock(m_overlayContainer);
+      if (page->iPTSStartTime <= 0)
+        m_overlayContainer.Clear(DVDOverlaySource::MENU);
       m_overlayContainer.ProcessAndAddOverlayIfValid(page);
       break;
     }
@@ -6563,7 +6611,7 @@ bool CVideoPlayer::OnAction(const CAction &action)
   if (pMenus)
   {
     if (m_dvd.state == DVDSTATE_STILL && m_dvd.iDVDStillTime != 0ms &&
-        pMenus->GetTotalButtons() == 0)
+        pMenus->GetTotalButtons() == 0 && !(IsBlurayInput() && pMenus->IsInMenu()))
     {
       switch(action.GetID())
       {
