@@ -58,6 +58,7 @@
 #include "weather/WeatherManager.h" //! @todo Remove me
 
 #include <algorithm>
+#include <filesystem>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -163,7 +164,9 @@ bool CProfileManager::Load()
         {
           CProfile profile(defaultDir);
           profile.Load(pProfile, GetNextProfileId());
-          AddProfile(profile);
+          // Don't save a partial account list during startup. SetCurrentProfileId
+          // persists any migrated IDs once the whole document has been read.
+          AppendProfile(profile);
 
           pProfile = pProfile->NextSiblingElement(XML_PROFILE);
         }
@@ -238,7 +241,33 @@ bool CProfileManager::Save() const
   for (const auto& profile : m_profiles)
     profile.Save(pRoot);
 
-  // save the file
+#if defined(TARGET_LINUX)
+  // Other services read the account list during a profile change. On local
+  // storage replace the whole document, never truncate the live file.
+  const std::filesystem::path path{CSpecialProtocol::TranslatePath(file)};
+  if (path.is_absolute())
+  {
+    std::error_code ec;
+    const auto current = std::filesystem::symlink_status(path, ec);
+    if (std::filesystem::is_regular_file(current) ||
+        current.type() == std::filesystem::file_type::not_found)
+    {
+      const auto pending = file + "." + StringUtils::CreateUUID();
+      if (xmlDoc.SaveFile(pending))
+      {
+        ec.clear();
+        if (std::filesystem::is_regular_file(current))
+          std::filesystem::permissions(CSpecialProtocol::TranslatePath(pending),
+                                       current.permissions(), ec);
+        if (!ec && CFile::Rename(pending, file))
+          return true;
+      }
+      CFile::Delete(pending);
+      return false;
+    }
+  }
+#endif
+  // Preserve Kodi's VFS behaviour for linked and non-local profile files.
   return xmlDoc.SaveFile(file);
 }
 
@@ -671,15 +700,16 @@ int CProfileManager::GetProfileIndex(const std::string &name) const
 
 void CProfileManager::AddProfile(const CProfile &profile)
 {
-  {
-    std::unique_lock lock(m_critical);
-    // data integrity check - covers off migration from old profiles.xml,
-    // incrementing of the m_nextIdProfile,and bad data coming in
-    m_nextProfileId = std::max(m_nextProfileId, profile.getId() + 1);
-
-    m_profiles.push_back(profile);
-  }
+  std::unique_lock lock(m_critical);
+  AppendProfile(profile);
   Save();
+}
+
+void CProfileManager::AppendProfile(const CProfile& profile)
+{
+  // Also migrate IDs when reading a profile list saved by an older version.
+  m_nextProfileId = std::max(m_nextProfileId, profile.getId() + 1);
+  m_profiles.push_back(profile);
 }
 
 void CProfileManager::UpdateCurrentProfileDate()

@@ -202,6 +202,7 @@ private:
   void SetCurrentProfileId(unsigned int profileId);
 
   bool SwitchProfile(unsigned int index, int removingId);
+  void AppendProfile(const CProfile& profile);
   void EraseProfile(unsigned int index);
   void PrepareLoadProfile(unsigned int profileIndex);
   void FinalizeLoadProfile();
