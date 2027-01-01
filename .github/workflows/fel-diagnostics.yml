@@ -11,6 +11,8 @@ on:
       - 'xbmc/cores/VideoPlayer/DVDMessage.h'
       - 'xbmc/cores/VideoPlayer/DVDDemuxers/DVDDemuxFFmpeg.cpp'
       - 'tools/test_fel_retry.cpp'
+      - 'tools/test_mp4_fel_start.cpp'
+      - 'xbmc/cores/VideoPlayer/DVDDemuxers/BlurayDovi.h'
       - 'xbmc/cores/VideoPlayer/DVDCodecs/Video/DVPlaybackPolicy.h'
       - 'xbmc/cores/VideoPlayer/VideoPlayer*.cpp'
       - 'xbmc/application/ApplicationMessageHandling.cpp'
@@ -30,3 +32,10 @@ jobs:
       - run: |
           g++ -std=c++20 -Wall -Wextra -Werror -Ixbmc tools/test_fel_retry.cpp -o "$RUNNER_TEMP/retry"
           "$RUNNER_TEMP/retry"
+      - name: Check dual-track MP4 presentation order
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libavcodec-dev libavutil-dev pkg-config
+          g++ -std=c++20 -Wall -Wextra -Werror -Ixbmc tools/test_mp4_fel_start.cpp \
+            $(pkg-config --cflags --libs libavcodec libavutil) -o "$RUNNER_TEMP/mp4-start"
+          "$RUNNER_TEMP/mp4-start"

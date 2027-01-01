@@ -3826,6 +3826,9 @@ void CDVDDemuxFFmpeg::InitBlurayDovi(unsigned int program)
       report("normalization-unavailable");
       return;
     }
+    if (mov && bl->start_time == el->start_time && !av_cmp_q(bl->time_base, el->time_base) &&
+        bl->codecpar->video_delay > 0 && el->codecpar->video_delay > 0)
+      join->SetMp4Start(bl->start_time);
     auto* config = av_packet_side_data_new(&combined->coded_side_data,
         &combined->nb_coded_side_data, AV_PKT_DATA_DOVI_CONF,
         sizeof(AVDOVIDecoderConfigurationRecord), 0);
