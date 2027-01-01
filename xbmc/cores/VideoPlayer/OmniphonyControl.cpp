@@ -2,6 +2,8 @@
 #include "OmniphonyControl.h"
 #ifdef CB1_HAS_OMNIPHONY
 #include "ServiceBroker.h"
+#include "OmniphonyTuning.h"
+#include "filesystem/SpecialProtocol.h"
 #include "cores/VideoSettings.h"
 #include "cores/AudioEngine/Interfaces/AE.h"
 #include "cores/AudioEngine/Utils/AEAudioSourceInfo.h"
@@ -102,6 +104,7 @@ Signal GetSignal(uint64_t serial)
       player->IsPassthrough() == (sink.mode == AE::SinkMode::Passthrough))
   {
     const auto& format = sink.format;
+    signal.passthrough = sink.mode == AE::SinkMode::Passthrough;
     signal.stereoMix = sink.mode == AE::SinkMode::PCM && format.m_channelLayout.Count()==2;
     if (sink.mode == AE::SinkMode::PCM)
       signal.output = "PCM " + AE::FormatChannels(CAEUtil::GetAVChannelLayout(format.m_channelLayout),
@@ -267,7 +270,7 @@ int Requested()
 
 Snapshot Read(bool monitor)
 {
-  std::lock_guard lock(g_mutex);
+  std::unique_lock lock(g_mutex);
   if (monitor)
   {
     const auto now = Now();
@@ -275,6 +278,25 @@ Snapshot Read(bool monitor)
         g_state.requested == MONITOR)
       SetNativeMode(MONITOR);
   }
+  if (!monitor || g_state.active != MONITOR || g_state.referenceMix || g_state.room ||
+      (g_state.channels != 6 && g_state.channels != 8))
+    return g_state;
+
+  // Fetch the physical room once per PCM output, never in the AudioEngine callback.
+  auto scene = g_state;
+  lock.unlock();
+  const auto base = CSpecialProtocol::TranslatePath("special://profile/");
+  auto room = TUNING::PhysicalLayout(TUNING::Load(base, scene.channels), scene.channels);
+  if (room && scene.channels == 6 &&
+      std::find(scene.labels.begin(), scene.labels.begin() + 6, 14) != scene.labels.begin() + 6)
+    for (auto& s : room->speakers)
+      if (s.label == 4 || s.label == 5)
+        s.label += 10;
+  scene.room = std::move(room);
+  lock.lock();
+  if (g_state.generation == scene.generation && g_state.channels == scene.channels &&
+      g_state.labels == scene.labels && !g_state.referenceMix)
+    g_state.room = scene.room;
   return g_state;
 }
 
@@ -306,7 +328,10 @@ void PublishMonitor(const Snapshot& frame)
     return;
   const auto serial = g_state.serial;
   const auto sequence = g_state.sequence;
+  const auto room = !frame.referenceMix && !g_state.referenceMix &&
+      frame.channels == g_state.channels && frame.labels == g_state.labels ? g_state.room : frame.room;
   g_state = frame;
+  g_state.room = room;
   g_state.serial = serial;
   g_state.active = g_state.requested = MONITOR;
   g_state.sequence = sequence + 1;

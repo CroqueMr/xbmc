@@ -73,7 +73,6 @@ bool CDVDAudioCodecOmniphony::Open(CDVDStreamInfo& hints, CDVDCodecOptions&)
   std::string speakers = directory + (headphones || layout >= AE_CH_LAYOUT_7_0 ? "7.1.yaml" : "5.1.yaml");
   const auto profile = CSpecialProtocol::TranslatePath("special://profile/");
   double tailMs = 0.;
-  bool requireRoom = false;
   bool flat = false;
   const bool stereo = !headphones && layout == AE_CH_LAYOUT_2_0;
   const int routes = headphones ? 2 : stereo ? TUNING::STEREO : layout >= AE_CH_LAYOUT_7_0 ? 8 : 6;
@@ -106,8 +105,7 @@ bool CDVDAudioCodecOmniphony::Open(CDVDStreamInfo& hints, CDVDCodecOptions&)
         }
         if (headphones)
         {
-          requireRoom = values.at("controls").at("source")=="brir";
-          m_live.virtualSpeakers = values.at("controls").at("mode") == "cascaded";
+          m_live.brir = values.at("controls").at("source") == "brir";
           const auto& sensor = values.at("controls").at("tracking");
           m_sensor = sensor == "nx" ? 1 : sensor == "sony" ? 2 : 0;
         }
@@ -115,7 +113,14 @@ bool CDVDAudioCodecOmniphony::Open(CDVDStreamInfo& hints, CDVDCodecOptions&)
           for (const auto& channel : values.at("controls"))
             tailMs = std::max(tailMs, channel.at("delay").get<double>());
         config = TUNING::Path(profile,routes).string();
-        if (!headphones && !stereo)
+        // BRIR emitters are selected inside the renderer, independently of the saved layout.
+        const bool virtualRoom = headphones && !m_live.brir &&
+                                 values.at("controls").at("mode") == "cascaded";
+        if (virtualRoom)
+          m_live.room = TUNING::DisplayLayout(values, routes);
+        else if (!headphones && !stereo)
+          m_live.room = TUNING::PhysicalLayout(values, routes);
+        if ((!headphones && !stereo) || (virtualRoom && values.contains("room")))
           speakers = config;
         CLog::Log(LOGINFO, "CB1 Omniphony: configuration revision={} channels={}",
                   values.at("revision").get<uint64_t>(),routes);
@@ -130,7 +135,7 @@ bool CDVDAudioCodecOmniphony::Open(CDVDStreamInfo& hints, CDVDCodecOptions&)
   std::error_code ec;
   if (!std::filesystem::is_regular_file(config, ec) || !std::filesystem::is_regular_file(speakers, ec) ||
       !std::filesystem::is_regular_file(bridge, ec) ||
-      !m_renderer.Open(codec, hints.samplerate, config, speakers, bridge, headphones, tailMs, requireRoom))
+      !m_renderer.Open(codec, hints.samplerate, config, speakers, bridge, headphones, tailMs, m_live.brir))
     return false;
   // Never apply calibrated speaker filters to the virtual headphone layout
   // or to a layout intended for downmix.

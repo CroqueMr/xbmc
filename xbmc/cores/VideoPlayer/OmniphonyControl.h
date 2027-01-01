@@ -3,6 +3,7 @@
 #include "DVDCodecs/Audio/OmniphonyRuntime.h"
 #ifdef CB1_HAS_OMNIPHONY
 #include "cores/AudioEngine/Utils/AEStereoTrim.h"
+#include "OmniphonyLayout.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -33,17 +34,18 @@ struct Snapshot
   bool dolby{}, gainValid{}, headTracked{}, referenceMix{};
   std::array<float,4> head{1,0,0,0};
   int requested{}, active{};
-  bool virtualSpeakers{};
+  bool brir{};
   uint32_t rate{}, latency{}, channels{}, count{}, audible{};
   std::array<OrenderObject,128> objects{};
-  std::array<float, 8> levels{};
-  std::array<uint8_t, 8> labels{};
+  std::shared_ptr<const SceneLayout> room;
+  std::array<float, SceneLayout::MAX_CHANNELS> levels{};
+  std::array<uint8_t, SceneLayout::MAX_CHANNELS> labels{};
   std::string reason;
 };
 struct Signal
 {
   std::string input, output;
-  bool switchable{}, stereoMix{};
+  bool switchable{}, stereoMix{}, passthrough{};
   int centre{};
 };
 Signal GetSignal(uint64_t serial);

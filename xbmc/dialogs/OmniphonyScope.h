@@ -56,9 +56,6 @@ inline Position Coordinates(const OrenderObject& object)
           object.z * std::sin(object.y * degree)};
 }
 
-inline constexpr std::array<const char*, 16> channels{
-    "L", "R", "C", "LFE", "SL", "SR", "TFL", "TFR", "", "", "TBL", "TBR", "Lw", "Rw", "BL", "BR"};
-
 inline constexpr std::array<uint32_t, 8> colours{
     0xff69caff, 0xffd4afff, 0xffffbe71, 0xff69f4bd, 0xfffa908d, 0xfff1d371, 0xff60dfeb, 0xff99a8ff};
 

@@ -729,7 +729,7 @@ Json OmniStatus()
       CSettings::SETTING_AUDIOOUTPUT_CHANNELS);
   return {{"version",1}, {"ok",true}, {"serial",scene.serial}, {"active",scene.active},
           {"default",DefaultMode()}, {"requested",scene.requested}, {"reason",scene.reason},
-          {"stereo",layout == AE_CH_LAYOUT_2_0}, {"route",scene.route},
+          {"passthrough",signal.passthrough},{"stereo",layout == AE_CH_LAYOUT_2_0}, {"route",scene.route},
           {"dolby",scene.dolby},{"centre",signal.centre},
           {"stereoMix",signal.stereoMix && scene.active==SPEAKERS && scene.route==TUNING::STEREO},
           {"renderer",Version()}, {"input",signal.input}, {"output",signal.output},
@@ -764,7 +764,8 @@ Json OmniLevels()
                       channels.at(scene.labels[scene.clipChannel]) : ""},{"dialnorm",scene.dialnorm},
                    {"correction",scene.correctionDb},{"drc",scene.drc},{"weight",scene.weight}}},
           {"head",scene.head}, {"headTracked",scene.headTracked},
-          {"virtualSpeakers",scene.virtualSpeakers},
+          {"virtualSpeakers",scene.active == BINAURAL && scene.room}, {"brir",scene.brir},
+          {"geometry",scene.room ? TUNING::Geometry(*scene.room, true) : Json{}},
           {"mix",scene.stereo && scene.stereo->blocks.load() ?
                      Json::array({scene.stereo->channel[0].peak.load(),scene.stereo->channel[1].peak.load(),
                                   scene.stereo->rms.load()}) : Json::array()},
@@ -821,10 +822,29 @@ Json Dispatch(const Json& request)
     return OnNativeOwner([request]{return CDVPlaybackModes::StudioCircuitRequest(request);});
   if(op=="buildInfo")return OnNativeOwner([]{return BuildInfo();});
 #ifdef CB1_HAS_OMNIPHONY
+  if (op == "omniLayouts" || op == "omniSaveReference")
+  {
+    using namespace KODI::AUDIO::OMNIPHONY;
+    const auto base = CSpecialProtocol::TranslatePath("special://profile/");
+    if (op == "omniSaveReference")
+    {
+      if (!TUNING::Store(base,TUNING::REFERENCE,request.at("tuning")))
+        return Error("invalid-or-stale-tuning");
+      ResetMonitor();
+    }
+    Json presets = Json::array();
+    for (const auto& layout : Layouts())
+      if (layout.speakers.size()>=3)
+        presets.push_back(TUNING::Geometry(layout));
+    return {{"ok",true},{"version",1},{"presets",presets},
+            {"reference",TUNING::Load(base,TUNING::REFERENCE)}};
+  }
   if (op == "omniTuning" || op == "omniSaveTuning")
   {
     namespace tune = KODI::AUDIO::OMNIPHONY::TUNING;
     const int n = request.at("channels").get<int>();
+    if (n == tune::REFERENCE)
+      return Error("invalid-or-stale-tuning");
     const auto base = CSpecialProtocol::TranslatePath("special://profile/");
     if (!KODI::AUDIO::OMNIPHONY::Library().Compatible())
       return Error("audio-unavailable");
