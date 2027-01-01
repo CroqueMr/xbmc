@@ -10,6 +10,73 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class NativeHDR10(unittest.TestCase):
+    def test_empty_background_view_keeps_composite_geometry(self):
+        source = (ROOT / "xbmc/cores/VideoPlayer/VideoRenderers/BaseRenderer.cpp").read_text()
+        start = source.index("{", source.index("void CBaseRenderer::ManageRenderArea()")) + 1
+        end = source.index("if (newRect.Width()", start)
+        program = r"""
+#include "guilib/WindowedVideoComposite.h"
+#include <cassert>
+struct Environment
+{
+  struct Resolution { struct { int left, top, right, bottom; } Overscan; };
+  CWindowedVideoComposite video;
+  CRect view;
+  bool fullscreen{}, calibrating{}, gui{}, plane{};
+  Environment& GetGfxContext() { return *this; }
+  Environment& GetWindowManager() { return *this; }
+  auto& GetWindowedVideoComposite() { return video; }
+  Resolution GetResInfo() const { return {{8, 4, 1912, 1076}}; }
+  CRect GetViewWindow() const { return view; }
+  bool IsFullScreenVideo() const { return fullscreen; }
+  bool IsCalibrating() const { return calibrating; }
+} env;
+struct CServiceBroker
+{
+  static auto GetGUI() { return &env; }
+  static auto GetWinSystem() { return &env; }
+};
+bool IsGuiLayer() { return env.gui; }
+bool VideoBypassesFramebuffer() { return env.plane; }
+CRect resolve()
+{
+""" + source[start:end] + r"""
+  return newRect;
+}
+int main()
+{
+  const CRect preview(20, 40, 260, 200);
+  env.video.BeginFrame(true);
+  env.view = preview;
+  assert(resolve() == preview);
+  env.view = {};
+  for (auto flag : {&env.fullscreen, &env.calibrating, &env.gui, &env.plane})
+  {
+    *flag = true;
+    assert(resolve().IsEmpty());
+    *flag = false;
+  }
+  env.video.BeginControl(preview, preview, 1, 255);
+  assert(resolve().IsEmpty());
+  assert(env.video.Queue(preview));
+  env.video.EndControl();
+  assert(resolve().IsEmpty());
+  env.video.BeginFrame(true);
+#ifdef HAVE_DVBRIDGE
+  assert(resolve() == CRect(8, 4, 1912, 1076));
+#else
+  assert(resolve().IsEmpty());
+#endif
+}
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            binary = Path(tmp) / "view"
+            for flags in ([], ["-DHAVE_DVBRIDGE"]):
+                subprocess.run(["g++", "-std=c++20", *flags, "-I", str(ROOT / "xbmc"),
+                                "-x", "c++", "-", "-o", str(binary)], input=program,
+                               text=True, check=True)
+                subprocess.run([binary], check=True)
+
     def test_reference_peak_matches_display_target(self):
         source = (ROOT / "xbmc/dialogs/DVPlaybackModes.cpp").read_text()
         start = source.index("    unsigned peak{};", source.index("bool SaveDisplayTarget("))

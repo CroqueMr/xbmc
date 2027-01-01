@@ -21,6 +21,8 @@ on:
       - 'system/shaders/GL/1.5/gl_gui_composite.*'
       - 'system/shaders/GLES/2.0/gles_gui_composite.*'
       - 'xbmc/rendering/gles/GuiCompositeShaderGLES.cpp'
+      - 'xbmc/cores/VideoPlayer/VideoRenderers/BaseRenderer.cpp'
+      - 'xbmc/guilib/WindowedVideoComposite.h'
       - 'xbmc/cores/VideoPlayer/VideoRenderers/ExternalUpscaler.h'
       - 'xbmc/cores/VideoPlayer/VideoRenderers/UpscalerPlaybackSelection.h'
       - 'xbmc/cores/VideoPlayer/test/TestExternalUpscaler.cpp'
