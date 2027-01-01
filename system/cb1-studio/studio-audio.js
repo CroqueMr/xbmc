@@ -85,13 +85,14 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
             <p class="om-note">${icon('info')}<span id="audio-why"></span></p>
           </div>
           <div id="audio-monitor" hidden>
-            <div class="om-title"><h2 id="audio-mix"></h2><button class="om-tool" id="audio-reference" hidden>${tr('Speaker layout')}</button><small id="audio-scale"></small></div>
+            <div class="om-title"><h2 id="audio-mix"></h2><small id="audio-scale"></small></div>
             <div class="om-levels">
               <div id="audio-ticks" aria-hidden="true" hidden>${[0,6,12,18,24,36,48].map(n=>
                 `<i style="top:${n/48*100}%"><span>${-n}</span></i>`).join('')}</div>
               <div id="audio-preview"></div>
             </div>
             <div class="om-tools"><span>${icon('cube')}${tr('Active objects')} · <strong id="audio-active"></strong></span>
+              <button class="om-tool" id="audio-reference" hidden>${tr('Speaker layout')}</button>
               <button id="audio-open-scene">${tr('Open 3D scene')}${icon('next')}</button></div>
           </div>
         </div>

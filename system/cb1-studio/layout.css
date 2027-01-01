@@ -1292,6 +1292,7 @@ body.editing #studio-shell #main{height:100%}
 #omniphony #audio-preview .om-meter i{--meter-direction:0deg;clip-path:inset(calc(100% - var(--level)) 0 0 round 3px 3px 0 0)}
 #audio-monitor .om-tools{border-top:1px solid var(--line);padding-top:8px;font-size:15px}
 #audio-monitor .om-tools span{display:inline-flex;align-items:center;gap:7px}
+#audio-monitor #audio-reference{margin-inline-start:auto}
 #audio-monitor .om-tools svg,#omniphony :is(#audio-open-scene,#audio-measures){color:var(--mode-ink)}
 #omniphony #audio-open-scene{padding-inline:0}
 #omniphony .om-map{margin:auto;max-width:min(100%,82dvh)}
@@ -1633,7 +1634,9 @@ body.editing #studio-shell #main{height:100%}
   #audio-ticks{left:29px}
   #audio-ticks span{right:calc(100% + 6px);font-size:11px}
   #omniphony #audio-preview .om-meter{font-size:clamp(10px,2.9vw,14px)}
-  #audio-monitor .om-tools,#omniphony #audio-open-scene{font-size:13px}
+  #audio-monitor .om-tools:has(#audio-reference:not([hidden])) span{flex-basis:100%}
+  #audio-monitor #audio-reference{margin-inline-start:0;padding-inline:9px}
+  #audio-monitor .om-tools,#omniphony #audio-open-scene,#omniphony #audio-reference{font-size:13px}
 }
 @media(max-width:600px){
   #audio-gainmeters,#audio-ometers{grid-template-columns:1fr}
