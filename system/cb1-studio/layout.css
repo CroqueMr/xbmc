@@ -1279,9 +1279,13 @@ body.editing #studio-shell #main{height:100%}
 #omniphony #audio-scene small{font-size:clamp(12px,.9vw,15px)}
 #omniphony #audio-scene .om-path{grid-column:1/-1;margin-top:14px;font-size:14px}
 #audio-sink,#audio-live{color:var(--hi)}
-#audio-live{font-size:13px}
-#omniphony .om-stage,#omniphony .om-left,#omniphony .om-right{display:flex;flex-direction:column;min-height:0}
-#omniphony .om-space{flex:1;position:relative;min-height:200px}
+#audio-live{font-size:13px;padding:5px 10px;background:var(--rail);border-radius:999px}
+#audio-live:empty{display:none}
+#omniphony .om-left,#omniphony .om-right{display:flex;flex-direction:column;min-height:0}
+#omniphony .om-stage{display:grid;grid-template-rows:1fr auto auto;min-height:0}
+#omniphony .om-stage>.om-title:first-child{grid-area:1/1;align-self:start;z-index:1;pointer-events:none}
+#omniphony .om-stage>.om-title:first-child .om-seg{pointer-events:auto}
+#omniphony .om-space{grid-area:1/1;position:relative;min-height:200px}
 #audio-room{width:100%;height:100%;position:absolute;inset:0;touch-action:none}
 #audio-room.om-orbit{cursor:grab}
 #audio-room.om-orbit:active{cursor:grabbing}
@@ -1340,7 +1344,7 @@ body.editing #studio-shell #main{height:100%}
 @media(max-width:680px){
   #audio-scene,#audio-scene.om-dense{grid-template-columns:minmax(0,1fr);padding-top:9px}
   #omniphony #audio-scene .om-title{min-height:32px}
-  #omniphony .om-space{min-height:clamp(250px,82vw,425px)}
+  #omniphony .om-space{min-height:calc(clamp(250px,82vw,425px) + 45px)}
   #omniphony .om-angle{justify-content:space-between}
   #omniphony .om-layers{width:100%;justify-content:space-between;gap:2px}
   #omniphony #audio-scene .om-layers button{width:auto;flex:1}

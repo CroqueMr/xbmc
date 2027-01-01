@@ -414,6 +414,9 @@ test('Omniphony zooms the scene, resumes orbit after a pinch and resets the came
   const view = () => canvas.evaluate(el => el.toDataURL());
   const box = await canvas.boundingBox();
   const x = Math.round(box.x + box.width/2), y = Math.round(box.y + box.height/2);
+  const live = await page.locator('#audio-live').boundingBox();
+  assert.equal(await page.evaluate(([x,y]) => document.elementFromPoint(x,y).id,
+    [x,live.y + live.height/2]), 'audio-room', 'the gap between the scene controls passes gestures through');
   const original = await view();
   await canvas.dispatchEvent('wheel', {clientX:x, clientY:y, deltaY:-120, cancelable:true});
   const zoomed = await view();
