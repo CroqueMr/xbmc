@@ -372,7 +372,22 @@ void CBaseRenderer::CalculateFrameAspectRatio(unsigned int desired_width, unsign
 
 void CBaseRenderer::ManageRenderArea()
 {
-  const CRect newRect = CServiceBroker::GetWinSystem()->GetGfxContext().GetViewWindow();
+  const auto& graphics = CServiceBroker::GetWinSystem()->GetGfxContext();
+  CRect newRect = graphics.GetViewWindow();
+#ifdef HAVE_DVBRIDGE
+  // RenderEx also runs behind windows without a video control. The composite
+  // still needs a fitted video frame, even when the GUI covers it completely.
+  if (newRect.IsEmpty() && !graphics.IsFullScreenVideo() && !graphics.IsCalibrating() &&
+      !IsGuiLayer() && !VideoBypassesFramebuffer())
+  {
+    const auto& video = CServiceBroker::GetGUI()->GetWindowManager().GetWindowedVideoComposite();
+    if (!video.CurrentControl() && !video.HasOwner())
+    {
+      const auto& bounds = graphics.GetResInfo().Overscan;
+      newRect.SetRect(bounds.left, bounds.top, bounds.right, bounds.bottom);
+    }
+  }
+#endif
   if (newRect.Width() != m_viewRect.Width() || newRect.Height() != m_viewRect.Height())
     CLog::Log(LOGDEBUG, "CBaseRenderer::ManageRenderArea: viewRect {:.0f}x{:.0f} -> {:.0f}x{:.0f}",
               m_viewRect.Width(), m_viewRect.Height(), newRect.Width(), newRect.Height());
