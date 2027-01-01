@@ -283,6 +283,12 @@ bool CProfileManager::LoadProfile(unsigned int index)
     return false;
   }
 
+  // The application thread serializes profile changes. Let the outgoing
+  // service, JSON-RPC and texture workers finish reading the old profile
+  // before we join them. Do not publish the new profile until they exit.
+  const int targetId = m_profiles[index].getId();
+  const bool saveSkin = !m_previousProfileLoadedForLogin;
+  lock.unlock();
   PrepareLoadProfile(index);
 
   if (index == MASTER_PROFILE_ID && IsMasterProfile())
@@ -300,7 +306,7 @@ bool CProfileManager::LoadProfile(unsigned int index)
   // save any settings of the currently used skin but only if the (master)
   // profile hasn't just been loaded as a temporary profile for login
   auto skin = CServiceBroker::GetGUI()->GetSkinInfo();
-  if (skin && !m_previousProfileLoadedForLogin)
+  if (skin && saveSkin)
     skin->SaveSettings();
 
   // @todo: why is m_settings not used here?
@@ -314,6 +320,13 @@ bool CProfileManager::LoadProfile(unsigned int index)
 
   // Reset database manager state once database users are stopped (ex. texture cache)
   CServiceBroker::GetDatabaseManager().Deinitialize();
+
+  lock.lock();
+  if (index >= m_profiles.size() || m_profiles[index].getId() != targetId)
+  {
+    CLog::LogF(LOGERROR, "Target profile changed during shutdown");
+    return false;
+  }
 
   SetCurrentProfileId(index);
   m_previousProfileLoadedForLogin = false;
@@ -380,6 +393,7 @@ bool CProfileManager::LoadProfile(unsigned int index)
   UpdateCurrentProfileDate();
   FinalizeLoadProfile();
 
+  lock.lock();
   m_profileLoadedForLogin = false;
 
   return true;
@@ -490,7 +504,7 @@ bool CProfileManager::DeleteProfile(unsigned int index)
 {
   std::unique_lock lock(m_critical);
   const CProfile* profile = GetProfile(index);
-  if (!profile)
+  if (!profile || index == MASTER_PROFILE_ID)
   {
     CLog::LogF(LOGERROR, "Profile not deleted. Invalid profile id {}", index);
     return false;
@@ -509,7 +523,25 @@ bool CProfileManager::DeleteProfile(unsigned int index)
   // Doing it after a profile switch can prevent the confirmation dialog
   // from ever being shown (the old profile's windows are already gone).
   CGUIComponent* gui = CServiceBroker::GetGUI();
+  const int deletingId = m_profiles[index].getId();
+  lock.unlock();
   const bool deleteFiles = gui && gui->ConfirmDelete(item->GetPath());
+  lock.lock();
+  if (index >= m_profiles.size() || m_profiles[index].getId() != deletingId)
+    return false;
+
+  // Readers must still resolve the outgoing profile until its services
+  // have stopped. Erasing it first could point them at the next user.
+  if (index == m_currentProfile)
+  {
+    lock.unlock();
+    if (!LoadProfile(MASTER_PROFILE_ID))
+      return false;
+    m_settings->Save();
+    lock.lock();
+    if (index >= m_profiles.size() || m_profiles[index].getId() != deletingId)
+      return false;
+  }
 
   // Keep auto-login and last-used indices consistent with the vector after
   // the erase, regardless of which profile is being removed.
@@ -523,18 +555,9 @@ bool CProfileManager::DeleteProfile(unsigned int index)
   else if (index < m_lastUsedProfile)
     --m_lastUsedProfile;
 
-  const bool deletingCurrentProfile = (index == m_currentProfile);
-
   m_profiles.erase(m_profiles.begin() + index);
 
-  if (deletingCurrentProfile)
-  {
-    // Switch away from the deleted profile - this also releases open
-    // database and texture-cache handles so the folder can be removed.
-    LoadProfile(MASTER_PROFILE_ID);
-    m_settings->Save();
-  }
-  else if (index < m_currentProfile)
+  if (index < m_currentProfile)
   {
     // A profile before the current one was removed; the current index
     // shifted down, so keep it pointing at the same profile.
@@ -649,7 +672,14 @@ void CProfileManager::LoadMasterProfileForLogin()
     // determines that the (master) profile has only been loaded for login
     m_profileLoadedForLogin = true;
 
-    LoadProfile(MASTER_PROFILE_ID);
+    lock.unlock();
+    const bool loaded = LoadProfile(MASTER_PROFILE_ID);
+    lock.lock();
+    if (!loaded)
+    {
+      m_profileLoadedForLogin = false;
+      return;
+    }
 
     // remember that the (master) profile has only been loaded for login
     m_previousProfileLoadedForLogin = true;
