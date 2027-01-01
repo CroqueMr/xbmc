@@ -3,6 +3,7 @@
 
 #include "OmniphonyRuntime.h"
 #ifdef CB1_HAS_OMNIPHONY
+#include "cores/VideoPlayer/OmniphonyLayout.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -28,7 +29,7 @@ public:
 
   bool Open(const char* codec, uint32_t rate, const std::string& config,
             const std::string& layout, const std::string& bridges, bool binaural,
-            double tailMs = 0., bool requireRoom = false)
+            double tailMs = 0., bool requireRoom = false, const SceneLayout* reference = nullptr)
   {
     if (m_handle || !m_api.Compatible() || rate < 8000 || rate > 192000)
       return false;
@@ -55,18 +56,21 @@ public:
     m_api.set_channel_mode(m_handle, 1);
     m_api.set_channel_mapping(m_handle, 1);
     m_count = m_api.channel_layout(m_handle, m_layout.data(), m_layout.size());
-    if (binaural ? (m_count != 2 || m_layout[0] != 0 || m_layout[1] != 1)
+    if (!m_count || m_count > m_layout.size())
+      return false;
+    if (reference ? (binaural || m_count != reference->speakers.size()) :
+        binaural ? (m_count != 2 || m_layout[0] != 0 || m_layout[1] != 1)
                  : (m_count != 6 && m_count != 8))
       return false;
     uint32_t mask = 0;
     for (uint32_t i = 0; i < m_count; ++i)
     {
       const auto channel = m_layout[i];
-      if (channel > 15 || (mask & (1u << channel)))
+      if (channel >= channels.size() || (mask & (1u << channel)))
         return false;
       mask |= 1u << channel;
     }
-    if (mask != (binaural ? 3u : (m_count == 6 ? 0x3fu : 0xc03fu)))
+    if (mask != (reference ? reference->Mask() : binaural ? 3u : m_count == 6 ? 0x3fu : 0xc03fu))
       return false;
     m_rate = rate;
     m_samples.resize(16384 * m_count);
@@ -81,7 +85,7 @@ public:
   bool Prepare(uint32_t rate, const std::vector<std::vector<float>>& taps, uint32_t tailFrames = 0)
   {
 #if ORENDER_ABI_MINOR >= 14
-    if (!m_handle || m_primed || !m_api.prepare_filters || m_count <= 2 || taps.size() != m_count)
+    if (!m_handle || m_primed || !m_api.prepare_filters || (m_count != 6 && m_count != 8) || taps.size() != m_count)
       return false;
     constexpr uint8_t shortOrder[] = {0, 1, 2, 3, 4, 5};
     constexpr uint8_t longOrder[] = {0, 1, 2, 3, 14, 15, 4, 5};
@@ -292,7 +296,7 @@ private:
   uint32_t m_remaining{}, m_relativeTail{};
   const Runtime& m_api{Library()};
   OrenderRenderer* m_handle{};
-  std::array<uint8_t, 8> m_layout{};
+  std::array<uint8_t, SceneLayout::MAX_CHANNELS> m_layout{};
   std::vector<float> m_samples;
   uint32_t m_rate{}, m_count{}, m_skip{}, m_delay{};
   size_t m_frames{}, m_offset{};

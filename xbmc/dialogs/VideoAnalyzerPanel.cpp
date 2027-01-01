@@ -627,13 +627,19 @@ struct Room
   const int shift;
   const Colour accent;
 
+  const KODI::AUDIO::OMNIPHONY::SceneLayout& geometry;
+  const float halfX = geometry.width / 2, halfY = geometry.depth / 2, ceilingZ = geometry.height;
+  const float fit = std::min({2.9f / halfX, 3.3f / halfY, 2.95f / ceilingZ});
+
   Position Project(float x, float y, float z) const
   {
     constexpr float yaw = -22.f * std::numbers::pi_v<float> / 180.f;
     constexpr float pitch = 24.f * std::numbers::pi_v<float> / 180.f;
+    x *= fit;
+    y *= fit;
     const float u = std::cos(yaw) * x + std::sin(yaw) * y;
     const float v = std::cos(yaw) * y - std::sin(yaw) * x;
-    z -= 1.475f;
+    z = (z - ceilingZ / 2) * fit;
     const float depth = std::cos(pitch) * v - std::sin(pitch) * z;
     const float scale = (big ? 69.12f : 32.25f) / (1 + depth / 18);
     return {(big ? 372.f - shift : 188.f) + scale * u,
@@ -644,8 +650,8 @@ struct Room
   {
     // ADM zero elevation is ear height, with floor and ceiling at -1 and +1.
     const float z = std::clamp(p.z, -1.f, 1.f);
-    return Project(2.9f * std::clamp(p.x, -1.f, 1.f), 3.3f * std::clamp(p.y, -1.f, 1.f),
-                   floor ? 0.f : 1.12f + z * (z > 0 ? 1.83f : 1.12f));
+    return Project(halfX * std::clamp(p.x, -1.f, 1.f), halfY * std::clamp(p.y, -1.f, 1.f),
+                   floor ? 0.f : 1.12f + z * (z > 0 ? ceilingZ - 1.12f : 1.12f));
   }
 
   void Paint(int x, int y, Colour c, float opacity) const
@@ -744,26 +750,28 @@ struct Room
     Dot({p.x - radius * .35f, p.y - radius * .34f, p.z}, radius * .55f, white, 1.f, true);
   }
 
+  auto Corners(float z) const
+  {
+    return std::array{Project(-halfX, halfY, z), Project(halfX, halfY, z),
+                      Project(halfX, -halfY, z), Project(-halfX, -halfY, z)};
+  }
+
   void DrawRoom() const
   {
-    const auto corners = [&](float z)
-    {
-      return std::array{Project(-2.9f, 3.3f, z), Project(2.9f, 3.3f, z),
-                        Project(2.9f, -3.3f, z), Project(-2.9f, -3.3f, z)};
-    };
-    const auto floor = corners(0), ceiling = corners(2.95f);
+    const auto floor = Corners(0), ceiling = Corners(ceilingZ);
     for (int i = 0; i < 2; ++i)
       Face({floor[i], floor[i + 1], ceiling[i + 1], ceiling[i]}, 0x528ab0, 0x7caccc, .1f);
     Face(floor, 0x47799c, 0x7db8d4, .19f);
     for (int i = 1; i < 12; ++i)
     {
-      const float x = 2.9f * (i / 6.f - 1), y = 3.3f * (i / 6.f - 1);
+      const float x = halfX * (i / 6.f - 1), y = halfY * (i / 6.f - 1);
       const float opacity = i == 6 ? .36f : .14f;
-      Stroke(Project(x, -3.3f, 0), Project(x, 3.3f, 0), 0x98c2e3, opacity);
-      Stroke(Project(-2.9f, y, 0), Project(2.9f, y, 0), 0x98c2e3, opacity);
+      Stroke(Project(x, -halfY, 0), Project(x, halfY, 0), 0x98c2e3, opacity);
+      Stroke(Project(-halfX, y, 0), Project(halfX, y, 0), 0x98c2e3, opacity);
     }
     for (float r : {.42f, 1.f, 2.f})
     {
+      if (r > std::min(halfX,halfY)) continue;
       auto a = Project(r, 0, 0);
       for (int i = 1; i <= 96; ++i)
       {
@@ -774,13 +782,10 @@ struct Room
         a = b;
       }
     }
-    for (int i = 0; i < 4; ++i)
-    {
-      Stroke(ceiling[i], ceiling[(i + 1) % 4], 0x94cbe5, .47f);
-      Stroke(floor[i], ceiling[i], 0x94cbe5, .28f);
-    }
-    Face({Project(-1.65f, 3.275f, .95f), Project(1.65f, 3.275f, .95f),
-          Project(1.65f, 3.275f, 2.43f), Project(-1.65f, 3.275f, 2.43f)},
+    Stroke(floor[1], ceiling[1], 0x94cbe5, .28f);
+    const float w = std::min(1.65f,halfX*.8f), y = halfY-.025f, top = std::min(2.43f, ceilingZ - .1f);
+    Face({Project(-w, y, .95f), Project(w, y, .95f),
+          Project(w, y, top), Project(-w, y, top)},
          0xb9def9, 0xabd5f3, .32f, 0x305477);
   }
 
@@ -930,35 +935,50 @@ struct Room
   }
 
   // Cabinet anchors for each labelled bus, including the non-spatial LFE.
+  using Model = KODI::AUDIO::OMNIPHONY::CabinetModel;
   struct Speaker
   {
     uint8_t label;
+    Model model;
+    bool overhead;
     int x, y;
     Position anchor;
-    bool Tower() const { return label == 0 || label == 1; }
+    bool Tower() const { return model == Model::Tower; }
   };
-  static constexpr std::array<Speaker, 8> speakers{{
-      {0, -170, -136, {-1.99f, 2.95f, .62f}}, {2, 0, -154, {0, 3.04f, .655f}},
-      {1, 170, -136, {1.99f, 2.95f, .62f}}, {3, 267, -136, {2.52f, 2.77f, .27f}},
-      {4, -246, 32, {-2.67f, -.62f, 1.15f}}, {5, 246, 32, {2.67f, -.62f, 1.15f}},
-      {14, -139, 141, {-1.93f, -2.97f, 1.12f}}, {15, 139, 141, {1.93f, -2.97f, 1.12f}}}};
+  Speaker At(size_t i) const
+  {
+    const auto& s = geometry.speakers[i];
+    float z = s.z;
+    if (!s.Overhead() && s.model == Model::Tower)
+      z = std::max(.62f, z - .5f);
+    return {s.label, s.model, s.Overhead(), int(243 * s.x / halfX), int(-156 * s.y / halfY),
+            {s.x, s.y, z}};
+  }
 
   void Cabinet(const Speaker& box) const
   {
     const auto& speaker = box.anchor;
-    const bool sub = box.label == 3, tower = box.Tower(), centre = box.label == 2;
-    const float s = tower ? .156f : centre ? .388f : sub ? .197f : .124f;
-    const float h = tower ? .56f : centre ? .145f : sub ? .235f : .20f;
-    const float depth = centre ? .147f : s;
-    const float length = std::hypot(speaker.x, speaker.y);
-    const float sn = -speaker.x / length, cs = -speaker.y / length;
+    const bool sub = box.model == Model::Subwoofer, tower = box.Tower();
+    const bool centre = box.model == Model::Horizontal, small = box.model == Model::Satellite;
+    const float s = tower ? .156f : centre ? .388f : sub ? .197f : small ? .085f : .124f;
+    const float h = tower ? .56f : centre ? .145f : sub ? .235f : small ? .104f : .20f;
+    const float depth = tower ? .167f : centre ? .147f : sub ? .18f : s;
+    const float angle = std::atan2(-speaker.x,-speaker.y);
+    const float sn = std::sin(angle), cs = std::cos(angle);
+    const float pitch = small || box.overhead
+        ? std::atan2(geometry.EAR - speaker.z, std::hypot(speaker.x, speaker.y)) : 0.f;
+    const float cp = std::cos(pitch), sp = std::sin(pitch);
+    const float extent = cp * h + std::abs(sp) * depth;
+    const float mid = std::clamp(speaker.z, extent, ceilingZ - extent);
     const auto vertex = [&](float a, float b, float z)
     {
       b *= depth / s;
-      return Project(speaker.x + a * cs + b * sn, speaker.y - a * sn + b * cs, speaker.z + z);
+      const float forward = b * cp - z * sp;
+      return Project(speaker.x + a * cs + forward * sn, speaker.y - a * sn + forward * cs,
+                     mid + b * sp + z * cp);
     };
     const auto center = vertex(0, 0, 0);
-    Stroke(Project(speaker.x, speaker.y, 0), center, 0x8bbde9, .3f, 2);
+    Stroke(Project(speaker.x, speaker.y, box.overhead ? ceilingZ : 0), center, 0x8bbde9, .3f, 2);
     constexpr Colour edge = 0x93bedb;
     Dot(center, (big ? 20.f : 12.f) * (sub ? 1.25f : 1.f), edge, .14f, true);
     const std::array v{vertex(-s, -s, -h), vertex(-s, s, -h), vertex(s, s, -h),
@@ -973,11 +993,11 @@ struct Room
       Face({v[i], v[j], v[j + 4], v[i + 4]}, walls[i], edge, 1);
       if (i != 1)
         continue;
-      for (int k = 0; k < (sub ? 1 : tower || centre ? 3 : 2); ++k)
+      for (int k = 0; k < (sub || small ? 1 : tower || centre ? 3 : 2); ++k)
       {
         const float r = centre ? (k==1 ? .036f : .084f) : tower ? (k==2 ? .041f : .092f)
                                                         : s * (k ? .24f : .63f);
-        const float z = centre || sub ? 0.f : tower ? -.31f+k*.33f : k ? .10f : -.05f;
+        const float z = centre || sub || small ? 0.f : tower ? -.31f+k*.33f : k ? .10f : -.05f;
         std::array<Position, 16> cone;
         for (size_t n = 0; n < cone.size(); ++n)
         {
@@ -987,15 +1007,17 @@ struct Room
         Face(cone, 0x0a1a2c, edge, 1);
       }
     }
-    Face({v[4], v[5], v[6], v[7]}, edge, edge, 1);
+    const int cap = (v[5].x - v[4].x) * (v[7].y - v[4].y) >
+                    (v[5].y - v[4].y) * (v[7].x - v[4].x) ? 4 : 0;
+    Face({v[cap], v[cap + 1], v[cap + 2], v[cap + 3]}, edge, edge, 1);
   }
 
   void PlanSpeaker(Position p, const Speaker& box, float level) const
   {
-    const bool centre = box.label == 2;
-    const bool sub = box.label == 3;
-    const int w = centre ? 30 : sub ? 15 : box.Tower() ? 12 : 11;
-    const int h = centre ? 11 : box.Tower() ? 28 : 15;
+    const bool centre = box.model == Model::Horizontal;
+    const bool sub = box.model == Model::Subwoofer, small = box.model == Model::Satellite;
+    const int w = centre ? 30 : sub ? 15 : box.Tower() ? 12 : small ? 8 : 11;
+    const int h = centre ? 11 : box.Tower() ? 28 : small ? 9 : 15;
     const Colour edge = Mix(0xbbd9f6, 0x80ebd7, level);
     const Colour fill = Mix(0x0e2038, 0x103339, level);
     if (level > 0)
@@ -1018,8 +1040,8 @@ struct Room
       if (radius > 3)
         Dot(center, radius - 1.8f, fill);
     };
-    if (sub)
-      cone(0, 0, 9.5f);
+    if (sub || small)
+      cone(0, 0, small ? 5.f : 9.5f);
     else if (centre)
     {
       cone(-17, 0, 6.4f);
@@ -1069,8 +1091,9 @@ struct Room
     // The headphone meters are stereo, not per-virtual-speaker measurements.
     const bool virtualBus = scene.active == BINAURAL && scene.virtualSpeakers;
     const auto end = scene.labels.begin() + scene.channels;
-    for (const auto& speaker : speakers)
+    for (size_t i=0; i<geometry.speakers.size(); ++i)
     {
+      const auto speaker = At(i);
       const auto found = std::find(scene.labels.begin(), end, speaker.label);
       if (!virtualBus && found == end)
         continue;
@@ -1103,18 +1126,18 @@ struct Room
       enum { HEAD, SPEAKER, OBJECT } kind;
       size_t index;
     };
-    std::array<Actor, 1 + speakers.size() + std::tuple_size_v<decltype(scene.objects)>> actors;
+    std::array<Actor, 1 + SceneLayout::MAX_CHANNELS + std::tuple_size_v<decltype(scene.objects)>> actors;
     auto last = actors.begin();
     *last++ = {Project(0, 0, 1.12f), Actor::HEAD, 0};
     const auto end = scene.labels.begin() + scene.channels;
-    for (size_t i = 0; i < speakers.size(); ++i)
+    for (size_t i = 0; i < geometry.speakers.size(); ++i)
     {
       // The binaural renderer uses the 7.1 layout before the stereo output stage.
       // Direct HRTF rendering skips that stage entirely.
       if (scene.active == BINAURAL ? !scene.virtualSpeakers :
-          std::find(scene.labels.begin(), end, speakers[i].label) == end)
+          std::find(scene.labels.begin(), end, geometry.speakers[i].label) == end)
         continue;
-      const auto& p = speakers[i].anchor;
+      const auto p = At(i).anchor;
       *last++ = {Project(p.x, p.y, p.z), Actor::SPEAKER, i};
     }
     for (size_t i = 0; i < scene.count; ++i)
@@ -1153,7 +1176,7 @@ struct Room
       if (it->kind == Actor::HEAD)
         Listener(it->point, scene);
       else if (it->kind == Actor::SPEAKER)
-        Cabinet(speakers[it->index]);
+        Cabinet(At(it->index));
       else
       {
         const auto& o = scene.objects[it->index];
@@ -1161,6 +1184,17 @@ struct Room
                                  : std::max(2.35f, 4.41f + Level(o.peak) / 24);
         Ball(it->point, radius, colours[o.id % colours.size()]);
       }
+    }
+
+    // The fixed camera sees the ceiling, the left wall and the rear wall.
+    const auto floor = Corners(0), ceiling = Corners(ceilingZ);
+    for (int i = 0; i < 4; ++i)
+    {
+      Stroke(ceiling[i], ceiling[(i + 1) % 4], 0x94cbe5, .47f);
+      if (i != 1)
+        Stroke(floor[i], ceiling[i], 0x94cbe5, .28f);
+      if (i >= 2)
+        Stroke(floor[i], floor[(i + 1) % 4], 0x7db8d4, .45f);
     }
   }
 };
@@ -1239,7 +1273,7 @@ void Panel::Audio(const KODI::AUDIO::OMNIPHONY::Snapshot& scene,
   const int columns = std::max(1, (count + 9) / 10);
   const bool dense = columns > 1;
   const int head = big ? 135 : 78;
-  const int base = big ? 350 : 242;
+  const int base = big ? 350 : scene.channels > 10 ? 224 : 242;
   const int objX = big ? (wide ? 767 : 832) : 574;
   const int speakerX = big ? (wide ? 1335 : 1310) : 1006;
   const int objRight = speakerX - (big ? 67 : 53);
@@ -1265,10 +1299,11 @@ void Panel::Audio(const KODI::AUDIO::OMNIPHONY::Snapshot& scene,
   };
   const auto scale = [&](int start, int end, int y, int bottomY)
   {
-    for (int step = 0; step <= 5; ++step)
+    const int steps = end - start < 176 ? 2 : 5;
+    for (int step = 0; step <= steps; ++step)
     {
-      const int x = start + (end - start) * step / 5;
-      LabelAt(x, y, std::to_string(-60 + step * 12), muted, XBFONT_CENTER_X, "CB1.InfoBodyCompact");
+      const int x = start + (end - start) * step / steps;
+      LabelAt(x, y, std::to_string(-60 + step * 60 / steps), muted, XBFONT_CENTER_X, "CB1.InfoBodyCompact");
       Line(x, y + 15, x, bottomY, 0xff1a2c3d);
     }
   };
@@ -1287,7 +1322,8 @@ void Panel::Audio(const KODI::AUDIO::OMNIPHONY::Snapshot& scene,
       for (int x : {start + tick - 1, start + tick})
         Line(x, y - radius - 2, x, y + radius + 2, white);
   };
-  const Room room{*this, big, wide ? 33 : 0, accent};
+  const auto& geometry = scene.room ? *scene.room : *Preset("7.1");
+  const Room room{*this, big, wide ? 33 : 0, accent, geometry};
   if (big && audioView == 2)
   {
     constexpr int mid = 562, last = 1180;
@@ -1335,18 +1371,27 @@ void Panel::Audio(const KODI::AUDIO::OMNIPHONY::Snapshot& scene,
             "dB", peak > 1.f ? 0xffff948d : mint);
     constexpr int meterLeft = mid + 64, valueRight = last - 70;
     constexpr int meterRight = valueRight - 96;
-    const unsigned size = stereo ? 2 : std::min(scene.channels, 8u);
+    const unsigned size = stereo ? 2 : scene.channels;
     const int spacing = size <= 2 ? 96 : size > 6 ? 35 : 48;
-    scale(meterLeft, meterRight, 296, size <= 2 ? 455 : 590);
+    const int split = size > 8 ? (valueRight - mid + 24) / 2 : 0;
+    for (int offset : {0, split})
+    {
+      scale(meterLeft + offset, meterRight - split + offset, 296, size <= 2 ? 455 : 590);
+      if (!split)
+        break;
+    }
     LabelAt(valueRight, 296, "dBFS", muted, XBFONT_RIGHT, "CB1.InfoBodyCompact");
     for (unsigned i = 0; i < size; ++i)
     {
-      const int y = 336 + i * spacing;
+      const int rowsPerColumn = split ? (size + 1) / 2 : size;
+      const int offset = (i / rowsPerColumn) * split;
+      const int y = 336 + (i % rowsPerColumn) * spacing;
       const float amp = stereo ? scene.stereo->channel[i].peak.load() : scene.levels[i];
       const float held = stereo ? history.mixPeaks[i].value : history.peaks[i].value;
-      LabelAt(mid, y, stereo || headphones ? Text(44837 + i) : channels[scene.labels[i]], white);
-      meter(meterLeft, meterRight, y, amp, held, 5);
-      LabelAt(valueRight, y, value(amp), white, XBFONT_RIGHT, "CB1.InfoBody");
+      LabelAt(mid + offset, y, stereo || headphones ? Text(44837 + i) : channels[scene.labels[i]], white, 0,
+              split ? "CB1.InfoCaption" : "CB1.InfoBody");
+      meter(meterLeft + offset, meterRight - split + offset, y, amp, held, 5);
+      LabelAt(valueRight - split + offset, y, value(amp), white, XBFONT_RIGHT, split ? "CB1.InfoCaption" : "CB1.InfoBody");
     }
     if (stereo)
       metric(mid, valueRight, 500, Text(44857), "5.1  ›  2.0");
@@ -1390,10 +1435,10 @@ void Panel::Audio(const KODI::AUDIO::OMNIPHONY::Snapshot& scene,
   const int margin = big ? 35 : 27;
   Line(objX - margin, head - 22, objX - margin, bottom, grid);
   Line(speakerX - margin, head - 22, speakerX - margin, big ? 380 : bottom, grid);
-  const std::string layout = scene.channels == 8 ? " 7.1" : scene.channels == 6 ? " 5.1" :
+  const std::string layout = scene.room && !headphones ? " " + std::string(geometry.name) : scene.channels == 8 ? " 7.1" : scene.channels == 6 ? " 5.1" :
                              scene.channels == 2 ? " 2.0" : "";
   if (big && audioView)
-    section(40, head, headphones ? (scene.virtualSpeakers ? Text(44835) + " 7.1" : Text(44821)) :
+    section(40, head, headphones ? (scene.virtualSpeakers ? Text(44835) + " " + std::string(geometry.name) : Text(44821)) :
         Text(scene.referenceMix ? 44862 : 44813) + layout);
   else
     section(big ? 40 : 393, head, Text(big && headphones ? 44835 : 44810));
@@ -1451,8 +1496,13 @@ void Panel::Audio(const KODI::AUDIO::OMNIPHONY::Snapshot& scene,
           headphones ? Text(big ? 44836 : 44821) : Text(scene.referenceMix ? 44862 : 44813) + (big ? layout : ""));
   LabelAt(right, head, "dBFS", muted, XBFONT_RIGHT);
   const Box meters{speakerX + 32, upper, right - 12, base};
+  const int split = scene.channels > 8 ? (right - speakerX + 22) / 2 : 0;
   if (big)
-    scale(speakerX + 56, right - 96, 166, 380);
+  {
+    scale(speakerX + 56, right - 96 - split, 166, 380);
+    if (split)
+      scale(speakerX + split + 56, right - 96, 166, 380);
+  }
   else
     for (int db : {0, -20, -40, -60})
       Grid(meters, meters.Y(1.f + db / 60.f), std::to_string(db));
@@ -1463,11 +1513,15 @@ void Panel::Audio(const KODI::AUDIO::OMNIPHONY::Snapshot& scene,
     const auto label = headphones ? Text(44837 + i) : channels[scene.labels[i]];
     if (big)
     {
-      const int spacing = channelCount <= 2 ? 64 : channelCount <= 6 ? 35 : 25;
-      const int y = 283 + (2 * i + 1 - channelCount) * spacing / 2;
-      LabelAt(speakerX, y, label, white);
-      meter(speakerX + 56, right - 96, y, scene.levels[i], history.peaks[i].value, 5);
-      LabelAt(right, y, value(scene.levels[i]), white, XBFONT_RIGHT, "CB1.InfoBody");
+      const int rowsPerColumn = split ? (channelCount + 1) / 2 : channelCount;
+      const int offset = (i / rowsPerColumn) * split;
+      const int spacing = rowsPerColumn <= 2 ? 64 : rowsPerColumn <= 6 ? 35 : 25;
+      const int y = 283 + (2 * (i % rowsPerColumn) + 1 - rowsPerColumn) * spacing / 2;
+      const char* font = split ? "CB1.InfoCaption" : "CB1.InfoBody";
+      LabelAt(speakerX + offset, y, label, white, 0, font);
+      meter(speakerX + offset + 56, right - split + offset - 96, y,
+            scene.levels[i], history.peaks[i].value, 5);
+      LabelAt(right - split + offset, y, value(scene.levels[i]), white, XBFONT_RIGHT, font);
       continue;
     }
     const int x = meters.X((i + .5f) / channelCount);
@@ -1479,7 +1533,7 @@ void Panel::Audio(const KODI::AUDIO::OMNIPHONY::Snapshot& scene,
     if (peak < at)
       for (int offset : {-1, 0})
         Line(x - radius, peak + offset, x + radius, peak + offset, white);
-    LabelAt(x, base + 14, label, muted, XBFONT_CENTER_X, "CB1.InfoCaption");
+    LabelAt(x, base + 14 + (channelCount > 10 ? (i % 2) * 18 : 0), label, muted, XBFONT_CENTER_X, "CB1.InfoCaption");
   }
   if (big)
     Line(objX, 395, width - 40, 395, grid);

@@ -2,6 +2,7 @@
 #pragma once
 
 #include "OmniphonyRoom.h"
+#include "OmniphonyLayout.h"
 
 namespace KODI::AUDIO::OMNIPHONY::TUNING
 {
@@ -10,6 +11,7 @@ namespace fs = std::filesystem;
 
 // Headphones have two rendered channels. Stereo keeps Kodi's 5.1 downmix.
 constexpr int STEREO = 20;
+constexpr int REFERENCE = 30;
 inline std::vector<std::string> Names(int n)
 {
   return n == STEREO ? std::vector<std::string>{"FL", "FR"} : ROOM::Names(n);
@@ -39,11 +41,13 @@ inline Json Processing(int n)
 inline fs::path Path(const std::string& base, int n)
 {
   return fs::path(base) / "omniphony" /
-         (n == STEREO ? "stereo.yaml" : n == 2 ? "headphones.yaml" : n == 6 ? "speakers-51.yaml" : "speakers-71.yaml");
+         (n == REFERENCE ? "reference.yaml" : n == STEREO ? "stereo.yaml" : n == 2 ? "headphones.yaml" : n == 6 ? "speakers-51.yaml" : "speakers-71.yaml");
 }
 
 inline Json Default(int n)
 {
+  if (n == REFERENCE)
+    return {{"revision",0u}};
   Json controls = Json::object();
   if (n == 2)
   {
@@ -62,6 +66,129 @@ inline Json Default(int n)
 inline bool In(const Json& value, double minimum, double maximum)
 {
   return value.is_number() && value.get<double>() >= minimum && value.get<double>() <= maximum;
+}
+
+inline Json Geometry(const SceneLayout& room, bool withModels = false)
+{
+  Json points = Json::object();
+  for (const auto& s : room.speakers)
+    points[channels[s.label]] = {s.x,s.y,s.z};
+  Json result{{"layout",room.name},{"size",{room.width,room.depth,room.height}},{"positions",points}};
+  if (withModels)
+    for (const auto& s : room.speakers)
+      result["models"][channels[s.label]] = cabinetNames[static_cast<size_t>(s.model)];
+  return result;
+}
+
+inline std::shared_ptr<SceneLayout> ParseGeometry(const Json& value)
+{
+  if (!value.is_object() || value.size()!=3 || !value.contains("layout") ||
+      !value["layout"].is_string() || !value.contains("size") || !value.contains("positions"))
+    return {};
+  const auto preset = Preset(value["layout"].get<std::string>());
+  const auto& size = value["size"];
+  const auto& points = value["positions"];
+  if (!preset || preset->speakers.size()<3 || !size.is_array() || size.size()!=3 || !In(size[0],2,20) ||
+      !In(size[1],2,20) || !In(size[2],2,8) ||
+      !points.is_object() || points.size()!=preset->speakers.size())
+    return {};
+  auto room = std::make_shared<SceneLayout>(*preset);
+  room->width = size[0];
+  room->depth = size[1];
+  room->height = size[2];
+  for (auto& s : room->speakers)
+  {
+    const auto key = channels[s.label];
+    if (!points.contains(key))
+      return {};
+    const auto& xyz = points[key];
+    if (!xyz.is_array() || xyz.size()!=3 ||
+        !In(xyz[0],-size[0].get<double>()/2,size[0].get<double>()/2) || !In(xyz[1],-size[1].get<double>()/2,size[1].get<double>()/2) ||
+        !In(xyz[2],0,size[2].get<double>()))
+      return {};
+    s.x = xyz[0];
+    s.y = xyz[1];
+    s.z = xyz[2];
+    // With no surrounds, the virtual stereo pair must fit inside the front arc.
+    if ((room->name == "3.0" || room->name == "3.1") && s.label < 2 &&
+        (s.y <= 0 || (s.label == 0 ? -s.x : s.x) / room->width + 1e-6f < s.y / room->depth))
+      return {};
+    if (std::hypot(s.x,s.y,s.z-SceneLayout::EAR)<.1f)
+      return {};
+    for (const auto& other : room->speakers)
+    {
+      if (&other == &s)
+        break;
+      if (std::hypot(s.x-other.x,s.y-other.y,s.z-other.z)<.1f)
+        return {};
+    }
+  }
+  return room;
+}
+
+// Keep cabinet choices out of the renderer configuration and the FIR alignment check.
+inline std::shared_ptr<SceneLayout> DisplayLayout(const Json& value, int n)
+{
+  const auto* preset = Preset(n == 6 ? "5.1" : "7.1");
+  auto layout = value.contains("room") ? ParseGeometry(value["room"])
+                                       : std::make_shared<SceneLayout>(*preset);
+  if (!layout || n == STEREO || ((n == 6 || n == 8) && layout->name != preset->name))
+    return {};
+  if (value.contains("models"))
+  {
+    const auto& models = value["models"];
+    if (!models.is_object() || models.size() > layout->speakers.size())
+      return {};
+    for (const auto& [id, model] : models.items())
+    {
+      auto speaker = std::find_if(layout->speakers.begin(), layout->speakers.end(),
+          [&](const auto& s) { return id == channels[s.label]; });
+      if (speaker == layout->speakers.end() || !model.is_string())
+        return {};
+      const auto it = std::find(cabinetNames.begin(), cabinetNames.end(), model.get<std::string>());
+      if (it == cabinetNames.end() || (*it == "subwoofer" && speaker->label != 3))
+        return {};
+      speaker->model = static_cast<CabinetModel>(it - cabinetNames.begin());
+    }
+  }
+  return layout;
+}
+
+inline std::shared_ptr<SceneLayout> PhysicalLayout(const Json& tuning, int n)
+{
+  auto room = DisplayLayout(tuning, n);
+  if (!room || tuning.contains("room") || !tuning.contains("controls"))
+    return room;
+  // Pre-editor speaker coordinates are relative to the listener, not the floor.
+  const auto& controls = tuning.at("controls");
+  for (auto& s : room->speakers)
+  {
+    const auto key = s.label == 0 ? "FL" : s.label == 1 ? "FR" : channels[s.label];
+    if (!controls.contains(key) || !controls[key].contains("xyz"))
+      continue;
+    const auto& pos = controls[key]["xyz"];
+    s.x = pos[0];
+    s.y = pos[1];
+    s.z = std::max(0.f, SceneLayout::EAR + pos[2].get<float>());
+    room->width = std::max(room->width, 2 * std::abs(s.x));
+    room->depth = std::max(room->depth, 2 * std::abs(s.y));
+    room->height = std::max(room->height, s.z);
+  }
+  return room;
+}
+
+inline void RenderLayout(Json& result, const SceneLayout& room)
+{
+  result["name"] = room.name;
+  result["radius_m"] = room.width/2;
+  result["render"].update(Json{{"osc",false},{"room_width_m",room.width},
+      {"room_front_m",room.depth/2},{"room_rear_m",room.depth/2},
+      {"room_height_m",room.height-SceneLayout::EAR},{"room_lower_m",SceneLayout::EAR}});
+  for (const auto& s : room.speakers)
+    result["speakers"].push_back({{"name",channels[s.label]}, {"coord_mode","cartesian"},
+        {"x",2*s.x/room.width}, {"y",2*s.y/room.depth},
+        {"z",(s.z-SceneLayout::EAR)/(s.z>SceneLayout::EAR ? room.height-SceneLayout::EAR : SceneLayout::EAR)},
+        {"spatialize",s.label!=3}, {"delay_ms",0}});
 }
 
 inline bool Configure(Json& render, const Json& p, int n)
@@ -120,14 +247,30 @@ inline bool Configure(Json& render, const Json& p, int n)
 
 inline Json Compile(const Json& input, const std::string& base, int n)
 {
-  if (base.empty() || (n != 2 && n != 6 && n != 8 && n != STEREO) ||
-      !input.is_object() || input.size()!=(input.contains("processing") ? 3u : 2u) ||
-      !input.contains("revision") || !input.at("revision").is_number_unsigned() ||
-      input.at("revision").get<uint64_t>() > 9007199254740990ULL ||
+  if (base.empty() || !input.is_object() || !input.contains("revision") ||
+      !input.at("revision").is_number_unsigned() || input.at("revision").get<uint64_t>() > 9007199254740990ULL)
+    return {};
+  Json result{{"cb1",input}};
+  const auto extra = input.count("room") + input.count("models");
+  const auto display = extra ? DisplayLayout(input,n) : nullptr;
+  if (extra && !display)
+    return {};
+  if (n == REFERENCE)
+  {
+    if (input.size() != 1 + extra)
+      return {};
+    if (input.contains("room"))
+      RenderLayout(result,*display);
+    return result;
+  }
+  if ((n != 2 && n != 6 && n != 8 && n != STEREO) ||
+      input.size()!=(input.contains("processing") ? 3u : 2u) + extra ||
       !input.contains("controls") || !input.at("controls").is_object())
     return {};
   const auto& c = input.at("controls");
-  Json result{{"cb1",input}};
+  const auto* geometry = input.contains("room") ? display.get() : nullptr;
+  if (extra && !input.contains("processing"))
+    return {};
   const bool extended = input.contains("processing");
   if (extended && !Configure(result["render"],input.at("processing"),n))
     return {};
@@ -176,6 +319,12 @@ inline Json Compile(const Json& input, const std::string& base, int n)
       const auto path = Path(base,n).parent_path() / (room ? "room.sofa" : "headphones.sofa");
       binaural[room ? "brir_sofa_path" : "hrtf_sofa_path"] = path.string();
     }
+    if (!room && c.at("mode")=="cascaded" && geometry)
+    {
+      RenderLayout(result,*geometry);
+      binaural["reflections"].update(Json{{"room_width_m",geometry->width},
+          {"room_depth_m",geometry->depth},{"room_height_m",geometry->height}});
+    }
     result["render"]["osc"]=false;
     if (extended)
       result["render"]["binaural"].update(binaural,true);
@@ -201,7 +350,7 @@ inline Json Compile(const Json& input, const std::string& base, int n)
     if (!c[name].contains("xyz"))
       continue;
     const auto& xyz=c[name]["xyz"];
-    if (!extended || name=="LFE" || !xyz.is_array() || xyz.size()!=3)
+    if (geometry || !extended || name=="LFE" || !xyz.is_array() || xyz.size()!=3)
       return {};
     double squared=0;
     for (const auto& coord : xyz)
@@ -242,6 +391,22 @@ inline Json Compile(const Json& input, const std::string& base, int n)
       speaker[sub ? "freq_high" : "freq_low"] = row.at("cutoff");
     result["speakers"].push_back(std::move(speaker));
   }
+  if (geometry)
+  {
+    Json layout;
+    RenderLayout(layout,*geometry);
+    result["render"].update(layout["render"]);
+    result["radius_m"]=layout["radius_m"];
+    for (auto& out : result["speakers"])
+    {
+      const auto name = out["name"].get<std::string>();
+      const auto key = name=="FL" ? "L" : name=="FR" ? "R" : name;
+      for (const auto& s : layout["speakers"])
+        if (s["name"]==key)
+          for (const auto* axis : {"x","y","z"})
+            out[axis]=s[axis];
+    }
+  }
   return reference ? result : Json{};
 }
 
@@ -254,7 +419,7 @@ inline bool HasFile(const std::string& base, bool room)
 
 inline Json Load(const std::string& base, int n)
 {
-  if (base.empty() || (n!=2 && n!=6 && n!=8 && n!=STEREO))
+  if (base.empty() || (n!=2 && n!=6 && n!=8 && n!=STEREO && n!=REFERENCE))
     return {};
   std::error_code ec;
   const auto path = Path(base,n);
@@ -267,6 +432,8 @@ inline Json Load(const std::string& base, int n)
   if (!data.is_object() || !data.contains("cb1") || data!=Compile(data.at("cb1"),base,n))
     return {};
   auto value = data.at("cb1");
+  if (n == REFERENCE)
+    return value;
   // Check legacy files against their original schema before supplying defaults.
   if (n==2 && !value.at("controls").contains("tracking"))
     value["controls"]["tracking"]="off";
@@ -287,7 +454,7 @@ inline bool Ready(const std::string& base, int n, const Json& value)
 
 inline bool Store(const std::string& base, int n, Json value)
 {
-  if (!value.contains("processing") || !Compile(value,base,n).is_object() || !Ready(base,n,value))
+  if ((n != REFERENCE && !value.contains("processing")) || !Compile(value,base,n).is_object() || !Ready(base,n,value))
     return false;
   std::lock_guard lock(ROOM::writeLock);
   const auto old=Load(base,n);
@@ -316,6 +483,8 @@ inline bool Flat(const Json& value, int channels)
 {
   if (!value.is_object() || !value.contains("controls") || !value.contains("revision") ||
       value.at("controls")!=Default(channels).at("controls"))
+    return false;
+  if (value.contains("room") && channels!=2)
     return false;
   if (channels!=6 && channels!=8)
     return true;

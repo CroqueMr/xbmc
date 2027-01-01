@@ -115,7 +115,12 @@ bool CDVDAudioCodecOmniphony::Open(CDVDStreamInfo& hints, CDVDCodecOptions&)
           for (const auto& channel : values.at("controls"))
             tailMs = std::max(tailMs, channel.at("delay").get<double>());
         config = TUNING::Path(profile,routes).string();
-        if (!headphones && !stereo)
+        const bool virtualRoom = headphones && m_live.virtualSpeakers && !requireRoom;
+        if (virtualRoom)
+          m_live.room = TUNING::DisplayLayout(values, routes);
+        else if (!headphones && !stereo)
+          m_live.room = TUNING::PhysicalLayout(values, routes);
+        if ((!headphones && !stereo) || (virtualRoom && values.contains("room")))
           speakers = config;
         CLog::Log(LOGINFO, "CB1 Omniphony: configuration revision={} channels={}",
                   values.at("revision").get<uint64_t>(),routes);

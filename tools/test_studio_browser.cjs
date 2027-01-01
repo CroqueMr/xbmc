@@ -393,6 +393,84 @@ test('Studio and Remote follow the Kodi palette and Studio tab hover changes onl
   }
 });
 
+test('Omniphony edits the reference room, keeps the physical output locked and restores the room', async t => {
+  const {page} = await fixture(t, {omniphony:true});
+  const positions = {L:[-2,2,1.12],R:[2,2,1.12],C:[0,2,1.12],LFE:[2.4,2,.27],
+    SL:[-2.6,-.6,1.12],SR:[2.6,-.6,1.12],BL:[-2,-2.8,1.12],BR:[2,-2.8,1.12]};
+  const top = {TFL:[-1,1.5,2.7],TFR:[1,1.5,2.7],TBL:[-1,-1.5,2.7],TBR:[1,-1.5,2.7]};
+  const presets = [{layout:'7.1',size:[6,7,3],positions},
+    {layout:'7.1.4',size:[6,7,3],positions:{...positions,...top}}];
+  const state = {serial:'8', generation:'1', active:3, default:0, input:'TrueHD', output:'TrueHD', passthrough:true};
+  let reference = {revision:'0'}, seq = 0, writes = 0;
+  await page.route(studio+'api', route => {
+    const {op,tuning} = route.request().postDataJSON();
+    const reply = data => route.fulfill({json:{ok:true,version:1,...state,...data}});
+    if (op === 'omniStatus') return reply({});
+    if (op === 'omniLayouts') return reply({presets,reference});
+    if (op === 'omniSaveReference') {
+      assert.equal(tuning.revision,reference.revision);
+      reference = {...tuning,revision:String(++writes)};
+      return reply({reference});
+    }
+    if (op === 'omniLevels') {
+      const room = state.passthrough ? reference.room : null;
+      const channels = Object.keys(room?.positions||positions).slice(0,state.passthrough ? 16 : 6);
+      return reply({seq:++seq,rate:48000,referenceMix:state.passthrough,objects:[],audible:0,rms:.1,
+        geometry:room?{...room,models:reference.models}:null,meters:channels.map(channel=>({channel,peak:.2}))});
+    }
+    return route.fallback();
+  });
+  await page.goto(studio);
+  await page.click('#studio-navigation');
+  await page.click('[data-page=omniphony]');
+  await page.click('#audio-reference');
+  await page.click('[data-cabinet=bookshelf]');
+  await page.click('#audio-room-save');
+  await page.waitForSelector('#audio-layout-editor',{state:'hidden'});
+  assert.equal(reference.room,undefined,'appearance alone never selects a different audio layout');
+  assert.deepEqual(reference.models,{L:'bookshelf'});
+  await page.click('#audio-reference');
+  await page.selectOption('#audio-room-preset','7.1.4');
+  await page.selectOption('#audio-room-channel','TFL');
+  assert.equal(await page.getAttribute('[data-cabinet=satellite]','aria-pressed'),'true');
+  await page.click('[data-projection="1"]');
+  const box = await page.locator('#audio-room-preview').boundingBox();
+  const scale = Math.min((box.width-64)/6,(box.height-64)/7);
+  const x = box.x+box.width/2-scale, y=box.y+box.height/2-1.5*scale;
+  await page.mouse.move(x,y);
+  await page.mouse.down();
+  await page.mouse.move(x-0.4*scale,y+0.3*scale,{steps:5});
+  await page.mouse.up();
+  const field = page.locator('[data-position="0"]');
+  assert.ok(Math.abs(Number(await field.inputValue())+1.4)<.05);
+  await page.fill('[data-size="0"]','8');
+  await page.keyboard.press('Tab');
+  await page.fill('[data-position="2"]','9');
+  await page.keyboard.press('Tab');
+  assert.equal(await page.inputValue('[data-position="2"]'),'3');
+  await page.click('#audio-room-save');
+  await page.waitForSelector('#audio-preview .om-meter:nth-child(12)');
+  assert.deepEqual(reference.room.size,[8,7,3]);
+  assert.equal(reference.room.positions.TFL[2],3);
+  assert.equal(await page.locator('#audio-scale').innerText().then(s=>s.includes('7.1.4')),true);
+  await page.click('#audio-reference');
+  await page.click('#audio-room-reset');
+  await page.click('#audio-room-cancel');
+  assert.equal(writes,2);
+  await page.click('#audio-reference');
+  await page.waitForSelector('#audio-layout-editor[open]');
+  state.passthrough=false; state.generation='2'; state.output='PCM 5.1';
+  await page.waitForSelector('#audio-layout-editor',{state:'hidden'});
+  await page.waitForSelector('#audio-reference',{state:'hidden'});
+  await page.waitForFunction(()=>document.querySelector('#audio-scale').textContent.startsWith('5.1'));
+  state.passthrough=true; state.generation='3'; state.output='TrueHD';
+  await page.click('#audio-reference');
+  await page.waitForSelector('#audio-layout-editor[open]');
+  assert.equal(await page.inputValue('#audio-room-preset'),'7.1.4');
+  assert.equal(await page.inputValue('[data-size="0"]'),'8');
+  assert.equal(writes,2);
+});
+
 test('Omniphony zooms the scene, resumes orbit after a pinch and resets the camera', async t => {
   const {page} = await fixture(t, {omniphony: true});
   const monitor = {serial: '8', generation: '1', active: 3};
