@@ -11,6 +11,7 @@
 #include <vector>
 extern "C"
 {
+#include <libavcodec/avcodec.h>
 #include <libavcodec/packet.h>
 #include <libavcodec/bsf.h>
 #include <libavutil/avutil.h>
@@ -83,6 +84,7 @@ public:
   const AVCodecParameters* EnhancementParameters() const { return m_filters[1]->par_out; }
   const AVCodecParameters* OriginalBaseParameters() const
   { return m_filters[0] ? m_filters[0]->par_in : nullptr; }
+  void SetMp4Start(int64_t start) { m_mp4Start = start; }
 
   void Reset(bool resync = false)
   {
@@ -289,6 +291,9 @@ public:
       m_enhancement.pop_front();
       return 0; // Only EL remains. No BL bytes are admitted to the base decoder.
     }
+    if (m_mp4Start != AV_NOPTS_VALUE && m_base.front()->pts == m_mp4Start &&
+        m_base.front()->dts == m_mp4Start && WaitForMp4Start() && !end)
+      return AVERROR(EAGAIN);
     const auto basePts = m_base.front()->pts;
     const auto baseIdentity = Identity(basePts, false);
     auto rpu = m_rpu.find(baseIdentity);
@@ -400,6 +405,85 @@ private:
     return av_rescale_q(pts, m_clocks[enhancement], m_clock);
   }
 
+  static constexpr int MAX_START_PAIRS = 8;
+  using Mp4Order = std::array<int, MAX_START_PAIRS>;
+  static bool ReadMp4Order(const std::deque<Packet>& packets, const AVCodecParameters* parameters,
+                           int last, Mp4Order& order)
+  {
+    std::unique_ptr<AVCodecParserContext, decltype(&av_parser_close)> parser(
+        av_parser_init(AV_CODEC_ID_HEVC), av_parser_close);
+    const auto release = [](AVCodecContext* context) { avcodec_free_context(&context); };
+    std::unique_ptr<AVCodecContext, decltype(release)> context(avcodec_alloc_context3(nullptr), release);
+    if (!parser || !context || avcodec_parameters_to_context(context.get(), parameters) < 0)
+      return false;
+    parser->flags |= PARSER_FLAG_COMPLETE_FRAMES;
+    for (int i = 0; i <= last; ++i)
+    {
+      const auto& packet = *packets[i];
+      uint8_t* output;
+      int size;
+      parser->output_picture_number = INT_MIN;
+      if (av_parser_parse2(parser.get(), context.get(), &output, &size, packet.data, packet.size,
+                           packet.pts, packet.dts, packet.pos) != packet.size || size <= 0 ||
+          parser->output_picture_number == INT_MIN || (parser->key_frame == 1) != (i == 0))
+        return false;
+      order[i] = parser->output_picture_number;
+    }
+    return true;
+  }
+
+  // Some MP4 muxers leave the first reordered reference at DTS on both tracks.
+  // Only fill a single empty presentation slot bracketed by proven HEVC neighbours.
+  bool WaitForMp4Start()
+  {
+    constexpr size_t MAX_START_BYTES = 16u * 1024u * 1024u;
+    const int64_t duration = m_base.front()->duration;
+    if (duration <= 0 || m_bytes >= MAX_START_BYTES)
+      return false;
+    int gap = 0;
+    const int count = std::min(m_base.size(), m_enhancement.size());
+    for (int i = 0; i < std::min(count, MAX_START_PAIRS); ++i)
+    {
+      const auto& bl = *m_base[i];
+      const auto& el = *m_enhancement[i];
+      if (bl.pts != el.pts || bl.dts != el.dts || bl.duration != duration ||
+          el.duration != duration || bl.dts != __int128{m_mp4Start} + __int128{i} * duration)
+        return false;
+      if (!gap)
+      {
+        if (bl.pts == bl.dts)
+          continue;
+        if (i < 3 || bl.pts < bl.dts)
+          return false;
+        gap = i;
+      }
+      const auto pts = m_base[gap]->dts;
+      if (bl.pts <= pts)
+        return false;
+      if (bl.pts != __int128{pts} + duration)
+        continue;
+      const auto identity = Identity(pts, false);
+      Mp4Order base{}, enhancement{};
+      if (m_rpu.count(identity) || !ReadMp4Order(m_base, BaseParameters(), i, base) ||
+          !ReadMp4Order(m_enhancement, EnhancementParameters(), i, enhancement) ||
+          base != enhancement || base[0] != 0 || base[1] != gap - 1 || base[i] != gap)
+        return false;
+      for (int j = 2; j < i; ++j)
+        if (j < gap ? base[j] != j - 1 : base[j] <= gap)
+          return false;
+      auto rpu = m_rpu.extract(Identity(m_base[1]->pts, false));
+      if (!rpu.empty() && rpu.mapped().layers == 3)
+      {
+        rpu.key() = identity;
+        m_base[1]->pts = m_enhancement[1]->pts = pts;
+      }
+      m_rpu.insert(std::move(rpu));
+      return false;
+    }
+    return count < MAX_START_PAIRS &&
+           std::max(m_base.size(), m_enhancement.size()) < 2 * MAX_START_PAIRS;
+  }
+
   static bool IsIrap(const AVPacket& packet)
   {
     bool irap = false;
@@ -465,6 +549,7 @@ private:
   uint64_t m_epoch{1};
   uint64_t* m_epochs{};
   bool m_transportClock{false};
+  int64_t m_mp4Start{AV_NOPTS_VALUE};
   std::array<AVRational, 2> m_clocks{{{1, 90000}, {1, 90000}}};
   AVRational m_clock{1, 90000};
   SourceTiming m_timing;
