@@ -4905,7 +4905,10 @@ bool CWinSystemGbmGLESContext::RestoreFailedHDR10Setup()
   auto drm = std::dynamic_pointer_cast<CDRMAtomic>(m_DRM);
   if (!drm)
     return false;
-  if (!StageCB1ConnectorPreferences(true) || !StageOrdinaryHDR10Recovery() ||
+  // A rejected HDR commit also discarded the pending Dolby Vision exit.
+  // Restage it before restoring ordinary link depth in the same transaction.
+  if ((m_dvState.Captured() && !m_dvState.Stage(*drm, true)) ||
+      !StageCB1ConnectorPreferences(true) || !StageOrdinaryHDR10Recovery() ||
       (m_hdrDeepColorPrevious && !drm->RestoreHDR10Guard(*m_hdrDeepColorPrevious)))
   {
     drm->FlipPageTransactional(nullptr, true);
