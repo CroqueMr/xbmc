@@ -656,6 +656,8 @@ protected:
   };
   std::deque<BdjPresentationEvent> m_bdjPresentationEvents;
   bool m_bdjDraining{false};
+  bool m_bdjPresented{false};
+  bool m_bdjStillDraining{false};
   bool m_bdjAudioHandoff{false};
   CCurrentStream m_CurrentSubtitle;
   enum class SubtitleRenderCapability { None, Selected, ForcedOverlays };

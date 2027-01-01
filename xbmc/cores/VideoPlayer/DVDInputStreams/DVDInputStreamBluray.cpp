@@ -708,6 +708,16 @@ void CDVDInputStreamBluray::ProcessEvent() {
     else
       m_title = nullptr;
 
+#if defined(BD_BDJ_PRESENTATION_TIMING)
+    // An HDMV title runs only when bd_read_ext pumps its VM. Waiting for
+    // Java to select a playlist here would prevent the new title running.
+    if (m_bdjWaitingForPlaylist && m_title && !m_title->bdj)
+    {
+      m_bdjWaitingForPlaylist = false;
+      m_bdjEndSequence = 0;
+      m_hdmvEndReleased = true;
+    }
+#endif
     break;
   }
   case BD_EVENT_PLAYLIST:
@@ -2219,7 +2229,16 @@ bool CDVDInputStreamBluray::WaitingForReadablePlaylist() const
 
 bool CDVDInputStreamBluray::OnMenu()
 {
-  return OnPopupMenu() || OnTopMenu();
+  if (OnPopupMenu())
+    return true;
+
+  // A masked pop-up on an interactive HDMV clip is not a request to
+  // leave the feature. Explicit top-menu actions still call OnTopMenu.
+  if (m_bd && m_navmode && m_title && !m_title->bdj && !IsInMenu() && m_clip &&
+      m_clip->ig_stream_count > 0)
+    return false;
+
+  return OnTopMenu();
 }
 
 bool CDVDInputStreamBluray::OnTopMenu()
@@ -2235,8 +2254,11 @@ bool CDVDInputStreamBluray::OnTopMenu()
 
 bool CDVDInputStreamBluray::OnPopupMenu()
 {
+  if (!m_bd || !m_navmode || bd_user_input(m_bd, -1, BD_VK_POPUP) < 0)
+    return false;
+
   ClearPendingSelections();
-  return m_bd && m_navmode && bd_user_input(m_bd, -1, BD_VK_POPUP) >= 0;
+  return true;
 }
 
 bool CDVDInputStreamBluray::IsInMenu()
