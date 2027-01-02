@@ -721,6 +721,7 @@ body.editing #studio-shell #main{height:100%}
   #mobile-image{--view-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M1 12Q12 -4 23 12Q12 28 1 12M9 12a3 3 0 1 0 6 0a3 3 0 1 0 -6 0' fill='none' stroke='black' stroke-width='2'/%3E%3C/svg%3E")}
   #editor:not(.show-image) #mobile-views #mobile-player{display:none}
   #editor.show-image:not(.show-player) #onscreen :is(.panel-heading,.onscreen-info,.onscreen-transport){display:none}
+  #editor.show-image.show-player #onscreen .onscreen-player{flex:none}
   #editor #graph-panel #curve-graph{height:clamp(165px,min(27dvh,57vw),315px);margin-top:9px}
   #editor #graph-panel .graph-readout{font-size:.77rem;gap:4px 9px;margin:6px 0 10px}
   #editor #graph-panel .graph-key::before{width:13px}

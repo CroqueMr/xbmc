@@ -393,10 +393,12 @@ function studioSignalLabels(video,locale,text=value=>value){
     [ [input.format,input.profile?'P'+(input.profileDetail||input.profile):'',input.enhancement].filter(Boolean).join(' '),
       join(resolution(input),unit(input.fps,'fps'),view),
       join(codecName,bitDepth(input.bits),[input.gamut,input.transfer].filter(Boolean).join(' ')) ],
-    [ [output.format?text(output.format):'',output.gamut].filter(Boolean).join(' '),
+    [ output.format?text(output.format):'',
       join(resolution(output),unit(output.hz,'Hz')),
-      join(output.connector,output.tunnel,output.linkSource?output.linkFormat:text('Unavailable'),
-        output.linkSource?bitDepth(output.linkBits):'',output.linkSource==='programmed'?text('Programmed'):'') ]
+      join(output.connector==='HDMI'?'':output.connector,output.tunnel,
+        output.linkSource?output.linkFormat:text('Unavailable'),
+        output.linkSource?bitDepth(output.linkBits):'',output.gamut||(output.linkSource&&output.linkGamut),
+        output.linkSource==='programmed'?text('Programmed'):'') ]
   ];
 }
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));

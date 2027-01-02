@@ -161,10 +161,21 @@ Object.assign(output,{format:'Dolby Vision LLDV',preferred:false,requestedFormat
   linkSource:'programmed',linkBits:12,linkFormat:'YCbCr 4:2:2',payloadBits:10,fallback:false});
 assert.match(draw(),/Requested.*YCbCr 4:2:2 · 10-bit.*Programmed.*12-bit.*precision.*10-bit/);
 assert.doesNotMatch(draw(), /Actual|Fallback|RGB/);
-assert.match(studioSignalLabels(state.videoInfo,'en')[1][2], /12-bit · Programmed/);
+const details = () => studioSignalLabels(state.videoInfo,'en')[1];
+assert.deepEqual(details(), ['Dolby Vision LLDV', '', 'YCbCr 4:2:2 · 12-bit · BT.2020 · Programmed']);
+Object.assign(output,{format:'Dolby Vision TV-Led',linkSource:'readback',connector:'HDMI',
+  tunnel:'IPT-PQc2',linkFormat:'RGB 4:4:4',linkBits:8});
+assert.deepEqual(details(), ['Dolby Vision TV-Led', '', 'IPT-PQc2 · RGB 4:4:4 · 8-bit · BT.2020']);
+assert.match(draw(), /Connection.*HDMI/);
+delete output.tunnel;
+Object.assign(output,{format:'HDR10',gamut:'BT.2020'});
+assert.deepEqual(details(), ['HDR10', '', 'RGB 4:4:4 · 8-bit · BT.2020']);
 delete output.linkSource;
 assert.match(draw(), /Actual.*Unavailable/);
-assert.doesNotMatch(studioSignalLabels(state.videoInfo,'en')[1][2], /12-bit|YCbCr/);
+Object.assign(output,{format:'SDR',gamut:'BT.709'});
+assert.deepEqual(details(), ['SDR', '', 'Unavailable · BT.709']);
+Object.assign(output,{format:'Dolby Vision',gamut:''});
+assert.deepEqual(details(), ['Dolby Vision', '', 'Unavailable']);
 state.player.playing=false;
 assert.match(draw(), /No video playing/);
 assert.doesNotMatch(draw(), /Dolby Vision|Actual|Programmed|12-bit/);

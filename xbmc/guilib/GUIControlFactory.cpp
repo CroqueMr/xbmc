@@ -49,11 +49,13 @@
 #include "GUIVisualisationControl.h"
 #include "GUIWrappingListContainer.h"
 #include "ServiceBroker.h"
+#include "windowing/WinSystem.h"
 #include "addons/Skin.h"
 #include "cores/RetroPlayer/guicontrols/GUIGameControl.h"
 #include "games/controllers/guicontrols/GUIGameController.h"
 #include "games/controllers/guicontrols/GUIGameControllerList.h"
 #include "input/actions/ActionIDs.h"
+#include "input/mouse/MouseEvent.h"
 #include "pvr/guilib/GUIEPGGridContainer.h"
 #include "resources/LocalizeStrings.h"
 #include "resources/ResourcesComponent.h"
@@ -116,6 +118,50 @@ static const ControlMapping controls[] = {
 
 namespace
 {
+// Only explicitly continuous lists consume wheel deltas without snapping.
+// Keyboard focus and touch panning continue to use Kodi's group list logic.
+class CContinuousGroupList final : public CGUIControlGroupList
+{
+public:
+  using CGUIControlGroupList::CGUIControlGroupList;
+  CContinuousGroupList* Clone() const override { return new CContinuousGroupList(*this); }
+
+  EVENT_RESULT OnMouseEvent(const CPoint& point, const KODI::MOUSE::CMouseEvent& event) override
+  {
+    if (event.m_id == ACTION_MOUSE_WHEEL_DOWN || event.m_id == ACTION_MOUSE_WHEEL_UP)
+    {
+      const float step = Size() * 0.125f;
+      const float dir = event.m_id == ACTION_MOUSE_WHEEL_DOWN ? 1.f : -1.f;
+      ScrollTo(m_scroller.GetTarget() + dir * step);
+      return EVENT_RESULT_HANDLED;
+    }
+    return CGUIControlGroupList::OnMouseEvent(point, event);
+  }
+};
+
+// Unlike texture clipping, a scissor also contains child transforms during
+// a transition. Keep the parent scissor intact, including for nested clips.
+class CClippedGroup final : public CGUIControlGroup
+{
+public:
+  using CGUIControlGroup::CGUIControlGroup;
+  CClippedGroup* Clone() const override { return new CClippedGroup(*this); }
+
+  void Render() override
+  {
+    auto& gfx = CServiceBroker::GetWinSystem()->GetGfxContext();
+    const CRect saved = gfx.GetScissors();
+    CRect rect = gfx.GenerateAABB(CRect(m_posX, m_posY, m_posX + m_width, m_posY + m_height));
+    rect.Intersect(saved);
+    if (!rect.IsEmpty())
+    {
+      gfx.SetScissors(rect);
+      CGUIControlGroup::Render();
+      gfx.SetScissors(saved);
+    }
+  }
+};
+
 /*!
  * \brief Retrieve vertical alignment tag value
  * \param[in] rootNode root XML node
@@ -1302,6 +1348,8 @@ CGUIControl* CGUIControlFactory::Create(int parentID,
       }
       else
       {
+        bool clipChildren = false;
+        XMLUtils::GetBoolean(pControlNode, "clipchildren", clipChildren);
 #ifdef HAVE_DVBRIDGE
         std::string motion;
         if (XMLUtils::GetString(pControlNode, "postermotion", motion) && !motion.empty())
@@ -1312,6 +1360,9 @@ CGUIControl* CGUIControlFactory::Create(int parentID,
         }
         else
 #endif
+        if (clipChildren)
+          control = new CClippedGroup(parentID, id, posX, posY, width, height);
+        else
           control = new CGUIControlGroup(parentID, id, posX, posY, width, height);
         static_cast<CGUIControlGroup*>(control)->SetDefaultControl(defaultControl, defaultAlways);
         static_cast<CGUIControlGroup*>(control)->SetRenderFocusedLast(renderFocusedLast);
@@ -1324,10 +1375,16 @@ CGUIControl* CGUIControlFactory::Create(int parentID,
       GetScroller(pControlNode, "scrolltime", scroller);
 
       int activeTab = 0;
+      bool continuous = false;
       if (orientation == HORIZONTAL && XMLUtils::GetInt(pControlNode, "activetab", activeTab) &&
           activeTab > 0 && !textureFocus.filename.empty())
         control = new CGUITabStrip(parentID, id, posX, posY, width, height, buttonGap, labelInfo.align,
                                    scroller, activeTab, textureFocus);
+      else if (orientation == VERTICAL && XMLUtils::GetBoolean(pControlNode, "continuous", continuous) &&
+               continuous)
+        control = new CContinuousGroupList(parentID, id, posX, posY, width, height, buttonGap,
+                                           pageControl, orientation, useControlCoords,
+                                           labelInfo.align, scroller);
       else
         control = new CGUIControlGroupList(parentID, id, posX, posY, width, height, buttonGap,
                                            pageControl, orientation, useControlCoords,
@@ -1382,7 +1439,11 @@ CGUIControl* CGUIControlFactory::Create(int parentID,
     }
     case CGUIControl::GUICONTROL_VIDEO:
     {
-      control = new CGUIVideoControl(parentID, id, posX, posY, width, height);
+      auto* video = new CGUIVideoControl(parentID, id, posX, posY, width, height);
+      GUIINFO::CGUIInfoLabel zoom;
+      GetInfoLabel(pControlNode, "viewzoom", zoom, parentID);
+      video->SetViewZoom(zoom);
+      control = video;
       break;
     }
     case CGUIControl::GUICONTROL_GAME:
@@ -1650,6 +1711,17 @@ CGUIControl* CGUIControlFactory::Create(int parentID,
                                            scroller, preloadItems, focusPosition, startMovement,
                                            endMovement, fixedListAlignY);
       CGUIFixedListContainer* fcontrol = static_cast<CGUIFixedListContainer*>(control);
+      bool paged = false;
+      if (XMLUtils::GetBoolean(pControlNode, "pagescroll", paged))
+        fcontrol->SetPageScroll(paged);
+      GUIINFO::CGUIInfoLabel itemWidth;
+      GetInfoLabel(pControlNode, "itemwidth", itemWidth, parentID);
+      fcontrol->SetItemWidth(itemWidth);
+      GUIINFO::CGUIInfoLabel hideWatched;
+      GUIINFO::CGUIInfoLabel excludePaths;
+      GetInfoLabel(pControlNode, "hidewatched", hideWatched, parentID);
+      GetInfoLabel(pControlNode, "excludepaths", excludePaths, parentID);
+      fcontrol->SetItemFilters(hideWatched, excludePaths);
       fcontrol->LoadLayout(pControlNode);
       fcontrol->LoadListProvider(pControlNode, defaultControl, defaultAlways);
       fcontrol->SetType(viewType, viewLabel);

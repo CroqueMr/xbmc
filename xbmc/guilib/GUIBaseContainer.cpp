@@ -11,6 +11,7 @@
 #include "FileItem.h"
 #include "FileItemList.h"
 #include "GUIInfoManager.h"
+#include "GUIFixedListContainer.h"
 #include "GUIListItemLayout.h"
 #include "GUIMessage.h"
 #include "ServiceBroker.h"
@@ -172,6 +173,14 @@ void CGUIBaseContainer::DoProcess(unsigned int currentTime, CDirtyRegionList &di
   }
 }
 
+static const CGUIFixedListContainer* VariableList(const CGUIBaseContainer& list)
+{
+  if (list.GetControlType() != CGUIControl::GUICONTAINER_FIXEDLIST)
+    return nullptr;
+  const auto& fixed = static_cast<const CGUIFixedListContainer&>(list);
+  return fixed.HasItemWidth() ? &fixed : nullptr;
+}
+
 void CGUIBaseContainer::Process(unsigned int currentTime, CDirtyRegionList &dirtyregions)
 {
   // update our auto-scrolling as necessary
@@ -190,6 +199,7 @@ void CGUIBaseContainer::Process(unsigned int currentTime, CDirtyRegionList &dirt
   // UpdateScrollOffset already marks dirty region when scroller is active
   UpdateScrollOffset(currentTime);
 
+  const auto* variable = VariableList(*this);
   int offset = (int)floorf(m_scroller.GetValue() / m_layout->Size(m_orientation));
 
   int cacheBefore, cacheAfter;
@@ -208,7 +218,7 @@ void CGUIBaseContainer::Process(unsigned int currentTime, CDirtyRegionList &dirt
   float drawOffset = (offset - cacheBefore) * m_layout->Size(m_orientation) - m_scroller.GetValue();
   if (GetOffset() + GetCursor() < offset)
     drawOffset += m_focusedLayout->Size(m_orientation) - m_layout->Size(m_orientation);
-  pos += drawOffset;
+  pos += variable ? variable->DrawOffset(offset, cacheBefore) : drawOffset;
   end += cacheAfter * m_layout->Size(m_orientation);
 
   int current = offset - cacheBefore;
@@ -230,7 +240,8 @@ void CGUIBaseContainer::Process(unsigned int currentTime, CDirtyRegionList &dirt
         ProcessItem(pos, origin.y, item, focused, currentTime, dirtyregions);
     }
     // increment our position
-    pos += focused ? m_focusedLayout->Size(m_orientation) : m_layout->Size(m_orientation);
+    pos += variable ? variable->ItemWidth(itemNo)
+                    : (focused ? m_focusedLayout->Size(m_orientation) : m_layout->Size(m_orientation));
     current++;
   }
 
@@ -303,6 +314,7 @@ void CGUIBaseContainer::Render()
 {
   if (!m_layout || !m_focusedLayout) return;
 
+  const auto* variable = VariableList(*this);
   int offset = (int)floorf(m_scroller.GetValue() / m_layout->Size(m_orientation));
 
   int cacheBefore, cacheAfter;
@@ -319,7 +331,7 @@ void CGUIBaseContainer::Render()
     float drawOffset = (offset - cacheBefore) * m_layout->Size(m_orientation) - m_scroller.GetValue();
     if (GetOffset() + GetCursor() < offset)
       drawOffset += m_focusedLayout->Size(m_orientation) - m_layout->Size(m_orientation);
-    pos += drawOffset;
+    pos += variable ? variable->DrawOffset(offset, cacheBefore) : drawOffset;
     end += cacheAfter * m_layout->Size(m_orientation);
 
     float focusedPos = 0;
@@ -352,7 +364,8 @@ void CGUIBaseContainer::Render()
         }
       }
       // increment our position
-      pos += focused ? m_focusedLayout->Size(m_orientation) : m_layout->Size(m_orientation);
+      pos += variable ? variable->ItemWidth(itemNo)
+                    : (focused ? m_focusedLayout->Size(m_orientation) : m_layout->Size(m_orientation));
       current++;
     }
     // render focused item last so it can overlap other items
@@ -1154,6 +1167,8 @@ void CGUIBaseContainer::UpdateListProvider(bool forceRefresh /* = false */)
 
       Reset();
       m_listProvider->Fetch(m_items);
+      if (GetControlType() == GUICONTAINER_FIXEDLIST)
+        static_cast<CGUIFixedListContainer*>(this)->FilterItems();
       SetPageControlRange();
       // update the newly selected item
       bool found = false;
@@ -1271,6 +1286,10 @@ inline float CGUIBaseContainer::Size() const
 
 int CGUIBaseContainer::ScrollCorrectionRange() const
 {
+  if (GetControlType() == GUICONTAINER_FIXEDLIST &&
+      static_cast<const CGUIFixedListContainer*>(this)->IsPageScroll())
+    return std::max(1, m_itemsPerPage);
+
   int range = m_itemsPerPage / 4;
   if (range <= 0) range = 1;
   return range;

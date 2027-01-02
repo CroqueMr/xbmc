@@ -11,7 +11,7 @@ let browser;
 before(async () => { browser = await chromium.launch({executablePath: process.env.CHROMIUM_PATH}); });
 after(async () => { await browser?.close(); });
 
-async function fixture(t, {palette = 1, omniphony = false} = {}) {
+async function fixture(t, {palette = 1, omniphony = false, videoInfo} = {}) {
   const page = await browser.newPage({viewport: {width: 1366, height: 768}});
   page.setDefaultTimeout(7000);
   const errors = [];
@@ -44,7 +44,7 @@ async function fixture(t, {palette = 1, omniphony = false} = {}) {
     const playback = {generation: '8', revision: '6', circuit: circuit.key, state: 'presented',
       effectiveId: '0', effectiveProfileRevision: '0'};
     switch (key) {
-      case 'studioState': return ok({enabled: true, palette, omniphony, player, playback, observation: playback,
+      case 'studioState': return ok({enabled: true, palette, omniphony, player, playback, videoInfo, observation: playback,
         target: {available: true, circuit: circuit.key, peak: 1000, white: 100, black: 0.005, route: 3}});
       case 'catalogue': return ok({profiles: [profile], circuits: [circuit],
         assignments: {[circuit.key]: profile.id}, descriptors: {
@@ -391,6 +391,24 @@ test('Studio and Remote follow the Kodi palette and Studio tab hover changes onl
         assert.equal(await quick.locator('svg').evaluate(el => getComputedStyle(el).color), rgb(accent));
     });
   }
+});
+
+test('Studio keeps the output gamut above the mobile preview', async t => {
+  const videoInfo = {
+    input: {format:'Dolby Vision',profile:8,profileDetail:'8.1',gamut:'BT.2020'},
+    output: {format:'Dolby Vision LLDV',width:3840,height:2160,hz:24,connector:'HDMI',
+      linkSource:'readback',linkFormat:'YCbCr 4:2:2',linkBits:12,linkGamut:'BT.2020'}
+  };
+  const {page} = await fixture(t, {videoInfo});
+  await page.setViewportSize({width:390,height:844});
+  await page.goto(studio);
+  await page.click('#mobile-image');
+  await page.click('#mobile-player');
+  await page.waitForSelector('#onscreen-info[data-presented="true"]');
+  assert.equal(await page.textContent('#onscreen-output-format'), 'Dolby Vision LLDV');
+  assert.equal(await page.textContent('#onscreen-output-detail'), 'YCbCr 4:2:2 · 12-bit · BT.2020');
+  const info = await page.locator('#onscreen-info').boundingBox();
+  assert.ok(info.y + info.height <= (await page.locator('.onscreen-stage').boundingBox()).y);
 });
 
 test('Omniphony edits the reference room, keeps the physical output locked and restores the room', async t => {

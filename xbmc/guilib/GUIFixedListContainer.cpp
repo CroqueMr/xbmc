@@ -8,12 +8,18 @@
 
 #include "GUIFixedListContainer.h"
 
+#include "FileItem.h"
 #include "GUIListItemLayout.h"
+#include "URL.h"
+#include "utils/StringUtils.h"
+#include "utils/URIUtils.h"
+#include "video/VideoInfoTag.h"
 #include "GUIMessage.h"
 #include "input/actions/Action.h"
 #include "input/actions/ActionIDs.h"
 
 #include <algorithm>
+#include <charconv>
 #include <functional>
 
 CGUIFixedListContainer::CGUIFixedListContainer(int parentID,
@@ -42,6 +48,75 @@ CGUIFixedListContainer::CGUIFixedListContainer(int parentID,
 }
 
 CGUIFixedListContainer::~CGUIFixedListContainer(void) = default;
+
+void CGUIFixedListContainer::SetItemFilters(
+    const KODI::GUILIB::GUIINFO::CGUIInfoLabel& hideWatched,
+    const KODI::GUILIB::GUIINFO::CGUIInfoLabel& excludePaths)
+{
+  m_hideWatched = hideWatched;
+  m_excludePaths = excludePaths;
+}
+
+void CGUIFixedListContainer::FilterItems()
+{
+  // Filter a private list of references at provider refresh, before restoring
+  // focus. Never mutate the library, the favourites or the shared file items.
+  if (m_hideWatched.IsEmpty() && m_excludePaths.IsEmpty())
+    return;
+  const bool hideWatched = m_hideWatched.GetLabel(m_parentID) == "1";
+  const auto& value = m_excludePaths.GetLabel(m_parentID);
+  if (!hideWatched && value.empty())
+    return;
+  std::vector<std::string> folders;
+  for (const auto& encoded : StringUtils::Split(value, '|'))
+  {
+    if (!encoded.empty())
+      folders.emplace_back(CURL::Decode(encoded));
+  }
+  std::erase_if(m_items, [&](const auto& row)
+  {
+    if (!row || !row->IsFileItem())
+      return false;
+    const auto& file = static_cast<const CFileItem&>(*row);
+    const auto* tag = file.GetVideoInfoTag();
+    if (hideWatched && (tag ? tag->GetPlayCount() > 0 && !tag->GetResumePoint().IsSet()
+                            : file.GetProperty("watched").asBoolean()))
+      return true;
+    if (folders.empty())
+      return false;
+    std::string path = file.GetProperty("librarypath").asString();
+    if (path.empty())
+      path = tag && !tag->GetPath().empty() ? tag->GetPath() : file.GetPath();
+    return std::any_of(folders.begin(), folders.end(),
+                       [&](const auto& dir) { return URIUtils::PathHasParent(path, dir); });
+  });
+}
+
+float CGUIFixedListContainer::ItemWidth(int index) const
+{
+  const float step = m_layout->Size(HORIZONTAL);
+  if (index < 0 || index >= static_cast<int>(m_items.size()))
+    return step;
+  const auto& text = m_itemWidth.GetItemLabel(m_items[index].get());
+  int span{};
+  const auto end = text.data() + text.size();
+  const auto result = std::from_chars(text.data(), end, span);
+  if (result.ec != std::errc{} || result.ptr != end || span < step || span > m_width)
+    return step;
+  return static_cast<float>(span);
+}
+
+float CGUIFixedListContainer::DrawOffset(int offset, int cacheBefore) const
+{
+  // Keep the original item-index scrollbar. Interpolate within the outgoing
+  // item's actual span, including on a reversal midway through a slide.
+  const float step = m_layout->Size(HORIZONTAL);
+  const int anchor = offset + m_fixedCursor;
+  float start = m_fixedCursor * step - (m_scroller.GetValue() / step - offset) * ItemWidth(anchor);
+  for (int i = offset - cacheBefore; i < anchor; ++i)
+    start -= ItemWidth(i);
+  return start;
+}
 
 bool CGUIFixedListContainer::OnAction(const CAction &action)
 {
@@ -160,8 +235,38 @@ void CGUIFixedListContainer::Scroll(int amount)
   ScrollToOffset(offset);
 }
 
-bool CGUIFixedListContainer::GetOffsetRange(int &minOffset, int &maxOffset) const
+int CGUIFixedListContainer::PageStart(int item) const
 {
+  const int count = m_endCursorRange + 1;
+  if (!HasItemWidth())
+    return item - item % count;
+
+  // Widths include the trailing gutter. Anchor mixed pages to their
+  // first item so reversing from a partial page finds the exact same group.
+  const float available = m_width - 2 * m_fixedCursor * m_layout->Size(HORIZONTAL);
+  int start = 0;
+  float used = 0;
+  for (int i = 0; i <= item; ++i)
+  {
+    const float span = ItemWidth(i);
+    if (used + span > available || i - start == count)
+    {
+      start = i;
+      used = 0;
+    }
+    used += span;
+  }
+  return start;
+}
+
+bool CGUIFixedListContainer::GetOffsetRange(int& minOffset, int& maxOffset) const
+{
+  if (m_pageScroll)
+  {
+    minOffset = -m_fixedCursor;
+    maxOffset = std::max(static_cast<int>(m_items.size()) - 1, 0) - m_fixedCursor;
+    return true;
+  }
   GetCursorRange(minOffset, maxOffset);
   minOffset = -minOffset;
   maxOffset = m_items.size() - maxOffset - 1;
@@ -204,6 +309,24 @@ int CGUIFixedListContainer::GetCursorFromPoint(const CPoint &point, CPoint *item
     return -1;
   int minCursor, maxCursor;
   GetCursorRange(minCursor, maxCursor);
+  if (HasItemWidth())
+  {
+    if (point.y < 0 || point.y >= m_height)
+      return -1;
+    float x = point.x - m_fixedCursor * m_layout->Size(HORIZONTAL);
+    for (int cursor = m_fixedCursor; x >= 0 && cursor <= maxCursor; ++cursor)
+    {
+      const auto width = ItemWidth(GetOffset() + cursor);
+      if (x < width)
+      {
+        if (itemPoint)
+          *itemPoint = CPoint(x, point.y);
+        return cursor;
+      }
+      x -= width;
+    }
+    return -1;
+  }
   // see if the point is either side of our focus range
   float start = (minCursor + 0.2f) * m_layout->Size(m_orientation);
   float end = (maxCursor - 0.2f) * m_layout->Size(m_orientation) + m_focusedLayout->Size(m_orientation);
@@ -228,6 +351,15 @@ int CGUIFixedListContainer::GetCursorFromPoint(const CPoint &point, CPoint *item
 
 bool CGUIFixedListContainer::SelectItemFromPoint(const CPoint &point)
 {
+  if (HasItemWidth())
+  {
+    const int cursor = GetCursorFromPoint(point);
+    if (cursor < 0)
+      return false;
+    SetCursor(cursor);
+    return true;
+  }
+
   if (!m_focusedLayout || !m_layout)
     return false;
 
@@ -238,7 +370,6 @@ bool CGUIFixedListContainer::SelectItemFromPoint(const CPoint &point)
   float sizeOfItem = m_layout->Size(m_orientation);
   int minCursor, maxCursor;
   GetCursorRange(minCursor, maxCursor);
-  // see if the point is either side of our focus range
   float start = (minCursor + 0.2f) * sizeOfItem;
   float end = (maxCursor - 0.2f) * sizeOfItem + m_focusedLayout->Size(m_orientation);
   float pos = (m_orientation == VERTICAL) ? point.y : point.x;
@@ -295,7 +426,9 @@ void CGUIFixedListContainer::SelectItem(int item)
     GetCursorRange(minCursor, maxCursor);
 
     int cursor;
-    if ((int)m_items.size() - 1 - item <= maxCursor - m_fixedCursor)
+    if (m_pageScroll && m_layout)
+      cursor = m_fixedCursor + item - PageStart(item);
+    else if ((int)m_items.size() - 1 - item <= maxCursor - m_fixedCursor)
       cursor = std::max(m_fixedCursor, maxCursor + item - (int)m_items.size() + 1);
     else if (item <= m_fixedCursor - minCursor)
       cursor = std::min(m_fixedCursor, minCursor + item);
@@ -350,6 +483,30 @@ void CGUIFixedListContainer::GetCursorRange(int &minCursor, int &maxCursor) cons
   {
     minCursor = m_fixedCursor;
     maxCursor = m_fixedCursor;
+    return;
+  }
+
+  if (m_pageScroll)
+  {
+    minCursor = m_fixedCursor;
+    return;
+  }
+
+  if (HasItemWidth() && m_layout)
+  {
+    // At the end, let focus walk through exactly the trailing items that fit.
+    // The two symmetric margins can show a cropped neighbour.
+    float available = m_width - 2 * m_fixedCursor * m_layout->Size(HORIZONTAL);
+    const int limit = maxCursor;
+    minCursor = maxCursor = m_fixedCursor;
+    for (int i = static_cast<int>(m_items.size()) - 1; i >= 0 && maxCursor < limit; --i)
+    {
+      available -= ItemWidth(i);
+      if (available < 0)
+        break;
+      if (i + 1 < static_cast<int>(m_items.size()))
+        ++maxCursor;
+    }
     return;
   }
 

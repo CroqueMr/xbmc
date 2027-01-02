@@ -247,6 +247,7 @@ public:
    * Value of scroll
    */
   float GetValue() const { return m_scrollValue; }
+  float GetTarget() const { return IsScrolling() ? m_startPosition + m_delta : m_scrollValue; }
   void SetValue(float scrollValue) { m_scrollValue = scrollValue; }
 
   bool IsScrolling() const { return m_delta != 0; }
