@@ -500,4 +500,13 @@ input[type=range]::-moz-range-track{height:6px;border-radius:4px;background:line
 .library .segments,.queue .segments {overflow:auto;gap:18px;justify-content:flex-start}
 .library #musicCategories {margin-top:0;font-size:.86rem}
 .library #musicCategories button {min-width:max-content;white-space:nowrap}
-.library:has([data-do=music][aria-pressed=true]) .library-cover {aspect-ratio:1;object-fit:cover}
+.library-cover.music-cover {height:auto;aspect-ratio:1}
+@media (orientation:portrait){
+  .music .art:has(img){display:flex;align-items:center;justify-content:center;container-type:size}
+  .music .art div:has(img){
+    position:relative;inset:auto;z-index:auto;width:min(84cqw,94cqh);aspect-ratio:1;
+    mask-image:none;border-radius:12px;overflow:hidden
+  }
+  .music .art div:has(img)::after,.music .art .wash{display:none}
+  .music .art img:not(.wash){width:100%;height:100%;mask-image:none;transform:none}
+}

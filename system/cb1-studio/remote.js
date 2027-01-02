@@ -662,7 +662,7 @@ async function syncRenderer(action) {
 }
 function libraryCover(src,music=false) {
   const valid = typeof src === 'string' && /^data:image\/jpeg;base64,[a-zA-Z0-9+/]+=*$/.test(src);
-  return '<span class="library-cover" aria-hidden="true">'+
+  return '<span class="library-cover'+(music?' music-cover':'')+'" aria-hidden="true">'+
     (valid ? '<img alt="" decoding="async" src="'+src+'">' : icon(music?'music':'film'))+'</span>';
 }
 function row(action, title, detail = '', selected = false, cover = '') {
