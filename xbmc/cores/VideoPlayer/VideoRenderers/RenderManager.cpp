@@ -2285,7 +2285,8 @@ void CRenderManager::PrepareNextRender()
         drainedLead = std::clamp(2.0 * frametime - *measured, 0.0, frametime);
         // The page itself took a refresh. Skipping a picture to win it back leaves
         // the next one early, and a GUI redrawn over the old picture repeats the cycle.
-        drainedSlot = frametime;
+        if (window->HasHDR10ConversionGUI() && frameOnScreen < nextFramePts + frametime)
+          drainedSlot = frametime;
       }
     }
 #endif

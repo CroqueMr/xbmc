@@ -264,6 +264,11 @@ public:
   void SetCB1RenderPts(double pts) { m_cb1RenderPts = pts; }
   bool CB1FramePending() const { return m_cb1FramePending || m_deferredOrdinaryPicture; }
   bool HasPendingCB1VideoPresentation() const;
+  bool HasHDR10ConversionGUI() const
+  {
+    return m_hdrConversion && m_dvSelection.policy.mode == DVBRIDGE_MODE_HDR10_BASIC &&
+           m_guiCacheValid && m_guiCachedElementCount > m_dvSubtitleDraws;
+  }
   bool CB1AsyncPlayback() const
   {
     return CB1AsyncAvailable() && m_dvBridge->AsyncPreparationActive();
