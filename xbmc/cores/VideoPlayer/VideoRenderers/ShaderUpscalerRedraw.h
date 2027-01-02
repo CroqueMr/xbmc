@@ -24,18 +24,25 @@ struct UpscalerRepeat
       repeated = true;
     else
     {
-      previousRepeated = repeated;
+      if (repeated)
+        unrepeated = 0;
+      else if (unrepeated < FORGET_AFTER)
+        ++unrepeated;
       repeated = false;
       picture = image;
     }
     // Predict frequent re-presentation, then learn from actual buffer reuse if
-    // the stream advertises a different cadence.
-    return repeated || previousRepeated || (fps > 0 && refresh >= 1.5f * fps);
+    // the stream advertises a different cadence. One picture shown once is no
+    // change of cadence: after a missed refresh, scaling the next one twice
+    // would overload the GPU and miss another.
+    return repeated || unrepeated < FORGET_AFTER || (fps > 0 && refresh >= 1.5f * fps);
   }
 
+  static constexpr unsigned int FORGET_AFTER{8};
   uint64_t picture{};
   bool repeated{};
-  bool previousRepeated{};
+  // Pictures in a row that were presented only once
+  unsigned int unrepeated{FORGET_AFTER};
 };
 
 class ShaderUpscalerRedraw
