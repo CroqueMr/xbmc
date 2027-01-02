@@ -3760,11 +3760,15 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareCurveFrame(
   m_context->SetSpatialMethod(m_spatialMethod.first, m_spatialMethod.second,
                               policy.mode == DVBRIDGE_MODE_HDR10_EXPERT, base.binding.stream);
   m_context->Retain(base.lease, nullptr);
-  m_direct = dvbridge_render_circuit_curve(m_renderer, &policy, &config, &m_pendingIdentity,
-      &imported.frame, base.pts, geometry, m_scanout, true, m_hdr10Limited, m_outputBits);
+  const bool rendered = m_hdr10Packed ?
+      dvbridge_render_sdr_hdr10_422_prepare(m_renderer, &policy, &config, &m_pendingIdentity,
+          &imported.frame, base.pts, geometry, m_hdr10PackedBits) :
+      dvbridge_render_circuit_curve(m_renderer, &policy, &config, &m_pendingIdentity,
+          &imported.frame, base.pts, geometry, m_scanout, true, m_hdr10Limited, m_outputBits);
+  m_direct = rendered && !m_hdr10Packed;
   dvbridge_gl_frame_release(&imported);
   const bool fenced=m_context->FenceLastUse();
-  m_pending=m_prepared=m_direct && fenced;
+  m_pending=m_prepared=rendered && fenced;
   if (m_pending)
   {
     CaptureMetadata(CDVMetadataBuffer{},false);
