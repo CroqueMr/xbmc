@@ -1658,3 +1658,6 @@ body.editing #studio-shell #main{height:100%}
 #studio-swatches i{width:14px;height:14px;border-radius:50%;background:var(--a);box-shadow:18px 0 var(--b),36px 0 var(--c)}
 #app-appearance label{display:grid;gap:8px;margin-top:18px}
 #app-appearance select{width:100%;min-height:44px;background:var(--bg);color:var(--text);border-radius:10px;padding-inline:12px}
+
+#omniphony #audio-media{width:auto;max-width:48%;min-height:36px;padding:4px 28px 4px 12px}
+#omniphony .om-choice .om-title:has(#audio-media:not([hidden])){flex-wrap:wrap}
