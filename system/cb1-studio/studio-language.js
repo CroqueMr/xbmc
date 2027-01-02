@@ -2027,3 +2027,21 @@ for (const [locale, text] of Object.entries({
     "vi_vn": ["Trước trái","Trước phải","Trung tâm","Loa siêu trầm","Vòm trái","Vòm phải","Sau trái","Sau phải","Loa ảo","Bố trí loa","Trước","Màn hình","Bố trí cần chỉnh","Đo đạc và bộ lọc","Cài đặt nâng cao","Áp dụng khi phát lần tới","Hủy thay đổi","Vị trí ảo","Vị trí nghe","Trực tiếp","Bán kính đầu","Trái","Phải","Kênh","Độ trễ","Nhìn từ trên","Cảnh ảo","Theo dõi đầu"],
   });
 }
+
+// Music renderer
+Object.assign(studioTranslations.fr_fr,{Music:"Musique",Movies:"Films"});
+Object.assign(studioTranslations.de_de,{Music:"Musik",Movies:"Filme"});
+Object.assign(studioTranslations.es_es,{Music:"Música",Movies:"Películas"});
+Object.assign(studioTranslations.it_it,{Music:"Musica",Movies:"Film"});
+Object.assign(studioTranslations.nl_nl,{Music:"Muziek",Movies:"Films"});
+Object.assign(studioTranslations.hu_hu,{Music:"Zene",Movies:"Filmek"});
+Object.assign(studioTranslations.pt_pt,{Music:"Música",Movies:"Filmes"});
+Object.assign(studioTranslations.pl_pl,{Music:"Muzyka",Movies:"Filmy"});
+Object.assign(studioTranslations.ru_ru,{Music:"Музыка",Movies:"Фильмы"});
+Object.assign(studioTranslations.tr_tr,{Music:"Müzik",Movies:"Filmler"});
+Object.assign(studioTranslations.ja_jp,{Music:"音楽",Movies:"映画"});
+Object.assign(studioTranslations.ko_kr,{Music:"음악",Movies:"영화"});
+Object.assign(studioTranslations.zh_cn,{Music:"音乐",Movies:"电影"});
+Object.assign(studioTranslations.zh_tw,{Music:"音樂",Movies:"電影"});
+Object.assign(studioTranslations.pt_br,{Music:"Música",Movies:"Filmes"});
+Object.assign(studioTranslations.fr_ca,{Music:"Musique",Movies:"Films"});

@@ -26,15 +26,17 @@ public:
 
   bool Open(const std::string& config, const std::string& bridge, unsigned channels)
   {
-    if (!Supported() || (channels != 6 && channels != 8) ||
+    if (!Supported() || (channels != 2 && channels != 3 && channels != 6 && channels != 8) ||
         !m_session.Open(nullptr, 48000, config + "/speakers.yaml",
-                        config + (channels == 6 ? "/measure-5.1.yaml" : "/measure-7.1.yaml"),
+                        config + (channels == 2 ? "/measure-2.0.yaml" : channels == 3 ? "/measure-2.1.yaml" :
+                                  channels == 6 ? "/measure-5.1.yaml" : "/measure-7.1.yaml"),
                         bridge, false) || m_session.m_count != channels)
       return false;
+    constexpr uint8_t bassOrder[] = {0, 1, 3};
     constexpr uint8_t shortOrder[] = {0, 1, 2, 3, 4, 5};
     constexpr uint8_t longOrder[] = {0, 1, 2, 3, 14, 15, 4, 5};
     if (!std::equal(m_session.m_layout.begin(), m_session.m_layout.begin() + channels,
-                    channels == 6 ? shortOrder : longOrder))
+                    channels == 8 ? longOrder : channels == 3 ? bassOrder : shortOrder))
       return false;
     m_control = Library().measure_open(m_session.m_handle);
     return m_control != nullptr;

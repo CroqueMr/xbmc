@@ -14,6 +14,7 @@
 #include "cores/IPlayer.h"
 #include "dialogs/GUIDialogKaiToast.h"
 #include "dialogs/GUIDialogSelect.h"
+#include "cores/VideoPlayer/OmniphonyControl.h"
 #ifdef HAVE_DVBRIDGE
 #include "dialogs/DVPlaybackModes.h"
 #endif
@@ -125,6 +126,24 @@ bool CPlayerController::OnAction(const CAction &action)
   auto& components = CServiceBroker::GetAppComponents();
   const auto appPlayer = components.GetComponent<CApplicationPlayer>();
 
+#ifdef CB1_HAS_OMNIPHONY
+  if (action.GetID() == ACTION_PLAYBACK_MODE_MENU && appPlayer->IsPlayingAudio() &&
+      KODI::AUDIO::OMNIPHONY::MusicSerial() == appPlayer->PlaybackOpenSerial() &&
+      KODI::AUDIO::OMNIPHONY::Library().Compatible())
+  {
+    auto* dialog = CServiceBroker::GetGUI()->GetWindowManager().GetWindow<CGUIDialogSelect>(
+        WINDOW_DIALOG_SELECT);
+    if (!dialog || dialog->IsActive())
+      return false;
+    dialog->Reset();
+    dialog->SetHeading(44863);
+    dialog->SetProperty("CB1.PlaybackModes", true);
+    dialog->OpenOnPlaybackAudio(true);
+    dialog->Add("Omniphony");
+    dialog->Open();
+    return true;
+  }
+#endif
   if (appPlayer->IsPlayingVideo())
   {
     switch (action.GetID())

@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 'use strict';
 
-// An observer of VideoPlayer. No browser audio stream or secondary media clock.
+// An observer of Kodi playback. No browser audio stream or secondary media clock.
 window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
   const t=key=>document.documentElement.lang.startsWith('fr-')&&Object.hasOwn(omniFrench,key)?
     omniFrench[key]:translate(key);
@@ -28,6 +28,7 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
   const fill=(v,range=60)=>Math.max(0,Math.min(100,(range+20*Math.log10(Math.max(.001,v)))*100/range));
   const fmt=v=>v>0?Number(v).toLocaleString(document.documentElement.lang):'—';
   let open=false, page=0, epoch=0, timer=0, info=null, frame=null, pending=false, record=[], nextStatus=0;
+  let musicDefault=false;
   let gainHistory=[];
   let poseKey='',hadPose=false,recenteredUntil=0;
   let yaw=-24, tilt=27, mode=0, energy=false, lastKey='';
@@ -71,7 +72,10 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
       <div class="om-tabs">${[0,4,1,2,3].map(i=>`<button data-otab="${i}" aria-label="${tr(tabs[i])}"><span>${tr(tabs[i])}</span><span class="om-short">${tr(['Rendering','3D scene','Room','Status','Gain'][i])}</span></button>`).join('')}</div>
       <section id="audio-render">
         <div class="om-choice">
-          <div class="om-title"><h2 id="audio-scope"></h2><button id="audio-save" class="om-main" hidden></button></div>
+          <div class="om-title"><h2 id="audio-scope"></h2>
+            <select id="audio-media" aria-label="${tr('Default audio renderer')}" hidden>
+              <option value="movie">${tr('Movies')}</option><option value="music">${tr('Music')}</option>
+            </select><button id="audio-save" class="om-main" hidden></button></div>
           ${routeButtons('omovie')}${routeButtons('odefault')}
           <small id="audio-warning" role="status" hidden></small>
         </div>
@@ -185,7 +189,7 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
     });
     const ears=frame?.active===2&&!frame.geometry;
     keys.children[0].hidden=!energy&&ears;
-    const layout=ears?t(frame.brir?'BRIR':'Direct'):frame?.geometry?.layout||({2:'2.0',6:'5.1',8:'7.1'})[frame?.meters?.length];
+    const layout=ears?t(frame.brir?'BRIR':'Direct'):frame?.geometry?.layout||({2:'2.0',3:'2.1',6:'5.1',8:'7.1'})[frame?.meters?.length];
     text('layout',energy?t('Relative energy')+' · '+fmt(opts.seconds)+' s':layout||'');
   }
   function selectView(){
@@ -317,13 +321,19 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
     clearTimeout(timer);
     if(open)timer=setTimeout(()=>poll(++epoch),0);
   }
+  root.addEventListener('change',event=>{
+    if(event.target.id==='audio-media'&&info&&!info.input){
+      musicDefault=event.target.value==='music';
+      refreshLabels();
+    }
+  });
   function caption(){
     if(!info)return t('Waiting for audio');
     if(info.busy)return t('Waiting for audio');
     if(info.reason)return t('Omniphony unavailable · Kodi is handling audio');
     if(!info.input)return t('Nothing playing');
     if(!info.switchable)return t('This playback cannot switch audio renderer.');
-    return info.active?t(info.active===info.default?'Default audio renderer':'Only for this movie'):t('Kodi is handling audio');
+    return info.active?t(info.active===info.default?'Default audio renderer':info.music?'Music':'Only for this movie'):t('Kodi is handling audio');
   }
   function kodiControls(){
     const area=find('kodi'),formats=find('formats'),codecs=find('codecs');
@@ -388,11 +398,20 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
     };
   }
   function refreshLabels(){
-    const a=info, playing=!!a.input, current=playing?a.active:a.default;
+    const playing=!!info.input;
+    const music=playing?!!info.music:musicDefault;
+    const a=!playing&&music?{...info,default:info.musicDefault}:info;
+    const current=playing?a.active:a.default;
+    show('media',!playing&&Number.isInteger(info.musicDefault));
+    find('media').value=music?'music':'movie';
+    find('media').disabled=pending;
     const output=settings.output(a);
     const fallback=!!(a.busy||a.reason||playing&&!a.switchable);
-    text('scope',t(playing?'For this movie':'Default audio renderer'));
+    text('scope',t(playing?(music?'Music':'For this movie'):'Default audio renderer'));
     const monitor=current===3;
+    const musicMeters=music&&playing&&(current===1||current===2);
+    root.querySelector('[data-otab="4"]').hidden=music&&current!==3;
+    if(page===4&&music&&current!==3){setPage(0);return;}
     text('why',t(monitor?monitorHint:'PCM channels only apply when Kodi decodes the audio.'));
     show('warning',fallback||!playing||page===4);
     text('warning',fallback?caption():!playing?t('Nothing playing'):monitor?t(monitorHint):caption());
@@ -422,16 +441,22 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
     }
     text('sink',playing?[t(modes[a.active]),output].filter(Boolean).join(' · '):'—');
     text('fx',a.active===1?t(a.room?'On':'Off'):'—');
-    const edit=(page===0||page===4)&&(current===1||current===2);
+    if(playing&&music){
+      const hz=rate=>rate?Number((rate/1000).toFixed(2))+' kHz':'';
+      text('source',[a.input,a.sourceBits>0&&a.sourceBits+'-bit',hz(a.sourceRate)].filter(Boolean).join(' · '));
+      text('device',[a.output,hz(a.sinkRate)].filter(Boolean).join(' · '));
+      text('why',a.active===1?t('Room correction')+' · '+t(a.room?'Active':'Inactive'):caption());
+    }
+    const edit=!music&&(page===0||page===4)&&(current===1||current===2);
     find('render').querySelector('.om-choice').hidden=page===4&&edit;
     show('observation',page===4&&monitor);
     show('kodi',!edit&&page===0);
     show('tuning',edit);
-    show('monitor',monitor&&page===0);
+    show('monitor',(monitor||musicMeters)&&page===0);
     show('reference',monitor&&(!playing||a.passthrough===true));
     const editor=find('layout-editor');
     if(editor.open&&!editor.available())editor.close();
-    syncOutput(page===0&&!edit,monitor);
+    syncOutput(page===0&&!edit,monitor||musicMeters);
     if(edit){
       const route=playing&&[6,8,20].includes(a.route)?a.route:a.stereo?20:a.roomChannels===8?8:6;
       syncLayout(current===2?2:route);
@@ -465,7 +490,7 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
       return;
     }
     const valid=next.active&&next.rate&&Number(next.seq)>0;
-    if(page===0&&next.active===3){
+    if(liveMonitor()){
       frame=next;
       monitorLevels(valid&&next.meters.length?next:null);
       return;
@@ -511,7 +536,7 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
     const rate=valid?fmt(frame.rate/1000)+' kHz':'—';
     const delay=valid&&frame.active!==3?(1000*frame.latency/frame.rate).toFixed(2)+' ms':'—';
     const n=valid?frame.meters.length:0;
-    const layout=frame?.referenceMix&&frame.geometry?frame.geometry.layout:n===2?'2.0':n===6?'5.1':n===8?'7.1':n?String(n):'';
+    const layout=frame?.referenceMix&&frame.geometry?frame.geometry.layout:n===2?'2.0':n===3?'2.1':n===6?'5.1':n===8?'7.1':n?String(n):'';
     const peak=record.at(-1)?.peak;
     const active=valid?frame.objects.filter(o=>o.active):[];
     text('sample',valid?fmt(frame.rate)+' Hz':'—');
@@ -1919,7 +1944,7 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
       if(!busy&&(!data||count!==wanted))exchange(wanted);
     };
   }
-  const liveMonitor=()=>page===0&&info?.active===3&&!!info.input;
+  const liveMonitor=()=>page===0&&!!info?.input&&(info.active===3||(info.music&&info.active!==0));
   async function poll(token){
     if(token!==epoch||!open||document.hidden)return;
     try{
@@ -1980,8 +2005,10 @@ window.CB1Audio = function mountAudio(root, api, translate, notice, settings) {
       const link=document.createElement('a');link.download='CB1-Omniphony.json';link.href=url;link.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
     }
     if(omovie===undefined&&odefault===undefined&&button!==find('save'))return;
-    const params=omovie===undefined?{scope:'default',expected:info.default,mode:Number(odefault??info.active)}:
-      {scope:'movie',serial:info.serial,mode:Number(omovie)};
+    const music=info.input?info.music:musicDefault;
+    const expected=music?info.musicDefault:info.default;
+    const params=omovie===undefined?{scope:music?'musicDefault':'default',expected,mode:Number(odefault??info.active)}:
+      {scope:music?'music':'movie',serial:info.serial,mode:Number(omovie)};
     pending=true;refreshLabels();
     try{await api('omniSet',params);}
     catch{notice(t('Could not apply the audio renderer.'),true);}

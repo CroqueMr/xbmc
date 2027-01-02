@@ -10,6 +10,7 @@
 #include "cores/VideoPlayer/OmniphonyControl.h"
 #ifdef CB1_HAS_OMNIPHONY
 #include "cores/VideoPlayer/DVDCodecs/Audio/OmniphonyMeterQueue.h"
+#include "cores/VideoPlayer/OmniphonyMusic.h"
 #endif
 #include "cores/AudioEngine/Utils/AEMeasurement.h"
 
@@ -1608,6 +1609,7 @@ void CActiveAE::Configure(AEAudioFormat *desiredFmt)
   }
 
   ConfigureLowLatency();
+  ConfigureMusic();
 
   // reset gui sounds
   if (!CompareFormat(oldInternalFormat, m_internalFormat))
@@ -1661,6 +1663,7 @@ CActiveAEStream* CActiveAE::CreateStream(MsgStreamNew *streamMsg)
   // create buffer pool
   stream->m_inputBuffers = NULL; // create in Configure when we know the sink format
   stream->m_fadingSamples = 0;
+  stream->m_music = (streamMsg->options & AESTREAM_MUSIC) != 0;
   stream->m_started = false;
   stream->m_resampleMode = 0;
   stream->m_syncState = CAESyncInfo::AESyncState::SYNC_OFF;
@@ -1706,6 +1709,8 @@ void CActiveAE::DiscardStream(CActiveAEStream *stream)
       m_stats.RemoveStream((*it)->m_id);
       delete (*it);
       it = m_streams.erase(it);
+      if (m_streams.empty())
+        m_musicDSP.reset();
     }
     else
       ++it;
@@ -1714,8 +1719,32 @@ void CActiveAE::DiscardStream(CActiveAEStream *stream)
   ClearDiscardedBuffers();
 }
 
+void CActiveAE::ConfigureMusic()
+{
+#ifdef CB1_HAS_OMNIPHONY
+  using namespace KODI::AUDIO::OMNIPHONY;
+  const auto serial = MusicSerial();
+  if (!serial || m_streams.empty() ||
+      !std::all_of(m_streams.begin(), m_streams.end(), [](auto* s) { return s->m_music; }))
+  {
+    m_musicDSP.reset();
+    return;
+  }
+  const int change = TakeChange(serial);
+  const auto sink = m_stats.GetCurrentSinkInfo();
+  if (change < 0 && m_musicDSP && m_musicDSP->Matches(serial, m_internalFormat, sink))
+    return;
+  m_musicDSP = std::make_shared<MusicDSP>(serial, change < 0 ? Requested() : change,
+                                           m_internalFormat, sink, m_settings.channels == AE_CH_LAYOUT_2_1);
+#endif
+}
+
 void CActiveAE::SFlushStream(CActiveAEStream *stream)
 {
+#ifdef CB1_HAS_OMNIPHONY
+  if (m_musicDSP && stream->m_music && stream->m_started)
+    m_musicDSP->Reset();
+#endif
   while (!stream->m_processingSamples.empty())
   {
     stream->m_processingSamples.front()->Return();
@@ -2003,6 +2032,17 @@ void CActiveAE::ApplySettingsToFormat(AEAudioFormat& format,
                 format.m_sampleRate);
     }
 
+#ifdef CB1_HAS_OMNIPHONY
+    if (settings.channels == AE_CH_LAYOUT_2_1 && !m_streams.empty() &&
+        (Measurement::reserved || (m_streams.front()->m_music &&
+         KODI::AUDIO::OMNIPHONY::Requested() == KODI::AUDIO::OMNIPHONY::SPEAKERS)))
+    {
+      // ALSA can open a padded four-slot stream even on a stereo-only TV.
+      format.m_channelLayout = m_sink.SupportsMusicSubwoofer(settings.device, format.m_sampleRate)
+                                   ? AE_CH_LAYOUT_2_1
+                                   : AE_CH_LAYOUT_2_0;
+    }
+#endif
     // sinks may not support mono
     if (format.m_channelLayout.Count() == 1)
     {
@@ -2207,6 +2247,10 @@ bool CActiveAE::RunStages()
 {
   bool busy = false;
 
+#ifdef CB1_HAS_OMNIPHONY
+  if (m_musicDSP && KODI::AUDIO::OMNIPHONY::HasChange())
+    ConfigureMusic();
+#endif
   // serve input streams
   std::list<CActiveAEStream*>::iterator it;
   for (it = m_streams.begin(); it != m_streams.end(); ++it)
@@ -2245,6 +2289,32 @@ bool CActiveAE::RunStages()
       if ((*it)->m_processingBuffers->IsDrained() &&
           (*it)->m_processingSamples.empty())
       {
+#ifdef CB1_HAS_OMNIPHONY
+        if (m_musicDSP && (*it)->m_music && (*it)->m_started && m_musicDSP->Tail() &&
+            !std::any_of(m_streams.begin(), m_streams.end(), [&](auto* other) {
+              return other != *it && (!other->m_paused || other == (*it)->m_streamSlave) &&
+                     (m_settings.config != AE_CONFIG_MATCH ||
+                      (other->m_format.m_sampleRate == (*it)->m_format.m_sampleRate &&
+                       other->m_format.m_channelLayout == (*it)->m_format.m_channelLayout));
+            }))
+        {
+          if (m_silenceBuffers && !m_silenceBuffers->m_freeSamples.empty())
+          {
+            auto* pad = m_silenceBuffers->GetFreeBuffer();
+            auto& packet = *pad->pkt;
+            packet.nb_samples = std::min<int>(packet.max_nb_samples, m_musicDSP->Tail());
+            for (int i = 0; i < packet.planes; ++i)
+              std::memset(packet.data[i], 0, packet.linesize);
+            m_musicDSP->Process(packet, true);
+            if (!m_sinkHasVolume || m_muted)
+              Deamplify(packet);
+            m_stats.AddSamples(packet.nb_samples, m_streams);
+            m_sinkBuffers->m_inputSamples.push_back(pad);
+            busy = true;
+          }
+          continue;
+        }
+#endif
         (*it)->m_streamPort->SendInMessage(CActiveAEDataProtocol::STREAMDRAINED);
         (*it)->m_drain = false;
         (*it)->m_processingBuffers->SetDrain(false);
@@ -2610,6 +2680,15 @@ bool CActiveAE::RunStages()
             m_vizBuffers->Flush();
         }
 
+#ifdef CB1_HAS_OMNIPHONY
+        if (m_musicDSP && !m_streams.empty() && m_mode == MODE_PCM)
+        {
+          m_musicDSP->RedirectBass(m_musicDSP->NeedsBassRouting() && std::all_of(m_streams.begin(), m_streams.end(), [](auto* s) {
+            return s->m_paused || s->m_format.m_channelLayout.Count() == 2;
+          }));
+          m_musicDSP->Process(*out->pkt, false);
+        }
+#endif
         // mix gui sounds
         MixSounds(*(out->pkt));
         if (!m_sinkHasVolume || m_muted)

@@ -146,6 +146,8 @@ bool CGUIDialogSelect::NavigatePlaybackModes(int action)
 {
   if (!GetProperty("CB1.PlaybackModes").asBoolean())
     return false;
+  if (m_audioCircuits && !GetProperty("CB1.SwitchTabs").asBoolean())
+    return false;
   using namespace CB1::ToneCurves;
   using enum QuickSwitchPage;
   const bool inProfiles = GetProperty("CB1.PlaybackCurves").asBoolean();
@@ -275,7 +277,8 @@ bool CGUIDialogSelect::OnMessage(CGUIMessage& message)
       if (playback)
       {
 #ifdef CB1_HAS_OMNIPHONY
-        if (GetProperty("CB1.SwitchTabs").asBoolean() && KODI::AUDIO::OMNIPHONY::Library().Compatible())
+        if ((m_openOnPlaybackAudio || GetProperty("CB1.SwitchTabs").asBoolean()) &&
+            KODI::AUDIO::OMNIPHONY::Library().Compatible())
         {
           m_audioOwner = KODI::AUDIO::OMNIPHONY::Read().serial;
           SetProperty("CB1.SwitchHasAudio", m_audioOwner != 0);
@@ -355,7 +358,7 @@ bool CGUIDialogSelect::OnMessage(CGUIMessage& message)
               if (scene.serial == m_audioOwner && iSelected >= 0 && iSelected <= MONITOR)
                 Choose(iSelected, m_audioOwner);
               else if (scene.serial == m_audioOwner && iSelected == MONITOR + 1 && !Busy() && scene.requested == scene.active)
-                SaveDefault(scene.active);
+                SaveDefault(scene.active, m_audioOwner == MusicSerial());
               return true;
             }
 #endif
@@ -706,7 +709,7 @@ void CGUIDialogSelect::RefreshPlaybackAudio()
     Close();
     return;
   }
-  const int preferred = DefaultMode();
+  const int preferred = DefaultMode(m_audioOwner == MusicSerial());
   const auto& strings = CServiceBroker::GetResourcesComponent().GetLocalizeStrings();
   const bool first = m_vecList->IsEmpty();
   if (first)

@@ -4033,6 +4033,20 @@
           </constraints>
           <control type="list" format="string" />
         </setting>
+        <setting id="audiooutput.omniphonymusic" type="integer" label="44863" help="44864">
+          <requirement>HAVE_OMNIPHONY</requirement>
+          <level>0</level>
+          <default>0</default>
+          <constraints>
+            <options>
+              <option label="44802">0</option>
+              <option label="44803">1</option>
+              <option label="44804">2</option>
+              <option label="44861">3</option>
+            </options>
+          </constraints>
+          <control type="list" format="string" />
+        </setting>
         <setting id="audiooutput.channels" type="integer" label="34100" help="36362">
           <level>0</level>
           <default>1</default> <!-- AE_CH_LAYOUT_2_0 -->

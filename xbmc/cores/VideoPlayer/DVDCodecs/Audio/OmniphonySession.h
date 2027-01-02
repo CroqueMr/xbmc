@@ -29,7 +29,8 @@ public:
 
   bool Open(const char* codec, uint32_t rate, const std::string& config,
             const std::string& layout, const std::string& bridges, bool binaural,
-            double tailMs = 0., bool requireRoom = false, const SceneLayout* reference = nullptr)
+            double tailMs = 0., bool requireRoom = false, const SceneLayout* reference = nullptr,
+            bool music = false)
   {
     if (m_handle || !m_api.Compatible() || rate < 8000 || rate > 192000)
       return false;
@@ -60,7 +61,7 @@ public:
       return false;
     if (reference ? (binaural || m_count != reference->speakers.size()) :
         binaural ? (m_count != 2 || m_layout[0] != 0 || m_layout[1] != 1)
-                 : (m_count != 6 && m_count != 8))
+                 : (m_count != 6 && m_count != 8 && !(music && (m_count == 2 || m_count == 3))))
       return false;
     uint32_t mask = 0;
     for (uint32_t i = 0; i < m_count; ++i)
@@ -70,7 +71,7 @@ public:
         return false;
       mask |= 1u << channel;
     }
-    if (mask != (reference ? reference->Mask() : binaural ? 3u : m_count == 6 ? 0x3fu : 0xc03fu))
+    if (mask != (reference ? reference->Mask() : m_count == 2 ? 3u : m_count == 3 ? 11u : m_count == 6 ? 0x3fu : 0xc03fu))
       return false;
     m_rate = rate;
     m_samples.resize(16384 * m_count);
@@ -85,12 +86,14 @@ public:
   bool Prepare(uint32_t rate, const std::vector<std::vector<float>>& taps, uint32_t tailFrames = 0)
   {
 #if ORENDER_ABI_MINOR >= 14
-    if (!m_handle || m_primed || !m_api.prepare_filters || (m_count != 6 && m_count != 8) || taps.size() != m_count)
+    if (!m_handle || m_primed || !m_api.prepare_filters || m_headphones ||
+        (m_count != 2 && m_count != 3 && m_count != 6 && m_count != 8) || taps.size() != m_count)
       return false;
+    constexpr uint8_t bassOrder[] = {0, 1, 3};
     constexpr uint8_t shortOrder[] = {0, 1, 2, 3, 4, 5};
     constexpr uint8_t longOrder[] = {0, 1, 2, 3, 14, 15, 4, 5};
     if (!std::equal(m_layout.begin(), m_layout.begin() + m_count,
-                    m_count == 6 ? shortOrder : longOrder))
+                    m_count == 8 ? longOrder : m_count == 3 ? bassOrder : shortOrder))
       return false;
     std::array<const float*, 8> values{};
     std::array<uint32_t, 8> sizes{};
@@ -99,11 +102,11 @@ public:
       values[i] = taps[i].data();
       sizes[i] = taps[i].size();
     }
-    if (tailFrames > rate / 20 || (tailFrames && (rate != m_rate || m_relativeTail)) ||
+    if (!rate || tailFrames > rate / 20 || (tailFrames && m_relativeTail) ||
         m_api.prepare_filters(m_handle, rate, values.data(), sizes.data(), m_count) != 0)
       return false;
     if (tailFrames)
-      m_relativeTail = tailFrames;
+      m_relativeTail = static_cast<uint32_t>(std::ceil(double(tailFrames) * m_rate / rate));
     return true;
 #else
     return false;
@@ -216,6 +219,10 @@ public:
   uint64_t Position() const { return m_position - m_frames; }
   size_t Frames() const { return m_frames; }
   float* Data() { return m_samples.data() + m_offset * m_count; }
+  // ActiveAE owns the PCM clock. Expose priming here and feed the same
+  // number of silent frames at final drain, never at an album boundary.
+  const float* ClockedData() const { return m_samples.data(); }
+  uint32_t DrainFrames() const { return m_delay + m_relativeTail; }
   uint32_t Latency() const { return m_delay; }
   uint32_t Objects(OrenderObject* values, uint32_t capacity)
   {

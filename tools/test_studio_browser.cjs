@@ -1034,3 +1034,45 @@ test('Remote keeps the slider anchored when switching LG and Kodi volume', async
     assert.deepEqual(await layout(), tv);
   }
 });
+
+test('music keeps its own renderer and exposes queue controls instead of movie tracks', async t => {
+  const {page,player}=await fixture(t,{omniphony:true});
+  await page.setViewportSize({width:390,height:844});
+  const writes=[];
+  const status={serial:'8',musicDefault:1,default:0,input:'',active:0,requested:0};
+  await page.route(studio+'**/api', async route=>{
+    const req=route.request().postDataJSON();
+    const ok=data=>route.fulfill({json:{ok:true,version:1,...data}});
+    if(req.op==='omniSet'){
+      writes.push(req);
+      status.musicDefault=req.mode;
+      return ok(status);
+    }
+    if(req.op==='omniStatus')return ok(status);
+    if(req.op==='remoteState')return ok({player,omniphony:true,palette:1,volume:54,muted:false});
+    if(req.op==='remoteAction'){writes.push(req);return ok({});}
+    return route.fallback();
+  });
+  await page.goto(studio);
+  await page.waitForSelector('#profile-name');
+  await page.click('#studio-navigation');
+  await page.click('[data-page=omniphony]');
+  await page.selectOption('#audio-media','music');
+  await page.click('[data-odefault="2"]');
+  await page.waitForFunction(()=>document.querySelector('[data-odefault="2"] em')?.hidden===false);
+  assert.equal(writes.length,1);
+  assert.equal(writes[0].scope,'musicDefault');
+  assert.equal(writes[0].expected,1);
+  assert.equal(status.default,0);
+  Object.assign(player,{music:true,audio:[{codec:'FLAC',index:0}],position:0,total:2,queue:[{index:0,label:'First'},{index:1,label:'Second'}]});
+  await page.goto(studio+'remote/');
+  await page.waitForSelector('[data-do=musicRender]');
+  assert.equal(await page.locator('main [data-do=info]').count(),0);
+  await page.click('main [data-do=chapters]');
+  const picked=page.waitForRequest(r=>r.method()==='POST'&&r.postDataJSON()?.action==='song');
+  await page.click('[data-do=song-1]');
+  await picked;
+  assert.equal(writes.at(-1).action,'song');
+  assert.equal(writes.at(-1).value,1);
+  assert.equal(writes.at(-1).serial,player.serial);
+});

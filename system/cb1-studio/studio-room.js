@@ -192,7 +192,7 @@ window.CB1Correction=(()=>{
     const source=picker('Source'),duration=picker('Window'),smooth=picker('Smoothing',['None','1/12 octave','1/6 octave']);
     const state=node('p','','om-tip'),result=node('p','','om-tip');
     state.setAttribute('role','status');result.setAttribute('role','status');
-    for(const n of [6,8])layout.add(new Option(n===6?'5.1':'7.1',String(n)));
+    for(const [n,label] of [[2,'2.0'],[3,'2.1'],[6,'5.1'],[8,'7.1']])layout.add(new Option(label,String(n)));
     layout.onchange=()=>load(Number(layout.value));
     speaker.onchange=()=>{selected=speaker.value;refresh();};
     const select=node('input');select.type='file';select.multiple=true;select.accept='.json,.wav';select.hidden=true;
@@ -514,6 +514,10 @@ window.CB1Correction=(()=>{
     function setText(el,text){
       if(el.textContent!==text)el.textContent=text;
     }
+    function sameOutput(){
+      const key=value=>String(value||'').replace(/^(ALSA:.*),AES3=0x[0-9a-fA-F]{2}$/,'$1');
+      return key(bank.device)===key(status?.roomDevice);
+    }
     function controls(){
       const loaded=!!bank&&!busy;
       layout.disabled=active||busy||dirty;
@@ -523,7 +527,7 @@ window.CB1Correction=(()=>{
       speaker.hidden=!bank;speaker.disabled=!loaded;
       revert.hidden=!!bank&&!dirty;apply.hidden=!dirty;
       revert.disabled=busy||(!dirty&&loaded);apply.disabled=!loaded||!dirty||(Object.keys(bank.filters).length>0&&
-        (!status?.roomDevice||status.roomChannels!==count||bank.device!==status.roomDevice));
+        (!status?.roomDevice||status.roomChannels!==count||!sameOutput()));
       setText(remove,t(restricted()?'Remove correction':'Remove filter'));
       remove.hidden=!restricted()&&!bank?.filters[selected];
       remove.disabled=active||!loaded||remove.hidden;
@@ -623,7 +627,7 @@ window.CB1Correction=(()=>{
         }
         if(JSON.stringify(next).length>1900000)throw Error();
         if(!status?.roomDevice||status.roomChannels!==count)throw Error('route');
-        if(!manifest&&Object.keys(bank.filters).length&&bank.device!==status.roomDevice)throw Error('route');
+        if(!manifest&&Object.keys(bank.filters).length&&!sameOutput())throw Error('route');
         next.device=status.roomDevice;
         bank=next;dirty=true;channelNames=names;selected=[...used][0]||selected;
         companion=companionData;message=skipped.length?t('No filter')+' · '+skipped.join(', '):'';guide.close();
@@ -903,7 +907,7 @@ window.CB1Correction=(()=>{
       dispose(){live=false;document.removeEventListener('visibilitychange',onHide);endSession('',true);observer.disconnect();},
       update(s,show){
         visible=show;onHide();status=s;
-        if(!begun&&show){begun=true;count=status.roomChannels===8?8:6;layout.value=String(count);load(count).then(async()=>{
+        if(!begun&&show){begun=true;count=[2,3,6,8].includes(status.roomChannels)?status.roomChannels:6;layout.value=String(count);load(count).then(async()=>{
             const key=sequence;
             try{
               const last=await api('omniMeasure',{action:'resume'});

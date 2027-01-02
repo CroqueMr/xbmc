@@ -21,6 +21,7 @@ namespace
 {
 std::mutex g_mutex;
 Snapshot g_state;
+std::atomic<uint64_t> g_musicSerial{};
 std::weak_ptr<OrenderTracking> g_tracking;
 bool g_trackerUnavailable{};
 GainSettings g_gain;
@@ -94,10 +95,12 @@ Signal GetSignal(uint64_t serial)
     return {};
   AudioStreamInfo info;
   player->GetAudioStreamInfo(track, info);
+  signal.rate = info.samplerate;
+  signal.bits = info.bitspersample;
   signal.input = AE::SourceTitle(info.source);
   if (signal.input.empty())
     signal.input = info.codecName;
-  signal.switchable = player->IsPlayingVideo() && !player->IsInMenu() && player->CanSeek();
+  signal.switchable = (player->IsPlayingVideo() || MusicSerial() == serial) && !player->IsInMenu() && player->CanSeek();
   AE::SinkInfo sink;
   auto* engine = CServiceBroker::GetActiveAE();
   if (engine && engine->GetCurrentSinkInfo(sink) &&
@@ -124,7 +127,9 @@ std::string SpeakerDevice(int channels)
 {
   const auto settings = CServiceBroker::GetSettingsComponent()->GetSettings();
   const auto layout = settings->GetInt(CSettings::SETTING_AUDIOOUTPUT_CHANNELS);
-  if (!((layout == AE_CH_LAYOUT_5_1 && channels == 6) ||
+  if (!((layout == AE_CH_LAYOUT_2_0 && channels == 2) ||
+        (layout == AE_CH_LAYOUT_2_1 && channels == 3) ||
+        (layout == AE_CH_LAYOUT_5_1 && channels == 6) ||
         (layout == AE_CH_LAYOUT_7_1 && channels == 8)))
     return {};
   auto* engine = CServiceBroker::GetActiveAE();
@@ -133,8 +138,12 @@ std::string SpeakerDevice(int channels)
       sink.device.empty() || sink.device == "Default")
     return {};
   const auto& map = sink.format.m_channelLayout;
-  if (map.Count() != static_cast<unsigned>(channels))
+  if (map.Count() != static_cast<unsigned>(channels) &&
+      !(channels == 3 && map.Count() == 4 && map.HasChannel(AE_CH_FC)))
     return {};
+  if (channels <= 3)
+    return map.HasChannel(AE_CH_FL) && map.HasChannel(AE_CH_FR) &&
+           (channels == 2 || map.HasChannel(AE_CH_LFE)) ? sink.device : std::string{};
   for (auto channel : {AE_CH_FL, AE_CH_FR, AE_CH_FC, AE_CH_LFE})
     if (!map.HasChannel(channel))
       return {};
@@ -145,23 +154,24 @@ std::string SpeakerDevice(int channels)
   return sink.device;
 }
 
-int DefaultMode()
+int DefaultMode(bool music)
 {
-  const int mode = CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(SETTING);
+  const int mode = CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(music ? MUSIC_SETTING : SETTING);
   return mode >= KODI_AUDIO && mode <= MONITOR ? mode : KODI_AUDIO;
 }
 
-bool SaveDefault(int mode)
+bool SaveDefault(int mode, bool music)
 {
+  const auto key = music ? MUSIC_SETTING : SETTING;
   if (Busy() || mode < 0 || mode > MONITOR || (mode != 0 && !Library().Compatible()))
     return false;
   auto s = CServiceBroker::GetSettingsComponent()->GetSettings();
-  const int old = s->GetInt(SETTING);
-  if (!s->SetInt(SETTING, mode))
+  const int old = s->GetInt(key);
+  if (!s->SetInt(key, mode))
     return false;
   if (!s->Save())
   {
-    s->SetInt(SETTING, old);
+    s->SetInt(key, old);
     CLog::Log(LOGERROR, "CB1 Omniphony: failed to save audio default");
     return false;
   }
@@ -173,13 +183,13 @@ bool Choose(int mode, uint64_t serial)
 {
   const auto app = CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
   if (mode < 0 || mode > MONITOR || !app || !serial || app->PlaybackOpenSerial() != serial ||
-      !app->IsPlayingVideo() || !app->HasAudio() || app->IsInMenu() || !app->CanSeek() ||
+      (!app->IsPlayingVideo() && serial != MusicSerial()) || !app->HasAudio() || app->IsInMenu() || !app->CanSeek() ||
       (mode != 0 && !Library().Compatible()))
     return false;
   std::lock_guard lock(g_mutex);
   if (serial != g_state.serial)
     return false;
-  if (g_pending.load() < 0 && Native(mode) && Native(g_state.active) &&
+  if (serial != MusicSerial() && g_pending.load() < 0 && Native(mode) && Native(g_state.active) &&
       g_state.active == g_state.requested && g_state.generation)
   {
     if (mode != g_state.active)
@@ -190,12 +200,51 @@ bool Choose(int mode, uint64_t serial)
   return true;
 }
 
+uint64_t MusicSerial()
+{
+  return g_musicSerial.load();
+}
+
+uint64_t BeginMusic()
+{
+  const auto player = CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
+  const auto serial = player ? player->PlaybackOpenSerial() : 0;
+  if (!serial)
+    return 0;
+  const int selected = DefaultMode(true);
+  std::lock_guard lock(g_mutex);
+  ++g_track;
+  g_state = {};
+  g_state.serial = serial;
+  g_state.requested = selected;
+  g_musicSerial.store(serial);
+  g_pending.store(-1);
+  g_monitorEpoch.store(0);
+  return serial;
+}
+
+uint64_t MusicTrack(uint64_t serial, int requested, int active, std::string reason)
+{
+  std::lock_guard lock(g_mutex);
+  if (!serial || serial != MusicSerial() || g_state.serial != serial)
+    return 0;
+  g_state = {};
+  g_state.serial = serial;
+  g_state.requested = requested;
+  g_state.active = active;
+  g_state.reason = std::move(reason);
+  g_state.generation = ++g_generation;
+  g_monitorEpoch.store(active == MONITOR ? g_generation : 0);
+  return ++g_track;
+}
+
 void Begin(uint64_t serial)
 {
   const int selected = DefaultMode();
   std::lock_guard lock(g_mutex);
   if (serial && g_state.serial == serial)
     return;
+  g_musicSerial.store(0);
   ++g_track;
   g_state = {};
   g_state.serial = serial;
@@ -209,6 +258,7 @@ void End(uint64_t serial)
   std::lock_guard lock(g_mutex);
   if (g_state.serial == serial)
   {
+    g_musicSerial.store(0);
     ++g_track;
     g_state = {};
     g_pending.store(-1);
