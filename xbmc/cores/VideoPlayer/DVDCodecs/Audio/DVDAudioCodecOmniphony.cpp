@@ -15,6 +15,11 @@
 #include <cstring>
 #include <filesystem>
 
+extern "C"
+{
+#include <libavcodec/defs.h>
+}
+
 using namespace KODI::AUDIO::OMNIPHONY;
 
 namespace
@@ -347,9 +352,12 @@ bool CDVDAudioCodecOmniphony::AddData(const DemuxPacket& packet)
   }
   // After a seek TrueHD discards access units until major sync. Start the
   // clock at the first decoded unit, including samples held by the DSP.
-  if (!m_trueHD || before || m_renderer.Consumed())
-    m_timeline.Observe(pts == DVD_NOPTS_VALUE ? std::nan("") : pts, packet.duration,
-                       before * static_cast<double>(DVD_TIME_BASE) / m_renderer.Rate());
+  const double timestamp = pts == DVD_NOPTS_VALUE ? std::nan("") : pts;
+  const double consumed = before * static_cast<double>(DVD_TIME_BASE) / m_renderer.Rate();
+  if (!m_live.dolby && m_profile == AV_PROFILE_DTS)
+    m_timeline.ObserveDTSCore(timestamp, consumed);
+  else if (!m_trueHD || before || m_renderer.Consumed())
+    m_timeline.Observe(timestamp, packet.duration, consumed);
 
   m_ready = m_renderer.Frames() != 0;
   if (m_ready && !m_proved)
