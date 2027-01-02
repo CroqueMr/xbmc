@@ -21,6 +21,8 @@
 #include "windowing/GraphicContext.h"
 #include "windowing/WinSystem.h"
 
+#include <algorithm>
+
 using namespace KODI;
 
 CGUIVideoControl::CGUIVideoControl(int parentID, int controlID, float posX, float posY, float width, float height)
@@ -40,6 +42,17 @@ void CGUIVideoControl::Process(unsigned int currentTime, CDirtyRegionList &dirty
   // See CGUIWindowFullScreen::Process for full rationale.
   if (!appPlayer->IsRenderingVideoLayer())
     MarkDirtyRegion();
+
+  if (!m_viewZoom.IsEmpty())
+  {
+    const int percent = std::clamp(m_viewZoom.GetIntValue(GetParentID()), 100, 400);
+    if (percent != m_zoomPercent)
+    {
+      m_zoomPercent = percent;
+      m_inset.ScrollTo((percent - 100) / 200.0f);
+    }
+    m_inset.Update(currentTime);
+  }
 
   CGUIControl::Process(currentTime, dirtyregions);
 }
@@ -65,8 +78,9 @@ void CGUIVideoControl::Render()
     const bool composited = windowedVideo.Active() && !appPlayer->IsRenderingVideoLayer();
     const auto opacity = graphics.MergeAlpha(0xFF000000) >> 24;
     const float depth = graphics.GetTransformDepth();
+    const float inset = appPlayer->IsRenderingVideoLayer() ? 0.0f : m_inset.GetValue();
     CRect clip;
-    if (composited)
+    if (composited || inset > 0)
     {
       CRect local(m_posX, m_posY, m_posX + m_width, m_posY + m_height);
       if (!local.IsEmpty())
@@ -79,7 +93,9 @@ void CGUIVideoControl::Render()
       clip.Intersect(GetRenderRegion());
       clip.Intersect(graphics.GetScissors());
     }
-    graphics.SetViewWindow(m_posX, m_posY, m_posX + m_width, m_posY + m_height);
+    // Zoom the picture about its centre, keeping this control's original aperture.
+    graphics.SetViewWindow(m_posX - inset * m_width, m_posY - inset * m_height,
+                           m_posX + (1 + inset) * m_width, m_posY + (1 + inset) * m_height);
     TransformMatrix mat;
     graphics.SetTransform(mat, 1.0, 1.0);
 
@@ -105,10 +121,21 @@ void CGUIVideoControl::Render()
     else
     {
       if (composited)
+      {
         windowedVideo.BeginControl(graphics.GetViewWindow(), clip, depth, static_cast<uint8_t>(opacity));
-      appPlayer->Render(false, alpha);
-      if (composited)
+        appPlayer->Render(false, alpha);
         windowedVideo.EndControl();
+      }
+      else if (inset <= 0)
+        appPlayer->Render(false, alpha);
+      else if (!clip.IsEmpty())
+      {
+        // Direct rendering bypasses GUI texture clipping. Keep the parent aperture.
+        const CRect previous = graphics.GetScissors();
+        graphics.SetScissors(clip);
+        appPlayer->Render(false, alpha);
+        graphics.SetScissors(previous);
+      }
     }
 
     graphics.RemoveTransform();

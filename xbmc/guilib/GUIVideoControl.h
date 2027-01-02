@@ -14,6 +14,7 @@
 */
 
 #include "GUIControl.h"
+#include "guiinfo/GUIInfoLabel.h"
 
 /*!
  \ingroup controls
@@ -28,10 +29,16 @@ public:
   CGUIVideoControl* Clone() const override { return new CGUIVideoControl(*this); }
 
   void Process(unsigned int currentTime, CDirtyRegionList &dirtyregions) override;
+  void SetViewZoom(const KODI::GUILIB::GUIINFO::CGUIInfoLabel& zoom) { m_viewZoom = zoom; }
   void Render() override;
   void RenderEx() override;
   EVENT_RESULT OnMouseEvent(const CPoint& point, const KODI::MOUSE::CMouseEvent& event) override;
   bool CanFocus() const override;
   bool CanFocusFromPoint(const CPoint &point) const override;
+
+private:
+  KODI::GUILIB::GUIINFO::CGUIInfoLabel m_viewZoom;
+  CScroller m_inset{155};
+  int m_zoomPercent{100};
 };
 

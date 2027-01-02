@@ -1382,7 +1382,11 @@ CGUIControl* CGUIControlFactory::Create(int parentID,
     }
     case CGUIControl::GUICONTROL_VIDEO:
     {
-      control = new CGUIVideoControl(parentID, id, posX, posY, width, height);
+      auto* video = new CGUIVideoControl(parentID, id, posX, posY, width, height);
+      GUIINFO::CGUIInfoLabel zoom;
+      GetInfoLabel(pControlNode, "viewzoom", zoom, parentID);
+      video->SetViewZoom(zoom);
+      control = video;
       break;
     }
     case CGUIControl::GUICONTROL_GAME:
@@ -1650,6 +1654,14 @@ CGUIControl* CGUIControlFactory::Create(int parentID,
                                            scroller, preloadItems, focusPosition, startMovement,
                                            endMovement, fixedListAlignY);
       CGUIFixedListContainer* fcontrol = static_cast<CGUIFixedListContainer*>(control);
+      GUIINFO::CGUIInfoLabel itemWidth;
+      GetInfoLabel(pControlNode, "itemwidth", itemWidth, parentID);
+      fcontrol->SetItemWidth(itemWidth);
+      GUIINFO::CGUIInfoLabel hideWatched;
+      GUIINFO::CGUIInfoLabel excludePaths;
+      GetInfoLabel(pControlNode, "hidewatched", hideWatched, parentID);
+      GetInfoLabel(pControlNode, "excludepaths", excludePaths, parentID);
+      fcontrol->SetItemFilters(hideWatched, excludePaths);
       fcontrol->LoadLayout(pControlNode);
       fcontrol->LoadListProvider(pControlNode, defaultControl, defaultAlways);
       fcontrol->SetType(viewType, viewLabel);
