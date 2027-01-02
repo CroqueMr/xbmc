@@ -4,6 +4,9 @@
 #include "cores/VideoPlayer/DVDCodecs/Video/DVOutputSettings.h"
 
 #include "ServiceBroker.h"
+#include "PlayListPlayer.h"
+#include "playlists/PlayList.h"
+#include "FileItem.h"
 #include "application/ApplicationComponents.h"
 #include "application/ApplicationPlayer.h"
 #include "application/ApplicationPowerHandling.h"
@@ -75,6 +78,21 @@ Json RemoteState(Json player)
   std::string overlay;
   if (player.value("playing", false))
   {
+    if (player.value("music", false))
+    {
+      auto& queue = CServiceBroker::GetPlaylistPlayer();
+      constexpr auto music = KODI::PLAYLIST::Id::TYPE_MUSIC;
+      player["shuffled"] = queue.IsShuffled(music);
+      player["repeat"] = static_cast<int>(queue.GetRepeat(music));
+      const int index = queue.GetCurrentItemIdx();
+      player["position"] = index;
+      player["queue"] = Json::array();
+      const auto& tracks = queue.GetPlaylist(music);
+      player["total"] = tracks.size();
+      for (int i = std::max(0, index - 12); i < tracks.size() && i < index + 36; ++i)
+        if (const auto& track = tracks[i])
+          player["queue"].push_back({{"index",i},{"label",track->GetLabel().substr(0,180)}});
+    }
     const auto settings = app->GetVideoSettings();
     player["subtitleDelay"] = settings.m_SubtitleDelay;
     player["audioDelay"] = settings.m_AudioDelay;
@@ -162,6 +180,38 @@ Json RemoteAction(const Json& request)
     if (!TextAllowed(windows) || !value.is_string() || value.get_ref<const std::string&>().size() > 1024 ||
         !CGUIKeyboardFactory::SendTextToActiveKeyboard(value.get<std::string>(), true))
       return Failure("keyboard-unavailable");
+    return accepted;
+  }
+  if (player->IsPlayingAudio() && player->GetCurrentPlayer()=="PAPlayer")
+  {
+    if (!request.contains("serial") || request["serial"] != player->PlaybackOpenSerial())
+      return Failure("stale-player");
+    if (action == "quick" || (action == "overlay" && (value == "quick" || value == "closed")))
+    {
+      if (auto* dialog = ActiveQuickSwitch(windows))
+      {
+        if (value == "closed" || action == "quick")
+          dialog->Close();
+      }
+      else if (value != "closed")
+        PostAction(ACTION_PLAYBACK_MODE_MENU);
+      return accepted;
+    }
+    auto& queue = CServiceBroker::GetPlaylistPlayer();
+    constexpr auto music = KODI::PLAYLIST::Id::TYPE_MUSIC;
+    if (queue.GetCurrentPlaylist() != music)
+      return Failure("stale-player");
+    if (action == "previous" || action == "next")
+      PostAction(action == "previous" ? ACTION_PREV_ITEM : ACTION_NEXT_ITEM);
+    else if (action == "shuffle" && value.is_boolean())
+      queue.SetShuffle(music, value.get<bool>());
+    else if (action == "repeat" && value.is_number_integer() && value >= 0 && value <= 2)
+      queue.SetRepeat(music, static_cast<KODI::PLAYLIST::RepeatState>(value.get<int>()));
+    else if (action == "song" && value.is_number_integer() && value >= 0 &&
+             value < queue.GetPlaylist(music).size())
+      queue.Play(value.get<int>(), "PAPlayer");
+    else
+      return Failure("invalid-request");
     return accepted;
   }
   if (!player->IsPlayingVideo() || player->CurvePreviewToken() ||

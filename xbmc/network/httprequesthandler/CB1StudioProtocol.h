@@ -110,7 +110,8 @@ inline bool DecodeRequestIdentifiers(Json& request)
              request.contains("channel") && request.at("channel").is_number_integer() &&
              request.at("channel")>=1 && request.at("channel")<=64 &&
              request.contains("channels") && request.at("channels").is_number_integer() &&
-             (request.at("channels")==6 || request.at("channels")==8);
+             (request.at("channels")==2 || request.at("channels")==3 ||
+              request.at("channels")==6 || request.at("channels")==8);
     return (action=="start" || action=="apply" || action=="restore") && request.size()==5 &&
            request.contains("confirmed") && request.at("confirmed")==true;
   }
@@ -129,7 +130,8 @@ inline bool DecodeRequestIdentifiers(Json& request)
             DecodeIdentifier(request.at("tuning").at("revision")));
   if (op=="omniRoom" || op=="omniSaveRoom")
     return request.contains("channels") && request.at("channels").is_number_integer() &&
-           (request.at("channels")==6 || request.at("channels")==8) &&
+           (request.at("channels")==2 || request.at("channels")==3 ||
+              request.at("channels")==6 || request.at("channels")==8) &&
            (op=="omniRoom" ? request.size()==3 : request.size()==4 &&
             request.contains("bank") && request.at("bank").is_object() &&
             request.at("bank").contains("revision") &&
@@ -148,10 +150,10 @@ inline bool DecodeRequestIdentifiers(Json& request)
     if (request.size() != 5 || !request.contains("mode") || !request["mode"].is_number_integer() ||
         request["mode"] < 0 || request["mode"] > 3 || !request.contains("scope"))
       return false;
-    if (request["scope"] == "default")
+    if (request["scope"] == "default" || request["scope"] == "musicDefault")
       return request.contains("expected") && request["expected"].is_number_integer() &&
              request["expected"] >= 0 && request["expected"] <= 3;
-    return request["scope"] == "movie" && request.contains("serial") &&
+    return (request["scope"] == "movie" || request["scope"] == "music") && request.contains("serial") &&
            DecodeIdentifier(request["serial"]) && request["serial"] != 0;
   }
   if (op=="videoAnalyzer")
