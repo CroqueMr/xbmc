@@ -235,8 +235,38 @@ void CGUIFixedListContainer::Scroll(int amount)
   ScrollToOffset(offset);
 }
 
-bool CGUIFixedListContainer::GetOffsetRange(int &minOffset, int &maxOffset) const
+int CGUIFixedListContainer::PageStart(int item) const
 {
+  const int count = m_endCursorRange + 1;
+  if (!HasItemWidth())
+    return item - item % count;
+
+  // Widths include the trailing gutter. Anchor mixed pages to their
+  // first item so reversing from a partial page finds the exact same group.
+  const float available = m_width - 2 * m_fixedCursor * m_layout->Size(HORIZONTAL);
+  int start = 0;
+  float used = 0;
+  for (int i = 0; i <= item; ++i)
+  {
+    const float span = ItemWidth(i);
+    if (used + span > available || i - start == count)
+    {
+      start = i;
+      used = 0;
+    }
+    used += span;
+  }
+  return start;
+}
+
+bool CGUIFixedListContainer::GetOffsetRange(int& minOffset, int& maxOffset) const
+{
+  if (m_pageScroll)
+  {
+    minOffset = -m_fixedCursor;
+    maxOffset = std::max(static_cast<int>(m_items.size()) - 1, 0) - m_fixedCursor;
+    return true;
+  }
   GetCursorRange(minOffset, maxOffset);
   minOffset = -minOffset;
   maxOffset = m_items.size() - maxOffset - 1;
@@ -396,7 +426,9 @@ void CGUIFixedListContainer::SelectItem(int item)
     GetCursorRange(minCursor, maxCursor);
 
     int cursor;
-    if ((int)m_items.size() - 1 - item <= maxCursor - m_fixedCursor)
+    if (m_pageScroll && m_layout)
+      cursor = m_fixedCursor + item - PageStart(item);
+    else if ((int)m_items.size() - 1 - item <= maxCursor - m_fixedCursor)
       cursor = std::max(m_fixedCursor, maxCursor + item - (int)m_items.size() + 1);
     else if (item <= m_fixedCursor - minCursor)
       cursor = std::min(m_fixedCursor, minCursor + item);
@@ -451,6 +483,12 @@ void CGUIFixedListContainer::GetCursorRange(int &minCursor, int &maxCursor) cons
   {
     minCursor = m_fixedCursor;
     maxCursor = m_fixedCursor;
+    return;
+  }
+
+  if (m_pageScroll)
+  {
+    minCursor = m_fixedCursor;
     return;
   }
 

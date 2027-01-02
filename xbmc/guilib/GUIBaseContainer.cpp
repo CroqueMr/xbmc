@@ -1286,6 +1286,10 @@ inline float CGUIBaseContainer::Size() const
 
 int CGUIBaseContainer::ScrollCorrectionRange() const
 {
+  if (GetControlType() == GUICONTAINER_FIXEDLIST &&
+      static_cast<const CGUIFixedListContainer*>(this)->IsPageScroll())
+    return std::max(1, m_itemsPerPage);
+
   int range = m_itemsPerPage / 4;
   if (range <= 0) range = 1;
   return range;
