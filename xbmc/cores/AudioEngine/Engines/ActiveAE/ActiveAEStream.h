@@ -235,6 +235,7 @@ protected:
   CEvent m_inMsgEvent;
   bool m_drain;
   bool m_paused;
+  bool m_music{false};
   bool m_started;
   CAELimiter m_limiter;
   float m_volume;

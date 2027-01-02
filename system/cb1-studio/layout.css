@@ -1228,6 +1228,59 @@ body.editing #studio-shell #main{height:100%}
   content:'';display:inline-block;width:7px;height:7px;vertical-align:middle;border-radius:50%;
   margin-inline-end:9px;background:var(--signal)
 }
+#studio-shell #audio-layout-editor{
+  width:min(1040px,94vw);max-width:94vw;max-height:92dvh;margin:auto;
+  padding:22px 26px;background:var(--surface);border:1px solid var(--line);
+  border-radius:20px;box-shadow:0 18px 82px #0005;overflow:auto;overscroll-behavior:contain
+}
+#audio-layout-editor::backdrop{background:#03071283;backdrop-filter:blur(7px)}
+#omniphony #audio-room-preset{width:128px}
+#omniphony .om-room-body{display:grid;grid-template-columns:minmax(0,1fr) minmax(265px,30%);gap:22px;margin:17px 0}
+#omniphony .om-room-model{min-width:0;display:grid;justify-items:center;gap:12px}
+#omniphony #audio-room-preview{
+  width:100%;height:clamp(280px,49dvh,510px);background:var(--panel);border-radius:14px;cursor:grab;
+  touch-action:none;user-select:none
+}
+#omniphony #audio-room-preview:active{cursor:grabbing}
+#omniphony .om-room-fields{display:grid;gap:15px;align-content:center}
+#omniphony .om-room-fields div{display:grid;gap:7px;grid-template-columns:repeat(3,minmax(0,1fr))}
+#omniphony .om-room-fields .om-footprint{display:flex;align-items:center;justify-content:space-between}
+#omniphony .om-footprint .om-seg{display:flex;gap:2px;white-space:nowrap}
+#omniphony .om-room-fields label{display:grid;min-width:0;gap:6px;color:var(--muted);font-size:14px}
+#omniphony .om-room-fields :is(input,select){width:100%;color:var(--text)}
+#omniphony .om-room-fields input[type=number]{padding:6px 5px 6px 10px;text-align:left}
+#omniphony .om-room-fields .om-cabinets{display:flex;gap:6px}
+#omniphony .om-cabinets button[data-cabinet]{flex:1;padding:3px;border-radius:10px;background:var(--studio-button,#ffffff0b)}
+#omniphony .om-cabinets svg{width:100%;height:43px;pointer-events:none;--mode-ink:var(--text)}
+#omniphony .om-cabinets [aria-pressed=false] svg{opacity:.79}
+#omniphony .om-cabinets [aria-pressed=true]{background:var(--mode-on);box-shadow:inset 0 0 0 1px var(--hi)}
+#omniphony .om-cabinets [aria-pressed=true] g{stroke:var(--hi)}
+#omniphony #audio-model-name{margin-top:-8px;text-align:center;color:var(--text)}
+#omniphony #audio-room-message{font-size:14px;color:var(--muted);margin:8px 0 16px}
+#omniphony #audio-room-reset{margin-inline-end:auto}
+#omniphony #audio-room-save{background:var(--hi);color:var(--bg)}
+#omniphony #audio-meters.om-many{grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:minmax(24px,1fr)}
+#omniphony #audio-meters.om-many .om-meter{gap:4px;font-size:12px}
+#omniphony #audio-meters.om-many .om-meter small{min-width:35px;font-size:12px}
+#omniphony #audio-preview.om-many .om-meter{font-size:clamp(11px,.8vw,14px)}
+#omniphony #audio-preview.om-many .om-meter b{width:clamp(9px,1vw,17px)}
+@media(max-width:820px){
+  #studio-shell #audio-layout-editor{padding:12px 14px;max-height:97dvh}
+  #omniphony #audio-room-message{margin:6px 0;font-size:13px}
+  #omniphony .om-room-model{gap:7px}
+  #omniphony .om-room-body{grid-template-columns:1fr;gap:14px;margin:12px 0}
+  #omniphony #audio-room-preview{height:clamp(190px,29dvh,400px)}
+  #omniphony .om-room-fields{gap:5px}
+  #omniphony .om-cabinets svg{height:34px}
+  #omniphony #audio-model-name{margin-top:0}
+  #omniphony .om-room-fields label{gap:3px}
+  #omniphony #audio-layout-editor button{min-height:36px;padding:5px 8px;font-size:13px}
+  #omniphony #audio-layout-editor .om-tools{gap:4px}
+}
+@media(max-width:1200px){
+  #omniphony #audio-preview.om-many .om-meter small{writing-mode:vertical-rl;transform:rotate(180deg);align-self:center}
+  #omniphony #audio-preview.om-many .om-meter span{writing-mode:vertical-rl;transform:rotate(180deg)}
+}
 #audio-monitor .om-levels{position:relative;margin:18px 0;height:clamp(210px,30.5dvh,360px)}
 #audio-ticks{position:absolute;inset:31px 0 33px 40px}
 #audio-ticks i{position:absolute;inset-inline:0;height:1px;background:var(--line)}
@@ -1242,6 +1295,7 @@ body.editing #studio-shell #main{height:100%}
 #omniphony #audio-preview .om-meter i{--meter-direction:0deg;clip-path:inset(calc(100% - var(--level)) 0 0 round 3px 3px 0 0)}
 #audio-monitor .om-tools{border-top:1px solid var(--line);padding-top:8px;font-size:15px}
 #audio-monitor .om-tools span{display:inline-flex;align-items:center;gap:7px}
+#audio-monitor #audio-reference{margin-inline-start:auto}
 #audio-monitor .om-tools svg,#omniphony :is(#audio-open-scene,#audio-measures){color:var(--mode-ink)}
 #omniphony #audio-open-scene{padding-inline:0}
 #omniphony .om-map{margin:auto;max-width:min(100%,82dvh)}
@@ -1280,11 +1334,15 @@ body.editing #studio-shell #main{height:100%}
 #omniphony #audio-scene small{font-size:clamp(12px,.9vw,15px)}
 #omniphony #audio-scene .om-path{grid-column:1/-1;margin-top:14px;font-size:14px}
 #audio-sink,#audio-live{color:var(--hi)}
-#audio-live{font-size:13px}
-#omniphony .om-stage,#omniphony .om-left,#omniphony .om-right{display:flex;flex-direction:column;min-height:0}
-#omniphony .om-space{flex:1;position:relative;min-height:200px}
-#audio-room{width:100%;height:100%;position:absolute;inset:0}
-#audio-room.om-orbit{cursor:grab;touch-action:none}
+#audio-live{font-size:13px;padding:5px 10px;background:var(--rail);border-radius:999px}
+#audio-live:empty{display:none}
+#omniphony .om-left,#omniphony .om-right{display:flex;flex-direction:column;min-height:0}
+#omniphony .om-stage{display:grid;grid-template-rows:1fr auto auto;min-height:0}
+#omniphony .om-stage>.om-title:first-child{grid-area:1/1;align-self:start;z-index:1;pointer-events:none}
+#omniphony .om-stage>.om-title:first-child .om-seg{pointer-events:auto}
+#omniphony .om-space{grid-area:1/1;position:relative;min-height:200px}
+#audio-room{width:100%;height:100%;position:absolute;inset:0;touch-action:none}
+#audio-room.om-orbit{cursor:grab}
 #audio-room.om-orbit:active{cursor:grabbing}
 #audio-empty{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none;color:var(--muted);text-align:center}
 #omniphony .om-keys{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:7px 17px;color:var(--muted);font-size:13px;padding:4px 0 12px}
@@ -1341,7 +1399,7 @@ body.editing #studio-shell #main{height:100%}
 @media(max-width:680px){
   #audio-scene,#audio-scene.om-dense{grid-template-columns:minmax(0,1fr);padding-top:9px}
   #omniphony #audio-scene .om-title{min-height:32px}
-  #omniphony .om-space{min-height:clamp(250px,82vw,425px)}
+  #omniphony .om-space{min-height:calc(clamp(250px,82vw,425px) + 45px)}
   #omniphony .om-angle{justify-content:space-between}
   #omniphony .om-layers{width:100%;justify-content:space-between;gap:2px}
   #omniphony #audio-scene .om-layers button{width:auto;flex:1}
@@ -1579,7 +1637,9 @@ body.editing #studio-shell #main{height:100%}
   #audio-ticks{left:29px}
   #audio-ticks span{right:calc(100% + 6px);font-size:11px}
   #omniphony #audio-preview .om-meter{font-size:clamp(10px,2.9vw,14px)}
-  #audio-monitor .om-tools,#omniphony #audio-open-scene{font-size:13px}
+  #audio-monitor .om-tools:has(#audio-reference:not([hidden])) span{flex-basis:100%}
+  #audio-monitor #audio-reference{margin-inline-start:0;padding-inline:9px}
+  #audio-monitor .om-tools,#omniphony #audio-open-scene,#omniphony #audio-reference{font-size:13px}
 }
 @media(max-width:600px){
   #audio-gainmeters,#audio-ometers{grid-template-columns:1fr}
@@ -1599,3 +1659,6 @@ body.editing #studio-shell #main{height:100%}
 #studio-swatches i{width:14px;height:14px;border-radius:50%;background:var(--a);box-shadow:18px 0 var(--b),36px 0 var(--c)}
 #app-appearance label{display:grid;gap:8px;margin-top:18px}
 #app-appearance select{width:100%;min-height:44px;background:var(--bg);color:var(--text);border-radius:10px;padding-inline:12px}
+
+#omniphony #audio-media{width:auto;max-width:48%;min-height:36px;padding:4px 28px 4px 12px}
+#omniphony .om-choice .om-title:has(#audio-media:not([hidden])){flex-wrap:wrap}

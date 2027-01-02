@@ -26,6 +26,21 @@ struct OutputSelection
   unsigned hdr10Reference42212{};
   bool hdr10Reference44412{};
   bool hdr10Reference42210{};
+
+  bool ExpandsSDRToHDR10() const
+  {
+    return route == OutputRoute::HDR10 && curve && !curve->source_hdr && curve->output_hdr10;
+  }
+
+  unsigned NextExpansionDepth(unsigned depth12, unsigned depth10) const
+  {
+    if (!ExpandsSDRToHDR10() || hdr10Reference42210 || hdr10Reference44412)
+      return 0;
+    if (!hdr10Reference42212 && depth12)
+      return 12;
+    // The two packed variants use the same HDMI mode and KMS guard.
+    return depth10 && depth10 != hdr10Reference42212 ? 10 : 0;
+  }
 };
 
 inline bool WantsPlayerLedResolution(const OutputPreferences& prefs, const VideoPicture* picture)

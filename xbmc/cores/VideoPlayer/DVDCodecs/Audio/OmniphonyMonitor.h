@@ -5,6 +5,8 @@
 #include "OmniphonySession.h"
 #include "cores/AudioEngine/Utils/AEStreamInfo.h"
 #include "cores/VideoPlayer/OmniphonyControl.h"
+#include "cores/VideoPlayer/OmniphonyTuning.h"
+#include "filesystem/SpecialProtocol.h"
 
 #include <condition_variable>
 #include <deque>
@@ -54,6 +56,7 @@ private:
   {
     using namespace std::chrono_literals;
     std::unique_ptr<Session> session;
+    std::shared_ptr<const SceneLayout> room;
     MeterQueue<Snapshot> meters;
     uint64_t epoch{}, previous{};
     CAEStreamInfo::DataType type{};
@@ -86,11 +89,16 @@ private:
         const char* codec = type == CAEStreamInfo::STREAM_TYPE_TRUEHD ? "truehd" :
                             type == CAEStreamInfo::STREAM_TYPE_EAC3 ? "eac3" :
                             type == CAEStreamInfo::STREAM_TYPE_AC3 ? "ac3" : "dts";
-        if (!session->Open(codec, rate, "/usr/share/omniphony/config/speakers.yaml",
-                           "/usr/share/omniphony/config/7.1.yaml",
+        const auto base = CSpecialProtocol::TranslatePath("special://profile/");
+        const auto tuning = TUNING::Load(base,TUNING::REFERENCE);
+        room = TUNING::DisplayLayout(tuning, TUNING::REFERENCE);
+        const bool custom = room && tuning.contains("room");
+        const auto path = TUNING::Path(base,TUNING::REFERENCE).string();
+        if (!session->Open(codec, rate, custom ? path : "/usr/share/omniphony/config/speakers.yaml",
+                           custom ? path : "/usr/share/omniphony/config/7.1.yaml",
                            std::string_view(codec) == "dts" ?
                              "/usr/lib/omniphony/libharletty_dts_bridge.so" :
-                             "/usr/lib/omniphony/libharletty_dolby_bridge.so", false))
+                             "/usr/lib/omniphony/libharletty_dolby_bridge.so", false, 0, false, custom ? room.get() : nullptr))
           session.reset();
       }
       else if (session && previous + 1 != b.sequence)
@@ -108,6 +116,7 @@ private:
       Snapshot frame;
       frame.generation = epoch;
       frame.referenceMix = true;
+      frame.room = room;
       frame.rate = rate;
       frame.channels = session->Channels();
       for (uint32_t i = 0; i < frame.channels; ++i)

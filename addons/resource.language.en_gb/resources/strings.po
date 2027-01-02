@@ -29932,3 +29932,11 @@ msgstr ""
 msgctxt "#44391"
 msgid "CB1 Remote · Window borders"
 msgstr ""
+
+msgctxt "#44863"
+msgid "Music audio renderer"
+msgstr ""
+
+msgctxt "#44864"
+msgid "Choose how Kodi plays music. Omniphony processes decoded PCM. Passthrough stays with Kodi. This setting does not affect movies."
+msgstr ""

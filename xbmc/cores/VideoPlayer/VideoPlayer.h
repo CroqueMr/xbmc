@@ -529,7 +529,8 @@ protected:
   double GetQueueTime();
   CacheInfo GetCachingTimes();
 
-  void FlushBuffers(double pts, bool accurate, bool sync);
+  enum class FlushInput { Keep, Replace };
+  void FlushBuffers(double pts, bool accurate, bool sync, FlushInput input = FlushInput::Keep);
 
   void HandleMessages();
   bool OnReadWait();
@@ -656,6 +657,8 @@ protected:
   };
   std::deque<BdjPresentationEvent> m_bdjPresentationEvents;
   bool m_bdjDraining{false};
+  bool m_bdjPresented{false};
+  bool m_bdjStillDraining{false};
   bool m_bdjAudioHandoff{false};
   CCurrentStream m_CurrentSubtitle;
   enum class SubtitleRenderCapability { None, Selected, ForcedOverlays };

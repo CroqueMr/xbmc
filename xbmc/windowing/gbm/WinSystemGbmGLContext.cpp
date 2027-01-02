@@ -100,9 +100,11 @@ using namespace std::chrono_literals;
 float CWinSystemGbmGLContext::GetDisplayLatency()
 {
   // Native policy changes commit synchronously without changing the configured queue depth.
-  const bool authored = CB1AsyncAvailable() && !m_hdrConversion && !m_dvBridge->Advanced() &&
-      (m_dvSelection.policy.mode == DVBRIDGE_MODE_STANDARD ||
-       dvbridge_mode_native_reference(m_dvSelection.policy.mode));
+  // An open GUI does the same to a picture converted to HDR10.
+  const auto mode = m_dvSelection.policy.mode;
+  const bool authored = CB1AsyncAvailable() && !m_dvBridge->Advanced() &&
+      (m_hdrConversion ? mode == DVBRIDGE_MODE_HDR10_BASIC
+                       : mode == DVBRIDGE_MODE_STANDARD || dvbridge_mode_native_reference(mode));
   const auto context = authored ? m_dvBridge->GetContext() : nullptr;
   if (CB1AsyncPlayback() || (context && context->AsyncPreparationConfigured()))
   {
@@ -2092,6 +2094,12 @@ CTVLedEdidRecovery::Owner CWinSystemGbmGLContext::TVLedEdidOwner(const VideoPict
 
 CTVLedEdidRecovery::Result CWinSystemGbmGLContext::PollTVLedEdid()
 {
+  // Native HDMI keeps the link it has while the mode settles, see CDRMConnector::GetEDID().
+  if (auto* connector = m_DRM ? m_DRM->GetConnector() : nullptr;
+      connector && connector->GetType() == "DP" &&
+      m_tvLedEdidRecovery.TakeProbe(DVBRIDGE::DiagnosticNowMs()) &&
+      connector->ReprobeIfDisconnected())
+    m_lldvEdidRefresh.Set(0ms);
   if (m_tvLedEdidRecovery.Polling(DVBRIDGE::DiagnosticNowMs()) &&
       m_lldvEdidRefresh.IsTimePast())
   {
@@ -2188,6 +2196,10 @@ bool CWinSystemGbmGLContext::WaitForCommittedTVLedEdid(const VideoPicture& pictu
   CLog::Log(LOGINFO, "CB1 TV-led recovery: {} {}",
             handoff ? "next admission" : wake ? "paused output" : "committed output",
             result == Recovery::Result::Ready ? "resumed" : "unavailable");
+  // The hotplug may have been read in this frame, after the capabilities were.
+  // Without them the picture that waited would find no Dolby Vision output.
+  if (result == Recovery::Result::Ready)
+    RefreshDVOutputCapabilities();
   if (handoff)
     m_tvLedEdidRecovery = {};
   if (result == Recovery::Result::Failed && !handoff &&
@@ -2878,6 +2890,8 @@ bool CWinSystemGbmGLContext::PrepareHDR10AIQueue(const VideoPicture& picture,
 {
   const auto preferences = DVBRIDGE::FrameOutputSettings(picture.hdrType == StreamHdrType::HDR_TYPE_HDR10PLUS,
       !picture.doviSourceInfo.profile && picture.hdrType == StreamHdrType::HDR_TYPE_HLG);
+  // The TV may be gone for a moment only, as in PrepareDVOutputFrame(). Read what it can do after.
+  if (WaitForCommittedTVLedEdid(picture)) return false;
   const auto caps = GetDVOutputCapabilities(&picture, preferences);
   const auto binding = picture.doviSourceBinding;
   const auto requested=DVBRIDGE::SelectOutput(preferences,caps);
@@ -3448,7 +3462,10 @@ bool CWinSystemGbmGLContext::RestoreFailedHDR10Setup()
   auto drm = std::dynamic_pointer_cast<CDRMAtomic>(m_DRM);
   if (!drm)
     return false;
-  if (!StageCB1ConnectorPreferences(true) || !StageOrdinaryHDR10Recovery() ||
+  // A rejected HDR commit also discarded the pending Dolby Vision exit.
+  // Restage it before restoring ordinary link depth in the same transaction.
+  if ((m_dvState.Captured() && !m_dvState.Stage(*drm, true)) ||
+      !StageCB1ConnectorPreferences(true) || !StageOrdinaryHDR10Recovery() ||
       (m_hdrDeepColorPrevious && !drm->RestoreHDR10Guard(*m_hdrDeepColorPrevious)))
   {
     drm->FlipPageTransactional(nullptr, true);

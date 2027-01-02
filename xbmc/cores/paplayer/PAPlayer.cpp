@@ -18,6 +18,7 @@
 #include "cores/AudioEngine/Utils/AEStreamData.h"
 #include "cores/AudioEngine/Utils/AEUtil.h"
 #include "cores/DataCacheCore.h"
+#include "cores/VideoPlayer/OmniphonyControl.h"
 #include "cores/VideoPlayer/Process/ProcessInfo.h"
 #include "jobs/JobManager.h"
 #include "messaging/ApplicationMessenger.h"
@@ -33,6 +34,7 @@
 #include <algorithm>
 #include <memory>
 #include <mutex>
+#include <utility>
 
 using namespace KODI;
 using namespace std::chrono_literals;
@@ -206,6 +208,9 @@ bool PAPlayer::OpenFile(const CFileItem& file, const CPlayerOptions &options)
   m_defaultCrossfadeMS = CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(CSettings::SETTING_MUSICPLAYER_CROSSFADE) * 1000;
   m_fullScreen = options.fullscreen;
 
+#ifdef CB1_HAS_OMNIPHONY
+  m_musicSerial = AUDIO::OMNIPHONY::BeginMusic();
+#endif
   m_requestedAudioStream = -1;
 
   if (m_streams.size() > 1 || !m_defaultCrossfadeMS || m_isPaused)
@@ -482,7 +487,7 @@ inline bool PAPlayer::PrepareStream(StreamInfo *si)
   AEAudioFormat format = si->m_audioFormat;
   si->m_stream = CServiceBroker::GetActiveAE()->MakeStream(
     format,
-    AESTREAM_PAUSED
+    AESTREAM_PAUSED | AESTREAM_MUSIC
   );
 
   if (!si->m_stream)
@@ -561,6 +566,10 @@ bool PAPlayer::CloseFile(bool reopen)
       lock.lock();
     }
   }
+#ifdef CB1_HAS_OMNIPHONY
+  if (m_musicSerial)
+    AUDIO::OMNIPHONY::End(std::exchange(m_musicSerial, 0));
+#endif
   CServiceBroker::GetDataCacheCore().Reset();
   return true;
 }
@@ -1291,7 +1300,7 @@ inline PAPlayer::RecreateResult PAPlayer::RecreateStream(StreamInfo* si,
   }
 
   AEAudioFormat format = si->m_audioFormat;
-  si->m_stream = CServiceBroker::GetActiveAE()->MakeStream(format, AESTREAM_PAUSED);
+  si->m_stream = CServiceBroker::GetActiveAE()->MakeStream(format, AESTREAM_PAUSED | AESTREAM_MUSIC);
   if (!si->m_stream)
   {
     CLog::Log(LOGDEBUG, "PAPlayer::RecreateStream - Failed to get IAEStream");

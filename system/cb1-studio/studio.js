@@ -3068,7 +3068,7 @@ function startStudio() {
     }
     const shown=presentedPlayback;
     $('playback-idle').hidden=Boolean(shown);
-    const idle=t(player?.playing?(circuitFeedback||'Waiting for Kodi…'):'Nothing playing');
+    const idle=t(player?.music?'Music':player?.playing?(circuitFeedback||'Waiting for Kodi…'):'Nothing playing');
     if($('playback-idle').textContent!==idle)$('playback-idle').textContent=idle;
     $('playback-trigger').hidden=!shown;
     const liveConfirmed=Boolean(shown&&!readOnly&&live?.confirmed&&p?.circuit===editCircuit&&

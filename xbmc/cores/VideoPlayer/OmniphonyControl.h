@@ -3,6 +3,7 @@
 #include "DVDCodecs/Audio/OmniphonyRuntime.h"
 #ifdef CB1_HAS_OMNIPHONY
 #include "cores/AudioEngine/Utils/AEStereoTrim.h"
+#include "OmniphonyLayout.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -33,25 +34,30 @@ struct Snapshot
   bool dolby{}, gainValid{}, headTracked{}, referenceMix{};
   std::array<float,4> head{1,0,0,0};
   int requested{}, active{};
-  bool virtualSpeakers{};
+  bool brir{};
   uint32_t rate{}, latency{}, channels{}, count{}, audible{};
   std::array<OrenderObject,128> objects{};
-  std::array<float, 8> levels{};
-  std::array<uint8_t, 8> labels{};
+  std::shared_ptr<const SceneLayout> room;
+  std::array<float, SceneLayout::MAX_CHANNELS> levels{};
+  std::array<uint8_t, SceneLayout::MAX_CHANNELS> labels{};
   std::string reason;
 };
 struct Signal
 {
   std::string input, output;
-  bool switchable{}, stereoMix{};
-  int centre{};
+  bool switchable{}, stereoMix{}, passthrough{};
+  int centre{}, rate{}, bits{};
 };
 Signal GetSignal(uint64_t serial);
 void QueueGain(int route, const GainSettings& gain);
 bool PendingGain(uint64_t track, int route, GainSettings& gain);
-int DefaultMode();
+constexpr auto MUSIC_SETTING = "audiooutput.omniphonymusic";
+int DefaultMode(bool music = false);
+uint64_t MusicSerial();
+uint64_t BeginMusic();
+uint64_t MusicTrack(uint64_t serial, int requested, int active, std::string reason);
 std::string SpeakerDevice(int channels);
-bool SaveDefault(int mode);
+bool SaveDefault(int mode, bool music = false);
 bool Choose(int mode, uint64_t serial);
 void Begin(uint64_t serial);
 void End(uint64_t serial);

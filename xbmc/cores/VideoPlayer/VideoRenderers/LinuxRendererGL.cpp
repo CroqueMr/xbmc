@@ -3763,7 +3763,8 @@ bool CLinuxRendererGL::Supports(ERENDERFEATURE feature) const
       feature == RENDERFEATURE_ROTATION ||
       feature == RENDERFEATURE_BRIGHTNESS ||
       feature == RENDERFEATURE_CONTRAST ||
-      feature == RENDERFEATURE_TONEMAP)
+      feature == RENDERFEATURE_TONEMAP ||
+      feature == RENDERFEATURE_FRAME_BLENDING)
     return true;
 
   return false;

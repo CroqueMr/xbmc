@@ -98,6 +98,25 @@ bool CActiveAESink::HasPassthroughDevice()
   return false;
 }
 
+bool CActiveAESink::SupportsMusicSubwoofer(const std::string& device, unsigned int rate) const
+{
+  const auto dev = CAESinkFactory::ParseDevice(device);
+  for (const auto& sink : m_sinkInfoList)
+  {
+    if (dev.driver != sink.m_sinkName)
+      continue;
+    for (const auto& info : sink.m_deviceInfoList)
+    {
+      if (info.m_deviceName != dev.name)
+        continue;
+      if (info.m_deviceType == AE_DEVTYPE_HDMI)
+        return std::ranges::find(info.m_discreteLfeRates, rate) != info.m_discreteLfeRates.end();
+      return info.m_deviceType == AE_DEVTYPE_PCM && info.m_channels.HasChannel(AE_CH_LFE);
+    }
+  }
+  return false;
+}
+
 bool CActiveAESink::SupportsFormat(const std::string &device, AEAudioFormat &format)
 {
   const AESinkDevice dev = CAESinkFactory::ParseDevice(device);

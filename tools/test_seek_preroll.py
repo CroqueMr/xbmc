@@ -76,6 +76,53 @@ int main() {
 }
 """)
 
+    def test_only_discard_nonrefs_inside_accurate_sdr_seek(self):
+        start = VIDEO.index("if (bPacketDrop && m_seekDropping")
+        end = VIDEO.index("#endif", start)
+        execute("""
+#include <cassert>
+#include <string>
+#include "cores/VideoPlayer/Interface/TimingConstants.h"
+enum class StreamHdrType { HDR_TYPE_NONE, HDR_TYPE_HDR10 };
+constexpr int AV_CODEC_ID_HEVC=1, CODEC_BLURAY_NAVIGATION=1;
+struct {
+  int codec=AV_CODEC_ID_HEVC;
+  StreamHdrType hdrType=StreamHdrType::HDR_TYPE_NONE;
+  struct {int dv_profile{}, rpu_present_flag{};} dovi;
+  bool preferHybridHDR10Plus{};
+  int codecOptions{};
+  std::string stereo_mode;
+} m_hints;
+struct {bool hw=true;bool IsVideoHwDecoder() const {return hw;}} m_processInfo;
+struct {double m_seekTarget=3*DVD_TIME_BASE;} packet;
+struct {double pts=100;struct {bool valid{};} doviLayerTimes;bool videoWindowed{};} input;
+auto* pPacket=&input;
+int m_speed=DVD_PLAYSPEED_NORMAL;
+bool maySkip(bool bPacketDrop=true,bool m_seekDropping=true) {
+  bool bRequestDrop=false;
+""" + VIDEO[start:end] + """
+  return bRequestDrop;
+}
+int main() {
+  assert(maySkip() && !maySkip(false) && !maySkip(true,false));
+  input.pts=2*DVD_TIME_BASE;assert(!maySkip());
+  input.pts=DVD_NOPTS_VALUE;assert(!maySkip());
+  input.pts=100;packet.m_seekTarget=DVD_NOPTS_VALUE;assert(!maySkip());
+  packet.m_seekTarget=3*DVD_TIME_BASE;
+  input.doviLayerTimes.valid=true;assert(!maySkip());input={};
+  input.videoWindowed=true;assert(!maySkip());input={};
+  m_hints.dovi.dv_profile=7;assert(!maySkip());m_hints={};
+  m_hints.dovi.rpu_present_flag=1;assert(!maySkip());m_hints={};
+  m_hints.hdrType=StreamHdrType::HDR_TYPE_HDR10;assert(!maySkip());m_hints={};
+  m_hints.codecOptions=CODEC_BLURAY_NAVIGATION;assert(!maySkip());m_hints={};
+  m_hints.stereo_mode="left_right";assert(!maySkip());m_hints={};
+  m_hints.codec=0;assert(!maySkip());m_hints={};
+  m_processInfo.hw=false;assert(!maySkip());m_processInfo.hw=true;
+  m_speed=DVD_PLAYSPEED_PAUSE;assert(maySkip());
+  m_speed=-DVD_PLAYSPEED_NORMAL;assert(!maySkip());
+}
+""")
+
     def test_poll_only_after_progress(self):
         wrapper = body(VIDEO, 'const auto processDecoderOutput =')
         timeout = body(VIDEO, 'if (onlyPrioMsgs || (drain ==')

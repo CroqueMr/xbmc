@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <fstream>
 #include <mutex>
+#include <string_view>
 #include <vector>
 
 namespace KODI::AUDIO::OMNIPHONY::ROOM
@@ -28,8 +29,29 @@ struct Bank
   std::string device;
 };
 
+// ALSA appends the IEC 60958 sample frequency to the opened HDMI device.
+// Keep the card, port and other channel status bytes part of its identity.
+inline bool SameDevice(std::string_view saved, std::string_view current)
+{
+  if (saved.empty() || current.empty())
+    return false;
+  if (saved == current)
+    return true;
+  constexpr std::string_view field = ",AES3=0x";
+  const auto pos = saved.rfind(field);
+  return saved.starts_with("ALSA:") && pos != std::string_view::npos &&
+         saved.size() == pos + field.size() + 2 && current.size() == saved.size() &&
+         saved.substr(0, saved.size() - 2) == current.substr(0, current.size() - 2) &&
+         saved.find_first_not_of("0123456789abcdefABCDEF", saved.size() - 2) == std::string_view::npos &&
+         current.find_first_not_of("0123456789abcdefABCDEF", current.size() - 2) == std::string_view::npos;
+}
+
 inline std::vector<std::string> Names(int channels)
 {
+  if (channels == 2)
+    return {"FL","FR"};
+  if (channels == 3)
+    return {"FL","FR","LFE"};
   if (channels == 6)
     return {"FL","FR","C","LFE","SL","SR"};
   if (channels == 8)
@@ -127,7 +149,8 @@ inline bool Decode(const Json& value, int channels, Bank& bank)
 
 inline std::filesystem::path Path(const std::string& profile, int channels)
 {
-  return std::filesystem::path(profile) / "omniphony" / (channels==6 ? "5.1.json" : "7.1.json");
+  return std::filesystem::path(profile) / "omniphony" / (channels == 2 ? "2.0.json" : channels == 3 ? "2.1.json" :
+                                                        channels == 6 ? "5.1.json" : "7.1.json");
 }
 
 inline Json Load(const std::string& profile, int channels)

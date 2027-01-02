@@ -101,15 +101,26 @@ void CRenderer::UpdateOverlays(CDVDOverlayContainer& container, double pts, int 
       if (!overlay->bForced && !enabled)
         continue;
 
-      const double overlayPts = overlayTime(*overlay);
-      if (pts == DVD_NOPTS_VALUE || overlay->iPTSStartTime > overlayPts ||
-          (overlay->iPTSStopTime != 0 && overlay->iPTSStopTime <= overlayPts))
-        continue;
+      // An untimed disc page can change while waiting for a picture.
+      // Timed pages and subtitle cues still require the new video clock.
+      if (pts == DVD_NOPTS_VALUE)
+      {
+        if (!overlay->IsDiscMenu() || !overlay->IsOverlayType(DVDOVERLAY_TYPE_GROUP) ||
+            overlay->iPTSStartTime > 0 || overlay->iPTSStopTime != 0)
+          continue;
+      }
+      else
+      {
+        const double overlayPts = overlayTime(*overlay);
+        if (overlay->iPTSStartTime > overlayPts ||
+            (overlay->iPTSStopTime != 0 && overlay->iPTSStopTime <= overlayPts))
+          continue;
+      }
 
       const auto add = [&](const std::shared_ptr<CDVDOverlay>& item)
       {
         SElement element;
-        element.pts = overlayTime(*item);
+        element.pts = pts == DVD_NOPTS_VALUE ? 0 : overlayTime(*item);
         element.overlay_dvd = item;
         overlays.push_back(std::move(element));
       };

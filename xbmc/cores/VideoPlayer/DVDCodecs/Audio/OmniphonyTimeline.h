@@ -37,6 +37,22 @@ public:
     }
   }
 
+  // DTS core decodes synchronously. Compare against the decoded sample clock
+  // so sub-threshold Matroska rounding cannot accumulate across packets.
+  void ObserveDTSCore(double pts, double consumed)
+  {
+    if (!std::isfinite(pts))
+      return;
+    const double origin = pts - consumed;
+    if (!m_anchor)
+      m_anchor = origin;
+    else if (m_dtsOrigin && std::abs(origin - *m_dtsOrigin) > 2000.)
+      m_gaps.push_back({consumed, origin - *m_dtsOrigin});
+    else
+      return;
+    m_dtsOrigin = origin;
+  }
+
   // Split a delayed block at the input boundary, within half a sample.
   size_t Limit(uint64_t sample, size_t frames, unsigned rate) const
   {
@@ -59,7 +75,7 @@ public:
   }
 
 private:
-  std::optional<double> m_anchor, m_expected;
+  std::optional<double> m_anchor, m_expected, m_dtsOrigin;
   std::deque<std::pair<double, double>> m_gaps;
   double m_elapsed{};
   bool m_known{true};

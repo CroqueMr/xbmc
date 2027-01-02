@@ -77,6 +77,7 @@ std::optional<AEELDDtsCapabilities> CAEELDParser::Parse(const uint8_t* data,
                                                        size_t length,
                                                        CAEDeviceInfo& info)
 {
+  info.m_discreteLfeRates.clear();
   constexpr size_t ELD_FIXED_BYTES = 20;
   if (length < ELD_FIXED_BYTES)
     return std::nullopt;
@@ -199,6 +200,14 @@ std::optional<AEELDDtsCapabilities> CAEELDParser::Parse(const uint8_t* data,
     const uint8_t formatCode = (data[offset] >> 3) & 0xF;
     if (formatCode == CEA_861_FORMAT_RESERVED1 || !(data[offset + 1] & 0x7F))
       complete = false;
+    // A speaker allocation or a Dolby/DTS SAD alone cannot carry PCM bass.
+    if (header.lfe && formatCode == CEA_861_FORMAT_LPCM && (data[offset] & 7) >= 3)
+    {
+      constexpr unsigned int rates[] = {32000, 44100, 48000, 88200, 96000, 176400, 192000};
+      for (unsigned int bit = 0; bit < 7; ++bit)
+        if (data[offset + 1] & (1u << bit))
+          info.m_discreteLfeRates.push_back(rates[bit]);
+    }
     dts.core |= formatCode == CEA_861_FORMAT_DTS;
     dts.hd |= formatCode == CEA_861_FORMAT_DTSHD;
 

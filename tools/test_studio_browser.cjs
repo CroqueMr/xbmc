@@ -411,6 +411,211 @@ test('Studio keeps the output gamut above the mobile preview', async t => {
   assert.ok(info.y + info.height <= (await page.locator('.onscreen-stage').boundingBox()).y);
 });
 
+test('Omniphony edits the reference room, keeps the physical output locked and restores the room', async t => {
+  const {page} = await fixture(t, {omniphony:true});
+  const positions = {L:[-2,2,1.12],R:[2,2,1.12],C:[0,2,1.12],LFE:[2.4,2,.27],
+    SL:[-2.6,-.6,1.12],SR:[2.6,-.6,1.12],BL:[-2,-2.8,1.12],BR:[2,-2.8,1.12]};
+  const top = {TFL:[-1,1.5,2.7],TFR:[1,1.5,2.7],TBL:[-1,-1.5,2.7],TBR:[1,-1.5,2.7]};
+  const presets = [{layout:'7.1',size:[6,7,3],positions},
+    {layout:'7.1.4',size:[6,7,3],positions:{...positions,...top}}];
+  const state = {serial:'8', generation:'1', active:3, default:0, input:'TrueHD', output:'TrueHD', passthrough:true};
+  let reference = {revision:'0'}, seq = 0, writes = 0;
+  await page.route(studio+'api', route => {
+    const {op,tuning} = route.request().postDataJSON();
+    const reply = data => route.fulfill({json:{ok:true,version:1,...state,...data}});
+    if (op === 'omniStatus') return reply({});
+    if (op === 'omniLayouts') return reply({presets,reference});
+    if (op === 'omniSaveReference') {
+      assert.equal(tuning.revision,reference.revision);
+      reference = {...tuning,revision:String(++writes)};
+      return reply({reference});
+    }
+    if (op === 'omniLevels') {
+      const room = state.passthrough ? reference.room : null;
+      const channels = Object.keys(room?.positions||positions).slice(0,state.passthrough ? 16 : 6);
+      return reply({seq:++seq,rate:48000,referenceMix:state.passthrough,objects:[],audible:0,rms:.1,
+        geometry:room?{...room,models:reference.models}:null,meters:channels.map(channel=>({channel,peak:.2}))});
+    }
+    return route.fallback();
+  });
+  await page.goto(studio);
+  await page.click('#studio-navigation');
+  await page.click('[data-page=omniphony]');
+  await page.click('#audio-reference');
+  await page.click('[data-cabinet=bookshelf]');
+  await page.click('#audio-room-save');
+  await page.waitForSelector('#audio-layout-editor',{state:'hidden'});
+  assert.equal(reference.room,undefined,'appearance alone never selects a different audio layout');
+  assert.deepEqual(reference.models,{L:'bookshelf'});
+  await page.click('#audio-reference');
+  await page.selectOption('#audio-room-preset','7.1.4');
+  await page.selectOption('#audio-room-channel','TFL');
+  assert.equal(await page.getAttribute('[data-cabinet=satellite]','aria-pressed'),'true');
+  await page.click('[data-projection="1"]');
+  const box = await page.locator('#audio-room-preview').boundingBox();
+  const scale = Math.min((box.width-64)/6,(box.height-64)/7);
+  const x = box.x+box.width/2-scale, y=box.y+box.height/2-1.5*scale;
+  await page.mouse.move(x,y);
+  await page.mouse.down();
+  await page.mouse.move(x-0.4*scale,y+0.3*scale,{steps:5});
+  await page.mouse.up();
+  const field = page.locator('[data-position="0"]');
+  assert.ok(Math.abs(Number(await field.inputValue())+1.4)<.05);
+  await page.fill('[data-size="0"]','8');
+  await page.keyboard.press('Tab');
+  await page.fill('[data-position="2"]','9');
+  await page.keyboard.press('Tab');
+  assert.equal(await page.inputValue('[data-position="2"]'),'3');
+  await page.click('#audio-room-save');
+  await page.waitForSelector('#audio-preview .om-meter:nth-child(12)');
+  assert.deepEqual(reference.room.size,[8,7,3]);
+  assert.equal(reference.room.positions.TFL[2],3);
+  assert.equal(await page.locator('#audio-scale').innerText().then(s=>s.includes('7.1.4')),true);
+  await page.click('#audio-reference');
+  await page.click('[data-footprint="6,6"]');
+  assert.equal(await page.inputValue('[data-size="0"]'),'6');
+  assert.equal(await page.inputValue('[data-size="1"]'),'6');
+  await page.click('[data-footprint="5,8"]');
+  assert.equal(await page.inputValue('[data-size="0"]'),'5');
+  assert.equal(await page.inputValue('[data-size="1"]'),'8');
+  assert.equal(await page.inputValue('[data-size="2"]'),'3');
+  assert.equal(await page.inputValue('#audio-room-preset'),'7.1.4');
+  await page.fill('[data-size="1"]','10');
+  await page.keyboard.press('Tab');
+  assert.equal(await page.locator('[data-footprint][aria-pressed=true]').count(),0);
+  await page.click('#audio-room-reset');
+  await page.click('#audio-room-cancel');
+  assert.equal(writes,2);
+  await page.click('#audio-reference');
+  await page.waitForSelector('#audio-layout-editor[open]');
+  state.passthrough=false; state.generation='2'; state.output='PCM 5.1';
+  await page.waitForSelector('#audio-layout-editor',{state:'hidden'});
+  await page.waitForSelector('#audio-reference',{state:'hidden'});
+  await page.waitForFunction(()=>document.querySelector('#audio-scale').textContent.startsWith('5.1'));
+  state.passthrough=true; state.generation='3'; state.output='TrueHD';
+  await page.click('#audio-reference');
+  await page.waitForSelector('#audio-layout-editor[open]');
+  assert.equal(await page.inputValue('#audio-room-preset'),'7.1.4');
+  assert.equal(await page.inputValue('[data-size="0"]'),'8');
+  assert.equal(writes,2);
+});
+
+test('Headphones keep the saved virtual room out of Direct and measured BRIR playback', async t => {
+  const {page} = await fixture(t, {omniphony:true});
+  const state = {serial:'7',generation:'1',active:2,default:0,route:2,input:'TrueHD',output:'PCM 2.0'};
+  const controls = {mode:'direct',source:'saf',radius:87.5,left:0,right:0,tracking:'off',reverb:false,reflections:false};
+  const room = {layout:'3.0',size:[6,6,3],positions:{L:[-2,2,1.12],R:[2,2,1.12],C:[0,2,1.12]}};
+  let seq=0, brir=true, saved={controls,processing:{},room};
+  await page.route(studio+'api', route => {
+    const {op,tuning} = route.request().postDataJSON();
+    const reply = data => route.fulfill({json:{ok:true,version:1,...state,...data}});
+    if(op==='omniStatus')return reply({});
+    if(op==='omniTuning'||op==='omniSaveTuning'){
+      if(tuning)saved=tuning;
+      return reply({tuning:saved,channels:[],brir});
+    }
+    if(op==='omniLevels')return reply({seq:++seq,rate:48000,brir:true,virtualSpeakers:false,
+      meters:[{channel:'L',peak:.1},{channel:'R',peak:.2}],objects:[],audible:0,rms:.1});
+    return route.fallback();
+  });
+  await page.goto(studio);
+  await page.click('#studio-navigation');
+  await page.click('[data-page=omniphony]');
+  const source='#audio-tuning select:has(option[value=brir])';
+  const mode='#audio-tuning select:has(option[value=cascaded])';
+  const plan=async count=>{
+    assert.equal(await page.locator('#audio-plan [data-speaker]').count(),count);
+    assert.equal(await page.isVisible('#audio-edit-layout'),count!==0);
+    assert.equal(await page.isVisible('#audio-selection'),count!==0);
+    if(!count)assert.deepEqual(await page.locator('#audio-plan text').allTextContents().then(a=>a.slice(-2)),['L','R']);
+  };
+  await page.waitForSelector(mode);
+  assert.equal(await page.inputValue(mode),'direct');
+  await plan(0);
+  await page.selectOption(source,'brir');
+  await plan(0);
+  assert.match(await page.innerText('#audio-arrangement'),/BRIR/);
+  await page.selectOption(source,'saf');
+  assert.equal(await page.inputValue(mode),'direct');
+  await page.selectOption(mode,'cascaded');
+  await plan(3);
+  await page.selectOption(source,'brir');
+  await plan(0);
+  await page.selectOption(source,'saf');
+  await plan(3);
+  await page.selectOption(source,'brir');
+  await page.click('#audio-apply');
+  await page.waitForSelector('#audio-apply',{state:'hidden'});
+  assert.deepEqual(saved.room,room);
+  assert.equal(saved.controls.source,'brir');
+  await page.click('[data-otab="1"]');
+  await page.waitForFunction(()=>document.querySelector('#audio-layout').textContent==='BRIR');
+  assert.ok(await page.isHidden('#audio-keys span:first-child'));
+
+  brir=false;
+  await page.reload();
+  await page.click('#studio-navigation');
+  await page.click('[data-page=omniphony]');
+  await page.waitForSelector(source);
+  await plan(0);
+  assert.match(await page.innerText('#audio-arrangement'),/Unavailable/);
+  await page.selectOption(source,'saf');
+  assert.equal(await page.inputValue(mode),'direct');
+  assert.ok(await page.isEnabled('#audio-apply'));
+});
+
+test('Omniphony zooms the scene, resumes orbit after a pinch and resets the camera', async t => {
+  const {page} = await fixture(t, {omniphony: true});
+  const monitor = {serial: '8', generation: '1', active: 3};
+  let seq = 0;
+  await page.route(studio + 'api', route => {
+    const {op} = route.request().postDataJSON();
+    const reply = data => route.fulfill({json: {ok: true, version: 1, ...monitor, ...data}});
+    if (op === 'omniStatus') return reply({input:'TrueHD', output:'TrueHD', default:3, requested:3});
+    if (op === 'omniLevels') return reply({seq: ++seq, rate:48000, meters:[{channel:'L',peak:.1}],
+      rms:.05, objects:[], audible:0});
+    return route.fallback();
+  });
+  await page.goto(studio);
+  await page.click('#studio-navigation');
+  await page.click('[data-page=omniphony]');
+  await page.click('[data-otab="1"]');
+  await page.waitForSelector('#audio-live:not(:empty)');
+  const canvas = page.locator('#audio-room');
+  const view = () => canvas.evaluate(el => el.toDataURL());
+  const box = await canvas.boundingBox();
+  const x = Math.round(box.x + box.width/2), y = Math.round(box.y + box.height/2);
+  const live = await page.locator('#audio-live').boundingBox();
+  assert.equal(await page.evaluate(([x,y]) => document.elementFromPoint(x,y).id,
+    [x,live.y + live.height/2]), 'audio-room', 'the gap between the scene controls passes gestures through');
+  const original = await view();
+  await canvas.dispatchEvent('wheel', {clientX:x, clientY:y, deltaY:-120, cancelable:true});
+  const zoomed = await view();
+  assert.ok(zoomed !== original, 'wheel zooms');
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x+30, y-15);
+  await page.mouse.up();
+  assert.ok(await view() !== zoomed, 'drag still rotates after a wheel zoom');
+  await canvas.dblclick();
+  assert.ok(await view() === original, 'double-click restores the initial framing');
+
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setTouchEmulationEnabled', {enabled:true, maxTouchPoints:2});
+  const finger = (id, offset) => ({id, x:x + offset, y});
+  const touch = (type, ...touchPoints) => cdp.send('Input.dispatchTouchEvent', {type, touchPoints});
+  await touch('touchStart', finger(1,-40), finger(2,40));
+  await touch('touchMove', finger(1,-40), finger(2,80));
+  await touch('touchEnd', finger(1,-40));
+  const pinched = await view();
+  assert.ok(pinched !== original, 'moving the second finger zooms');
+  await touch('touchMove', finger(2,110));
+  await touch('touchEnd');
+  assert.ok(await view() !== pinched, 'the remaining finger rotates');
+  await page.click('#audio-reset');
+  assert.ok(await view() === original, 'the reset button also clears zoom');
+});
+
 test('Responsive Studio preserves all tabs and puts the analyzer at the bottom', async t => {
   const {page, player, requests} = await fixture(t);
   const screens = process.env.CB1_UI_SCREENSHOTS;
@@ -846,4 +1051,46 @@ test('Remote keeps the slider anchored when switching LG and Kodi volume', async
     assert.equal(await bar.locator('output').innerText(), '7');
     assert.deepEqual(await layout(), tv);
   }
+});
+
+test('music keeps its own renderer and exposes queue controls instead of movie tracks', async t => {
+  const {page,player}=await fixture(t,{omniphony:true});
+  await page.setViewportSize({width:390,height:844});
+  const writes=[];
+  const status={serial:'8',musicDefault:1,default:0,input:'',active:0,requested:0};
+  await page.route(studio+'**/api', async route=>{
+    const req=route.request().postDataJSON();
+    const ok=data=>route.fulfill({json:{ok:true,version:1,...data}});
+    if(req.op==='omniSet'){
+      writes.push(req);
+      status.musicDefault=req.mode;
+      return ok(status);
+    }
+    if(req.op==='omniStatus')return ok(status);
+    if(req.op==='remoteState')return ok({player,omniphony:true,palette:1,volume:54,muted:false});
+    if(req.op==='remoteAction'){writes.push(req);return ok({});}
+    return route.fallback();
+  });
+  await page.goto(studio);
+  await page.waitForSelector('#profile-name');
+  await page.click('#studio-navigation');
+  await page.click('[data-page=omniphony]');
+  await page.selectOption('#audio-media','music');
+  await page.click('[data-odefault="2"]');
+  await page.waitForFunction(()=>document.querySelector('[data-odefault="2"] em')?.hidden===false);
+  assert.equal(writes.length,1);
+  assert.equal(writes[0].scope,'musicDefault');
+  assert.equal(writes[0].expected,1);
+  assert.equal(status.default,0);
+  Object.assign(player,{music:true,audio:[{codec:'FLAC',index:0}],position:0,total:2,queue:[{index:0,label:'First'},{index:1,label:'Second'}]});
+  await page.goto(studio+'remote/');
+  await page.waitForSelector('[data-do=musicRender]');
+  assert.equal(await page.locator('main [data-do=info]').count(),0);
+  await page.click('main [data-do=chapters]');
+  const picked=page.waitForRequest(r=>r.method()==='POST'&&r.postDataJSON()?.action==='song');
+  await page.click('[data-do=song-1]');
+  await picked;
+  assert.equal(writes.at(-1).action,'song');
+  assert.equal(writes.at(-1).value,1);
+  assert.equal(writes.at(-1).serial,player.serial);
 });

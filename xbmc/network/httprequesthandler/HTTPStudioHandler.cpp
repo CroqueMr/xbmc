@@ -223,6 +223,30 @@ Json Capture(bool framePeak, bool fastPreview)
 Json PlayerState(bool remote = false, uint64_t transportSerial = 0)
 {
   const auto player=CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
+  if (player && player->IsPlayingAudio() && player->GetCurrentPlayer()=="PAPlayer")
+  {
+    // Studio's video controls must remain idle while PAPlayer owns playback.
+    if (!remote)
+      return {{"playing",false},{"music",true}};
+    const auto serial = player->PlaybackOpenSerial();
+    const int track = player->GetAudioStream();
+    AudioStreamInfo info;
+    player->GetAudioStreamInfo(track, info);
+    std::string title;
+    if (auto* gui = CServiceBroker::GetGUI())
+      title = gui->GetInfoManager().GetLabel(PLAYER_TITLE, WINDOW_FULLSCREEN_VIDEO);
+    Json audio = Json::array();
+    if (track >= 0)
+      audio.push_back({{"index",track},{"codec",info.codecName},{"name",info.codecName},
+                       {"channels",info.channels},{"sampleRate",info.samplerate}});
+    if (serial != player->PlaybackOpenSerial())
+      return {{"playing",false}};
+    return {{"playing",true},{"music",true},{"serial",serial},{"title",title},
+            {"audio",audio},{"currentAudio",track},{"chapters",Json::array()},
+            {"subtitles",Json::array()},{"paused",player->IsPausedPlayback()},
+            {"time",player->GetTime()/1000.0},{"duration",player->GetTotalTime()/1000.0},
+            {"canPause",player->CanPause()},{"canSeek",player->CanSeek()}};
+  }
   if(!player || !player->IsPlayingVideo() || player->GetCurrentPlayer()!="VideoPlayer" || player->CurvePreviewToken())
     return {{"playing",false}};
   const auto serial=player->PlaybackOpenSerial();
@@ -281,11 +305,15 @@ Json PlaybackCommand(const Json& request)
 {
   if(!request.contains("serial") || !request["serial"].is_number_integer() || !request.contains("action") || !request["action"].is_string())return Error("invalid-request");
   const auto player=CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
-  if(!player || !player->IsPlayingVideo() || player->GetCurrentPlayer()!="VideoPlayer" || player->CurvePreviewToken() ||
+  const bool music = player && player->IsPlayingAudio() && player->GetCurrentPlayer()=="PAPlayer";
+  if(!player || (!music && (!player->IsPlayingVideo() || player->GetCurrentPlayer()!="VideoPlayer")) || player->CurvePreviewToken() ||
      player->PlaybackOpenSerial()!=request["serial"].get<uint64_t>())return Error("stale-player");
   if(player->IsInMenu())return Error("disc-menu-active");
   const auto action=request["action"].get<std::string>();
   const auto value=request.value("value",Json());
+  if (music && action!="play" && action!="pause" && action!="stop" &&
+      action!="relative" && action!="seek")
+    return Error("unsupported-operation");
   if(action=="play" || action=="pause")
   {
     if(!player->CanPause())return Error("cannot-pause");
@@ -727,17 +755,25 @@ Json OmniStatus()
   const auto signal = GetSignal(scene.serial);
   const int layout = CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(
       CSettings::SETTING_AUDIOOUTPUT_CHANNELS);
-  return {{"version",1}, {"ok",true}, {"serial",scene.serial}, {"active",scene.active},
-          {"default",DefaultMode()}, {"requested",scene.requested}, {"reason",scene.reason},
-          {"stereo",layout == AE_CH_LAYOUT_2_0}, {"route",scene.route},
+  const bool music = scene.serial && scene.serial == MusicSerial();
+  const int count = layout == AE_CH_LAYOUT_2_0 ? 2 : layout == AE_CH_LAYOUT_2_1 ? 3 :
+                    layout == AE_CH_LAYOUT_5_1 ? 6 : layout == AE_CH_LAYOUT_7_1 ? 8 : 0;
+  AE::SinkInfo sink;
+  auto* engine = CServiceBroker::GetActiveAE();
+  const auto sinkRate = engine && engine->GetCurrentSinkInfo(sink) ? sink.format.m_sampleRate : 0;
+  return {{"version",1}, {"ok",true}, {"music",music}, {"musicDefault",DefaultMode(true)},
+          {"sourceRate",signal.rate},{"sinkRate",sinkRate},{"sourceBits",signal.bits},
+          {"serial",scene.serial}, {"active",scene.active},
+          {"default",DefaultMode(music)}, {"requested",scene.requested}, {"reason",scene.reason},
+          {"passthrough",signal.passthrough},{"stereo",layout == AE_CH_LAYOUT_2_0}, {"route",scene.route},
           {"dolby",scene.dolby},{"centre",signal.centre},
-          {"stereoMix",signal.stereoMix && scene.active==SPEAKERS && scene.route==TUNING::STEREO},
+          {"stereoMix",!music && signal.stereoMix && scene.active==SPEAKERS && scene.route==TUNING::STEREO},
           {"renderer",Version()}, {"input",signal.input}, {"output",signal.output},
           {"switchable",signal.switchable && !Busy()}, {"busy",Busy()},
           {"generation",scene.generation}, {"tracking",TrackingState(scene.serial,scene.generation)},
           {"room",scene.correction}, {"renderChannels",scene.channels},
-          {"roomDevice",SpeakerDevice(layout == AE_CH_LAYOUT_5_1 ? 6 : 8)},
-          {"roomChannels",layout == AE_CH_LAYOUT_5_1 ? 6 : layout == AE_CH_LAYOUT_7_1 ? 8 : 0}};
+          {"roomDevice",count ? SpeakerDevice(count) : std::string{}},
+          {"roomChannels",count}};
 }
 
 // No player, audio sink or settings access on the meter sampling thread.
@@ -764,7 +800,8 @@ Json OmniLevels()
                       channels.at(scene.labels[scene.clipChannel]) : ""},{"dialnorm",scene.dialnorm},
                    {"correction",scene.correctionDb},{"drc",scene.drc},{"weight",scene.weight}}},
           {"head",scene.head}, {"headTracked",scene.headTracked},
-          {"virtualSpeakers",scene.virtualSpeakers},
+          {"virtualSpeakers",scene.active == BINAURAL && scene.room}, {"brir",scene.brir},
+          {"geometry",scene.room ? TUNING::Geometry(*scene.room, true) : Json{}},
           {"mix",scene.stereo && scene.stereo->blocks.load() ?
                      Json::array({scene.stereo->channel[0].peak.load(),scene.stereo->channel[1].peak.load(),
                                   scene.stereo->rms.load()}) : Json::array()},
@@ -788,14 +825,16 @@ Json OmniSet(const Json& request)
     return OmniStatus();
   }
   const int mode = request.at("mode").get<int>();
-  if (request.at("scope") == "default")
+  const bool musicDefault = request.at("scope") == "musicDefault";
+  if (musicDefault || request.at("scope") == "default")
   {
-    if (DefaultMode() != request.at("expected").get<int>())
+    if (DefaultMode(musicDefault) != request.at("expected").get<int>())
       return Error("stale-settings");
-    if (!SaveDefault(mode))
+    if (!SaveDefault(mode, musicDefault))
       return Error("settings-error");
   }
-  else if (!Choose(mode, request.at("serial").get<uint64_t>()))
+  else if ((request.at("scope") == "music") != (request.at("serial") == MusicSerial()) ||
+           !Choose(mode, request.at("serial").get<uint64_t>()))
     return Error("stale-player");
   return OmniStatus();
 }
@@ -821,10 +860,29 @@ Json Dispatch(const Json& request)
     return OnNativeOwner([request]{return CDVPlaybackModes::StudioCircuitRequest(request);});
   if(op=="buildInfo")return OnNativeOwner([]{return BuildInfo();});
 #ifdef CB1_HAS_OMNIPHONY
+  if (op == "omniLayouts" || op == "omniSaveReference")
+  {
+    using namespace KODI::AUDIO::OMNIPHONY;
+    const auto base = CSpecialProtocol::TranslatePath("special://profile/");
+    if (op == "omniSaveReference")
+    {
+      if (!TUNING::Store(base,TUNING::REFERENCE,request.at("tuning")))
+        return Error("invalid-or-stale-tuning");
+      ResetMonitor();
+    }
+    Json presets = Json::array();
+    for (const auto& layout : Layouts())
+      if (layout.speakers.size()>=3)
+        presets.push_back(TUNING::Geometry(layout));
+    return {{"ok",true},{"version",1},{"presets",presets},
+            {"reference",TUNING::Load(base,TUNING::REFERENCE)}};
+  }
   if (op == "omniTuning" || op == "omniSaveTuning")
   {
     namespace tune = KODI::AUDIO::OMNIPHONY::TUNING;
     const int n = request.at("channels").get<int>();
+    if (n == tune::REFERENCE)
+      return Error("invalid-or-stale-tuning");
     const auto base = CSpecialProtocol::TranslatePath("special://profile/");
     if (!KODI::AUDIO::OMNIPHONY::Library().Compatible())
       return Error("audio-unavailable");
@@ -860,7 +918,7 @@ Json Dispatch(const Json& request)
       const auto device = KODI::AUDIO::OMNIPHONY::SpeakerDevice(channels);
       if (!bank.contains("filters") || !bank.contains("device") ||
           (!bank.at("filters").empty() && (device.empty() || !bank.at("device").is_string() ||
-                                         device != bank.at("device").get<std::string>())) ||
+                                         !room::SameDevice(device, bank.at("device").get<std::string>()))) ||
           !room::Store(base, channels, bank))
         return Error("invalid-or-stale-room");
     }

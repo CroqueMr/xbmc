@@ -928,6 +928,79 @@ for(const locale of ['fr_fr','fr_ca']) Object.assign(studioTranslations[locale],
 // Responsive editor and transport labels.
 for (const [locale, labels] of Object.entries({"de_de":{"Menu":"Menü","Chapters":"Kapitel","Chapter":"Kapitel","Previous chapter":"Vorheriges Kapitel","Next chapter":"Nächstes Kapitel","Decrease":"Verringern","Increase":"Erhöhen","DTM only":"Nur DTM","Curve":"Kurve","Preview":"Vorschau","Compare":"Vergleichen","Peak":"Spitze","Stop Live Edit":"Live Edit beenden"},"fr_fr":{"Menu":"Menu","Chapters":"Chapitres","Chapter":"Chapitre","Previous chapter":"Chapitre précédent","Next chapter":"Chapitre suivant","Decrease":"Diminuer","Increase":"Augmenter","DTM only":"DTM seul","Curve":"Courbe","Preview":"Aperçu","Compare":"Comparer","Peak":"Pic","Stop Live Edit":"Arrêter le Live Edit"},"es_es":{"Menu":"Menú","Chapters":"Capítulos","Chapter":"Capítulo","Previous chapter":"Capítulo anterior","Next chapter":"Capítulo siguiente","Decrease":"Disminuir","Increase":"Aumentar","DTM only":"Solo DTM","Curve":"Curva","Preview":"Vista previa","Compare":"Comparar","Peak":"Pico","Stop Live Edit":"Detener Live Edit"},"it_it":{"Menu":"Menu","Chapters":"Capitoli","Chapter":"Capitolo","Previous chapter":"Capitolo precedente","Next chapter":"Capitolo successivo","Decrease":"Riduci","Increase":"Aumenta","DTM only":"Solo DTM","Curve":"Curva","Preview":"Anteprima","Compare":"Confronta","Peak":"Picco","Stop Live Edit":"Termina Live Edit"},"ja_jp":{"Menu":"メニュー","Chapters":"チャプター","Chapter":"チャプター","Previous chapter":"前のチャプター","Next chapter":"次のチャプター","Decrease":"減らす","Increase":"増やす","DTM only":"DTM のみ","Curve":"カーブ","Preview":"プレビュー","Compare":"比較","Peak":"ピーク","Stop Live Edit":"Live Edit を終了"},"ko_kr":{"Menu":"메뉴","Chapters":"챕터","Chapter":"챕터","Previous chapter":"이전 챕터","Next chapter":"다음 챕터","Decrease":"감소","Increase":"증가","DTM only":"DTM만","Curve":"곡선","Preview":"미리보기","Compare":"비교","Peak":"피크","Stop Live Edit":"Live Edit 종료"},"nl_nl":{"Menu":"Menu","Chapters":"Hoofdstukken","Chapter":"Hoofdstuk","Previous chapter":"Vorig hoofdstuk","Next chapter":"Volgend hoofdstuk","Decrease":"Verlagen","Increase":"Verhogen","DTM only":"Alleen DTM","Curve":"Curve","Preview":"Voorbeeld","Compare":"Vergelijken","Peak":"Piek","Stop Live Edit":"Live Edit stoppen"},"pl_pl":{"Menu":"Menu","Chapters":"Rozdziały","Chapter":"Rozdział","Previous chapter":"Poprzedni rozdział","Next chapter":"Następny rozdział","Decrease":"Zmniejsz","Increase":"Zwiększ","DTM only":"Tylko DTM","Curve":"Krzywa","Preview":"Podgląd","Compare":"Porównaj","Peak":"Szczyt","Stop Live Edit":"Zakończ Live Edit"},"pt_br":{"Menu":"Menu","Chapters":"Capítulos","Chapter":"Capítulo","Previous chapter":"Capítulo anterior","Next chapter":"Próximo capítulo","Decrease":"Diminuir","Increase":"Aumentar","DTM only":"Somente DTM","Curve":"Curva","Preview":"Prévia","Compare":"Comparar","Peak":"Pico","Stop Live Edit":"Encerrar Live Edit"},"pt_pt":{"Menu":"Menu","Chapters":"Capítulos","Chapter":"Capítulo","Previous chapter":"Capítulo anterior","Next chapter":"Capítulo seguinte","Decrease":"Diminuir","Increase":"Aumentar","DTM only":"Apenas DTM","Curve":"Curva","Preview":"Pré-visualização","Compare":"Comparar","Peak":"Pico","Stop Live Edit":"Terminar Live Edit"},"ru_ru":{"Menu":"Меню","Chapters":"Главы","Chapter":"Глава","Previous chapter":"Предыдущая глава","Next chapter":"Следующая глава","Decrease":"Уменьшить","Increase":"Увеличить","DTM only":"Только DTM","Curve":"Кривая","Preview":"Предпросмотр","Compare":"Сравнить","Peak":"Пик","Stop Live Edit":"Завершить Live Edit"},"tr_tr":{"Menu":"Menü","Chapters":"Bölümler","Chapter":"Bölüm","Previous chapter":"Önceki bölüm","Next chapter":"Sonraki bölüm","Decrease":"Azalt","Increase":"Artır","DTM only":"Yalnızca DTM","Curve":"Eğri","Preview":"Önizleme","Compare":"Karşılaştır","Peak":"Tepe","Stop Live Edit":"Live Edit'i bitir"},"zh_cn":{"Menu":"菜单","Chapters":"章节","Chapter":"章节","Previous chapter":"上一章节","Next chapter":"下一章节","Decrease":"减少","Increase":"增加","DTM only":"仅 DTM","Curve":"曲线","Preview":"预览","Compare":"比较","Peak":"峰值","Stop Live Edit":"结束 Live Edit"},"zh_tw":{"Menu":"選單","Chapters":"章節","Chapter":"章節","Previous chapter":"上一章節","Next chapter":"下一章節","Decrease":"減少","Increase":"增加","DTM only":"僅 DTM","Curve":"曲線","Preview":"預覽","Compare":"比較","Peak":"峰值","Stop Live Edit":"結束 Live Edit"},"fr_ca":{"Menu":"Menu","Chapters":"Chapitres","Chapter":"Chapitre","Previous chapter":"Chapitre précédent","Next chapter":"Chapitre suivant","Decrease":"Diminuer","Increase":"Augmenter","DTM only":"DTM seul","Curve":"Courbe","Preview":"Aperçu","Compare":"Comparer","Peak":"Pic","Stop Live Edit":"Arrêter le Live Edit"},"hu_hu":{"Menu":"Menü","Chapters":"Fejezetek","Chapter":"Fejezet","Previous chapter":"Előző fejezet","Next chapter":"Következő fejezet","Decrease":"Csökkentés","Increase":"Növelés","DTM only":"Csak DTM","Curve":"Görbe","Preview":"Előnézet","Compare":"Összehasonlítás","Peak":"Csúcs","Stop Live Edit":"Live Edit leállítása"}})) Object.assign(studioTranslations[locale], labels);
 
+const cabinetLabels = {
+  de: ['Standlautsprecher','Regallautsprecher','Satellit','Horizontal'],
+  fr: ['Colonne','Bibliothèque','Satellite','Horizontale'],
+  es: ['Columna','Estantería','Satélite','Horizontal'],
+  it: ['Da pavimento','Da scaffale','Satellite','Orizzontale'],
+  ja: ['トールボーイ','ブックシェルフ','サテライト','横型'],
+  ko: ['플로어스탠딩','북셸프','새틀라이트','가로형'],
+  nl: ['Vloerstaander','Boekenplank','Satelliet','Horizontaal'],
+  pl: ['Podłogowa','Podstawkowa','Satelitarna','Pozioma'],
+  pt: ['Torre','Estante','Satélite','Horizontal'],
+  ru: ['Напольная','Полочная','Сателлит','Горизонтальная'],
+  tr: ['Kule','Raf tipi','Uydu','Yatay'],
+  zh: ['落地式','书架式','卫星式','卧式'],
+  zh_tw: ['落地式','書架式','衛星式','橫置式'],
+  hu: ['Álló','Polcsugárzó','Szatellit','Vízszintes'],
+  uk: ['Підлогова','Полична','Сателіт','Горизонтальна'],
+  af: ['Vloerstaand','Boekrak','Satelliet','Horisontaal'],
+  am: ['ወለል ላይ የሚቆም','የመደርደሪያ','ሳተላይት','አግድም'],
+  ar: ['أرضية','رفّية','صغيرة','أفقية'],
+  ast: ['Columna','Estantería','Satélite','Horizontal'],
+  az: ['Döşəmə tipli','Rəf tipli','Peyk','Üfüqi'],
+  be: ['Падлогавая','Палічная','Сатэліт','Гарызантальная'],
+  bg: ['Подова','Рафтова','Сателитна','Хоризонтална'],
+  bs: ['Podni','Za policu','Satelitski','Horizontalni'],
+  ca: ['Columna','Prestatgeria','Satèl·lit','Horitzontal'],
+  cs: ['Sloupová','Regálová','Satelitní','Vodorovná'],
+  cy: ['Ar y llawr','Silff lyfrau','Lloeren','Llorweddol'],
+  da: ['Gulvhøjttaler','Reolhøjttaler','Satellit','Vandret'],
+  el: ['Δαπέδου','Βιβλιοθήκης','Δορυφόρος','Οριζόντιο'],
+  eo: ['Planka','Breta','Satelita','Horizontala'],
+  et: ['Põrandakõlar','Riiulikõlar','Satelliit','Horisontaalne'],
+  eu: ['Zutabea','Apalekoa','Satelitea','Horizontala'],
+  fa: ['ایستاده','قفسه‌ای','ماهواره‌ای','افقی'],
+  fi: ['Lattiakaiutin','Jalustakaiutin','Satelliitti','Vaakasuuntainen'],
+  fo: ['Gólvháttalari','Hillaháttalari','Fylgisveinur','Vatnrættur'],
+  gl: ['Columna','Estante','Satélite','Horizontal'],
+  he: ['רצפתי','מדפי','לווייני','אופקי'],
+  hi: ['फ़्लोर स्टैंडिंग','बुकशेल्फ़','सैटेलाइट','क्षैतिज'],
+  hr: ['Podni','Za policu','Satelitski','Vodoravni'],
+  hy: ['Հատակային','Դարակային','Արբանյակային','Հորիզոնական'],
+  id: ['Menara','Rak buku','Satelit','Horizontal'],
+  is: ['Gólfhátalari','Hilluhátalari','Gervihnöttur','Láréttur'],
+  lt: ['Pastatoma ant grindų','Lentyninė','Satelitinė','Horizontali'],
+  lv: ['Grīdas','Plaukta','Satelīts','Horizontāls'],
+  mi: ['Tū papa','Paepukapuka','Amiorangi','Whakapae'],
+  mk: ['Поден','За полица','Сателитски','Хоризонтален'],
+  ml: ['ഫ്ലോർ സ്റ്റാൻഡിങ്','ബുക്ക് ഷെൽഫ്','സാറ്റലൈറ്റ്','തിരശ്ചീനം'],
+  mn: ['Шалны','Тавиурын','Дагуул','Хэвтээ'],
+  ms: ['Berdiri di lantai','Rak buku','Satelit','Mendatar'],
+  mt: ['Tal-art','Tal-ixkaffa','Satellita','Orizzontali'],
+  my: ['ကြမ်းပြင်တင်','စင်တင်','ဂြိုဟ်တု','အလျားလိုက်'],
+  nb: ['Gulvstående','Bokhylle','Satellitt','Horisontal'],
+  ro: ['De podea','De raft','Satelit','Orizontală'],
+  si: ['බිම තබන','රාක්ක','සැටලයිට්','තිරස්'],
+  sk: ['Stĺpová','Regálová','Satelitná','Vodorovná'],
+  sl: ['Samostoječi','Polični','Satelitski','Vodoravni'],
+  sq: ['Kolonë','Për raft','Satelit','Horizontal'],
+  sr: ['Подни','За полицу','Сателитски','Хоризонтални'],
+  'sr_rs@latin': ['Podni','Za policu','Satelitski','Horizontalni'],
+  sv: ['Golvstående','Bokhylla','Satellit','Horisontell'],
+  szl: ['Podłogowo','Na regał','Satelitarno','Poziōmo'],
+  ta: ['தரை வகை','அலமாரி வகை','சாட்டிலைட்','கிடைமட்டம்'],
+  te: ['ఫ్లోర్ స్టాండింగ్','బుక్‌షెల్ఫ్','శాటిలైట్','అడ్డంగా'],
+  tg: ['Фаршӣ','Рафӣ','Моҳвораӣ','Уфуқӣ'],
+  th: ['ตั้งพื้น','วางหิ้ง','แซทเทลไลต์','แนวนอน'],
+  uz: ['Polga qo‘yiladigan','Tokcha uchun','Yo‘ldosh','Gorizontal'],
+  vi: ['Loa cột','Loa kệ sách','Loa vệ tinh','Nằm ngang'],
+};
+for (const [locale, strings] of Object.entries(studioTranslations)) {
+  const values = cabinetLabels[locale] || cabinetLabels[locale.split('_')[0]];
+  if (values) ['Floorstanding','Bookshelf','Satellite','Horizontal'].forEach((key,i)=>strings[key] = values[i]);
+}
+
 const omniFrench = {
   "A subwoofer or LFE: left to bass integration.": "Canal de graves exclu de la correction automatique.",
   "Main seat only: measure the 5 positions around it, so a dip that moves with the microphone is not filled.": "Seule la place centrale a été mesurée. Cinq mesures autour de cette place dans Companion permettent de repérer les creux qui dépendent de la position.",
@@ -1954,3 +2027,21 @@ for (const [locale, text] of Object.entries({
     "vi_vn": ["Trước trái","Trước phải","Trung tâm","Loa siêu trầm","Vòm trái","Vòm phải","Sau trái","Sau phải","Loa ảo","Bố trí loa","Trước","Màn hình","Bố trí cần chỉnh","Đo đạc và bộ lọc","Cài đặt nâng cao","Áp dụng khi phát lần tới","Hủy thay đổi","Vị trí ảo","Vị trí nghe","Trực tiếp","Bán kính đầu","Trái","Phải","Kênh","Độ trễ","Nhìn từ trên","Cảnh ảo","Theo dõi đầu"],
   });
 }
+
+// Music renderer
+Object.assign(studioTranslations.fr_fr,{Music:"Musique",Movies:"Films"});
+Object.assign(studioTranslations.de_de,{Music:"Musik",Movies:"Filme"});
+Object.assign(studioTranslations.es_es,{Music:"Música",Movies:"Películas"});
+Object.assign(studioTranslations.it_it,{Music:"Musica",Movies:"Film"});
+Object.assign(studioTranslations.nl_nl,{Music:"Muziek",Movies:"Films"});
+Object.assign(studioTranslations.hu_hu,{Music:"Zene",Movies:"Filmek"});
+Object.assign(studioTranslations.pt_pt,{Music:"Música",Movies:"Filmes"});
+Object.assign(studioTranslations.pl_pl,{Music:"Muzyka",Movies:"Filmy"});
+Object.assign(studioTranslations.ru_ru,{Music:"Музыка",Movies:"Фильмы"});
+Object.assign(studioTranslations.tr_tr,{Music:"Müzik",Movies:"Filmler"});
+Object.assign(studioTranslations.ja_jp,{Music:"音楽",Movies:"映画"});
+Object.assign(studioTranslations.ko_kr,{Music:"음악",Movies:"영화"});
+Object.assign(studioTranslations.zh_cn,{Music:"音乐",Movies:"电影"});
+Object.assign(studioTranslations.zh_tw,{Music:"音樂",Movies:"電影"});
+Object.assign(studioTranslations.pt_br,{Music:"Música",Movies:"Filmes"});
+Object.assign(studioTranslations.fr_ca,{Music:"Musique",Movies:"Films"});

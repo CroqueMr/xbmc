@@ -793,6 +793,20 @@ void CVideoPlayerVideo::Process()
         codecControl |= DVD_CODEC_CTRL_NO_POSTPROC;
       if (bPacketDrop)
         codecControl |= DVD_CODEC_CTRL_DROP;
+#ifdef HAVE_DVBRIDGE
+      // Only non-reference HEVC pictures well inside an accurate seek are
+      // dispensable. Keep the final second for reordering and target recovery.
+      if (bPacketDrop && m_seekDropping && packet.m_seekTarget != DVD_NOPTS_VALUE &&
+          pPacket->pts != DVD_NOPTS_VALUE && pPacket->pts + DVD_TIME_BASE < packet.m_seekTarget &&
+          m_hints.codec == AV_CODEC_ID_HEVC && m_hints.hdrType == StreamHdrType::HDR_TYPE_NONE &&
+          !m_hints.dovi.dv_profile && !m_hints.dovi.rpu_present_flag &&
+          !m_hints.preferHybridHDR10Plus && !pPacket->doviLayerTimes.valid &&
+          !pPacket->videoWindowed && !(m_hints.codecOptions & CODEC_BLURAY_NAVIGATION) &&
+          (m_hints.stereo_mode.empty() || m_hints.stereo_mode == "mono") &&
+          m_processInfo.IsVideoHwDecoder() &&
+          (m_speed == DVD_PLAYSPEED_NORMAL || m_speed == DVD_PLAYSPEED_PAUSE))
+        bRequestDrop = true;
+#endif
       if (bRequestDrop)
         codecControl |= DVD_CODEC_CTRL_DROP_ANY;
       if (!m_renderManager.Supports(RENDERFEATURE_ROTATION))

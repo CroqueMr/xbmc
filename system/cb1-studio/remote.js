@@ -26,6 +26,7 @@ const paths = {
   remote: 'M8 2h8q2 0 2 2v16q0 2-2 2H8q-2 0-2-2V4q0-2 2-2M12 6a2.5 2.5 0 1 0 .01 0M10 15h.2M14 15h.2M10 18h.2M14 18h.2',
   adjust: 'M3 7h3m5 0h10M3 17h10m5 0h3M8.5 4.5a2.5 2.5 0 1 0 .01 0M15.5 14.5a2.5 2.5 0 1 0 .01 0',
   kbd: 'M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2M6 9h.1M10 9h.1M14 9h.1M18 9h.1M6 12h.1M10 12h.1M14 12h.1M18 12h.1M8 15h8',
+  music: 'M9 17V5l12-2v12M9 9l12-2M9 17a3 3 0 1 1-6 0 3 3 0 0 1 6 0M21 15a3 3 0 1 1-6 0 3 3 0 0 1 6 0',
   film: 'M3 4h18v16H3ZM7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4',
   tick: 'M4 12l5 5L20 6',
   settings: 'M10 2h4l.7 2.6 2 .9 2.3-1.2 2.5 3.8-1.9 1.8v4.2l1.9 1.8-2.5 3.8-2.3-1.2-2 .9L14 22h-4l-.7-2.6-2-.9L5 19.7l-2.5-3.8 1.9-1.8V9.9L2.5 8.1 5 4.3l2.3 1.2 2-.9zM12 8.5a3.5 3.5 0 1 0 .01 0',
@@ -54,6 +55,19 @@ document.documentElement.lang = column < 0 ? 'en' : language.replace('_', '-');
 
 // Keep the remote self-contained so a Studio login is never needed for labels.
 const messages = {
+  "Music": ["Musique", "Musik", "Música", "Musica", "Muziek", "Zene", "Música", "Muzyka", "Музыка", "Müzik", "音楽", "음악", "音乐", "音樂", "Música"],
+  "Queue": ["File de lecture", "Warteschlange", "Cola", "Coda", "Wachtrij", "Lejátszási sor", "Fila", "Kolejka", "Очередь", "Sıra", "キュー", "재생 대기열", "播放队列", "播放佇列", "Fila"],
+  "Previous track": ["Piste précédente", "Vorheriger Titel", "Pista anterior", "Brano precedente", "Vorig nummer", "Előző szám", "Faixa anterior", "Poprzedni utwór", "Предыдущий трек", "Önceki parça", "前の曲", "이전 곡", "上一首", "上一首", "Faixa anterior"],
+  "Next track": ["Piste suivante", "Nächster Titel", "Pista siguiente", "Brano successivo", "Volgend nummer", "Következő szám", "Faixa seguinte", "Następny utwór", "Следующий трек", "Sonraki parça", "次の曲", "다음 곡", "下一首", "下一首", "Próxima faixa"],
+  "Shuffle": ["Aléatoire", "Zufällig", "Aleatorio", "Casuale", "Willekeurig", "Keverés", "Aleatório", "Losowo", "Вразброс", "Karıştır", "シャッフル", "셔플", "随机播放", "隨機播放", "Aleatório"],
+  "Repeat": ["Répéter", "Wiederholen", "Repetir", "Ripeti", "Herhalen", "Ismétlés", "Repetir", "Powtarzaj", "Повтор", "Tekrar", "リピート", "반복", "重复", "重複", "Repetir"],
+  "All": ["Tout", "Alle", "Todo", "Tutti", "Alles", "Mind", "Tudo", "Wszystko", "Все", "Tümü", "すべて", "전체", "全部", "全部", "Tudo"],
+  "Artists": ["Artistes", "Interpreten", "Artistas", "Artisti", "Artiesten", "Előadók", "Artistas", "Wykonawcy", "Исполнители", "Sanatçılar", "アーティスト", "아티스트", "艺术家", "演出者", "Artistas"],
+  "Albums": ["Albums", "Alben", "Álbumes", "Album", "Albums", "Albumok", "Álbuns", "Albumy", "Альбомы", "Albümler", "アルバム", "앨범", "专辑", "專輯", "Álbuns"],
+  "Songs": ["Titres", "Titel", "Canciones", "Brani", "Nummers", "Számok", "Faixas", "Utwory", "Песни", "Şarkılar", "曲", "노래", "歌曲", "歌曲", "Faixas"],
+  "Genres": ["Genres", "Genres", "Géneros", "Generi", "Genres", "Műfajok", "Géneros", "Gatunki", "Жанры", "Türler", "ジャンル", "장르", "流派", "類型", "Gêneros"],
+  "Recent": ["Récents", "Neu", "Recientes", "Recenti", "Recent", "Legutóbbi", "Recentes", "Ostatnie", "Недавние", "Son eklenenler", "最近追加", "최근 추가", "最近添加", "最近加入", "Recentes"],
+  "Playlists": ["Listes", "Wiedergabelisten", "Listas", "Playlist", "Afspeellijsten", "Lejátszási listák", "Listas", "Listy", "Плейлисты", "Listeler", "プレイリスト", "재생목록", "播放列表", "播放清單", "Listas"],
   "Theme": ["Thème", "Design", "Tema", "Tema", "Thema", "Téma", "Tema", "Motyw", "Тема", "Tema", "テーマ", "테마", "主题", "主題", "Tema"],
   "Follow Kodi": ["Suivre Kodi", "Wie Kodi", "Usar Kodi", "Come Kodi", "Kodi volgen", "Kodi követése", "Seguir o Kodi", "Jak w Kodi", "Как в Kodi", "Kodi’yi izle", "Kodi に合わせる", "Kodi 설정 사용", "跟随 Kodi", "跟隨 Kodi", "Seguir o Kodi"],
   "Window borders": ["Bordures des fenêtres", "Fensterrahmen", "Bordes de ventana", "Bordi delle finestre", "Vensterranden", "Ablakkeretek", "Bordas das janelas", "Obramowania okien", "Рамки окон", "Pencere kenarlıkları", "ウィンドウの枠線", "창 테두리", "窗口边框", "視窗邊框", "Bordas das janelas"],
@@ -371,14 +385,15 @@ const playback = (action, value) => api('playback',{serial:player.serial,action,
 const labels = {
   back:t('Back'), home:t('Home'), tracks:t('Tracks'),
   pad:t('Remote control'), keyboard:t('Keyboard'),
-  library:t('Kodi library'), chapters:t('Chapters'),
+  queue:t('Queue'), library:t('Kodi library'), chapters:t('Chapters'),
   settings:t('Settings'), tv:t('LG TV'), fine:t('Fine adjustments'),
   spaces:'CB1 Remote', audio:t('Audio'), subs:t('Subtitles'), info:t('Player Info'),
   render:t('Rendering'), movieAudio:t('Rendering for this movie'),
   quick:t('Quick Switch'), analyzer:t('Signal Analyzer'), omniphony:'Omniphony', close:t('Close')
 };
 const hasRenderer = () => state.omniphony && !!player.audio?.length;
-const tools = () => `<div class="tools">${button('info','infoTV',labels.info)}${
+const tools = () => player.music ? `<div class="tools">${button('quick','quick',labels.quick)}
+  ${hasRenderer()?button('musicRender','omniphony','Omniphony'):''}</div>` : `<div class="tools">${button('info','infoTV',labels.info)}${
   button('quick','quick',labels.quick)}${button('analyzer','analyzer',labels.analyzer)}${button('omniphony','omniphony',labels.omniphony)}</div>`;
 const wheel = () => `<div class="wheel" role="group" aria-label="Kodi">
   ${['up','right','down','left'].map((key,i) => button(key,key,t(
@@ -400,12 +415,12 @@ function render() {
     <button class="brand" data-do="spaces"><span>CB1</span> Remote ${icon('chev')}</button>
     ${button('keyboard','kbd',labels.keyboard)}${button('settings','settings',labels.settings)}
     ${button('power','power',labels.tv,false,'hidden')}</header>
-    <article class="${player.playing ? 'movie' : 'idle'}">
-    ${player.playing ? `<div class="art"><div>${icon('film')}</div></div>
+    <article class="${player.music?'movie music':player.playing ? 'movie' : 'idle'}">
+    ${player.playing ? `<div class="art"><div>${icon(player.music?'music':'film')}</div></div>
       <div class="title"><h1></h1>${tools()}</div>
       <div class="timeline"><div class="line"><input type="range" min="0" step="1" aria-label="${t('Seek')}"><div></div></div>
-      <div class="times"><time></time><div>${button('previous','prev',t('Previous chapter'))}
-        ${button('chapters','','1')}${button('next','next',t('Next chapter'))}</div><time></time></div></div>
+      <div class="times"><time></time><div>${button('previous','prev',t(player.music?'Previous track':'Previous chapter'))}
+        ${button('chapters','','1')}${button('next','next',t(player.music?'Next track':'Next chapter'))}</div><time></time></div></div>
       ${transport()}` : `<div class="idle-title"><h1>${t('Kodi home')}</h1><p>${t('Nothing playing')}</p></div>${wheel()}`}
     </article>
     ${volumeBar()}
@@ -499,13 +514,13 @@ function refreshProgress() {
   }
   $('.times time:last-child').textContent = '−'+fmt(player.duration-time).padStart(8,'00:');
   const i = chapterIndex(time);
-  $('.times div').hidden = !player.chapters?.length || !player.canSeek;
+  $('.times div').hidden = player.music ? !player.total : (!player.chapters?.length || !player.canSeek);
   const jump = $('[data-do=chapters]');
-  jump.textContent = t('Chapter ')+ Math.max(i+1,1)+' / '+(player.chapters?.length||0);
+  jump.textContent = player.music ? (player.total?t('Queue')+' · '+(player.position+1)+' / '+player.total:t('Queue')) : t('Chapter ')+ Math.max(i+1,1)+' / '+(player.chapters?.length||0);
   jump.setAttribute('aria-label',jump.textContent);
   jump.title = player.chapters?.[i]?.name || jump.textContent;
-  $('[data-do=previous]').disabled = i <= 0;
-  $('[data-do=next]').disabled = i >= (player.chapters?.length || 0)-1;
+  $('[data-do=previous]').disabled = player.music ? !player.total : i <= 0;
+  $('[data-do=next]').disabled = player.music ? !player.total : i >= (player.chapters?.length || 0)-1;
   if (!player.paused && time < player.duration)
     progressTimer = setTimeout(refreshProgress,1000);
 }
@@ -542,9 +557,10 @@ function openSheet(name, push = true) {
 }
 let trackTab = 'audio';
 function tracks() {
-  const keys = ['audio','subs'];
+  const keys = player.music?[]:['audio','subs'];
   if (hasRenderer()) keys.push('render');
   else if (trackTab === 'render') trackTab = player.audio.length ? 'audio' : 'subs';
+  if(player.music && !hasRenderer())return '<p>'+t('Kodi is handling audio')+'</p>';
   const tabs = keys.map(key => button('tracksTab-'+key,'',labels[key],false,
     'aria-pressed="'+(trackTab === key)+'"')).join('');
   return '<div class="segments">'+tabs+'</div>'+keys.map(key => {
@@ -598,9 +614,10 @@ function rendererControls(info) {
     (switchable ? button('renderer-reset','',t('Return to ')+renderers[info.default]) : '');
   const device = active === 1 && info.roomDevice;
   const signal = [device,passthrough && 'Passthrough',output].filter(Boolean).join(' · ');
-  return row(t('Only for this movie'),info.input)+choices+
+  const source = [info.input,info.sourceBits>0 && info.sourceBits+'-bit',info.sourceRate && (info.sourceRate/1000)+' kHz'].filter(Boolean).join(' · ');
+  return row(t(info.music?'Music':'Only for this movie'),info.music?source:info.input)+choices+
     (note ? '<p role="status">'+note+'</p>' : '')+correction+
-    row(t('Output'),signal || '—')+'<div class="render-actions">'+actions+'</div>';
+    row(t('Output'),[signal,info.music&&info.sinkRate&&(info.sinkRate/1000)+' kHz'].filter(Boolean).join(' · ') || '—')+'<div class="render-actions">'+actions+'</div>';
 }
 
 async function syncRenderer(action) {
@@ -613,8 +630,8 @@ async function syncRenderer(action) {
   if (write) {
     const info = panel.info;
     if (!info || info.serial !== player.serial) return;
-    args = action === 'save' ? {scope:'default',expected:info.default,mode:info.active} :
-      {scope:'movie',serial:info.serial,mode:action === 'reset' ? info.default : +action};
+    args = action === 'save' ? {scope:info.music?'musicDefault':'default',expected:info.default,mode:info.active} :
+      {scope:info.music?'music':'movie',serial:info.serial,mode:action === 'reset' ? info.default : +action};
     panel.inert = true;
   } else panel.reading = true;
   try {
@@ -643,10 +660,10 @@ async function syncRenderer(action) {
     } else panel.reading = false;
   }
 }
-function libraryCover(src) {
+function libraryCover(src,music=false) {
   const valid = typeof src === 'string' && /^data:image\/jpeg;base64,[a-zA-Z0-9+/]+=*$/.test(src);
-  return '<span class="library-cover" aria-hidden="true">'+
-    (valid ? '<img alt="" decoding="async" src="'+src+'">' : icon('film'))+'</span>';
+  return '<span class="library-cover'+(music?' music-cover':'')+'" aria-hidden="true">'+
+    (valid ? '<img alt="" decoding="async" src="'+src+'">' : icon(music?'music':'film'))+'</span>';
 }
 function row(action, title, detail = '', selected = false, cover = '') {
   return `<button class="row" data-do="${action}">${cover}<span>${safe(title)}
@@ -667,6 +684,12 @@ function showBody() {
     case 'pad':
       body.innerHTML = tools()+wheel()+'<div class="nav-tools">'+libraryKey()+navigation()+'</div>'+transport()+volumeBar();
       break;
+    case 'queue':
+      body.innerHTML='<div class="segments">'+
+        button('shuffle','',t('Shuffle'),false,'aria-pressed="'+player.shuffled+'"')+
+        button('repeat','',t('Repeat')+' · '+[t('Off'),'1',t('All')][player.repeat],false,'aria-pressed="'+!!player.repeat+'"')+'</div>'+
+        (player.queue||[]).map(item=>row('song-'+item.index,item.label,String(item.index+1),item.index===player.position)).join('');
+      break;
     case 'chapters':
       body.innerHTML = player.chapters.map((c,i) => row('ch-'+i,
         c.name || t('Chapter ')+(i+1), fmt(c.time), i === chapterIndex())).join('');
@@ -678,7 +701,9 @@ function showBody() {
         <div id="recent"></div>
         <div class="segments">${button('movie','',t('Movies'))}
           ${button('tvshow','',t('TV shows'))}
-          ${button('episode','',t('Episodes'))}</div><div id="results"></div>`;
+          ${button('episode','',t('Episodes'))}${button('music','',t('Music'))}</div>
+        <div id="musicCategories" class="segments" hidden>${['artist','album','song','genre','recent','playlist'].map((key,i)=>
+          button(key,'',t(['Artists','Albums','Songs','Genres','Recent','Playlists'][i]))).join('')}</div><div id="results"></div>`;
       search();
       loadRecent($('#recent'));
       break;
@@ -712,6 +737,7 @@ function episodeNo(item) {
   return item.kind === 'episode' ? 'S'+item.season+' · E'+item.episode : '';
 }
 function detail(item) {
+  if (item.music) return [item.artist,item.album,item.duration&&fmt(item.duration)].filter(Boolean).join(' · ');
   if (item.kind === 'season' || item.kind === 'tvshow')
     return [item.year, item.episode && episodeCount(item.episode)].filter(Boolean).join(' · ');
   return [episodeNo(item) && item.show,episodeNo(item),item.year,item.duration && fmt(item.duration),
@@ -734,9 +760,11 @@ async function loadRecent(target) {
 function search(delay = 0) {
   const id = ++searchId;
   clearTimeout(searchTimer);
-  each('.segments button', b => b.setAttribute('aria-pressed', b.dataset.do === kind));
+  const music=['artist','album','genre','song','recent','playlist'].includes(kind);
+  $('#musicCategories').hidden=!music;
+  each('.segments button', b => b.setAttribute('aria-pressed', b.dataset.do === kind || (music&&b.dataset.do==='music')));
   results = [];
-  $('#recent').hidden = !!query.trim();
+  $('#recent').hidden = music||!!query.trim();
   body.scrollTop = 0;
   $('#results').textContent = '…';
   searchTimer = setTimeout(() => loadItems(id),delay);
@@ -746,7 +774,8 @@ async function loadItems(id) {
   if (screen !== 'library' || searchId !== id || !target) return;
   const start = results.length;
   const parent = shelf.at(-1)?.item;
-  const filter = !parent ? {kind,query:query.trim()} : parent.kind === 'tvshow'
+  const filter = !parent ? {kind,query:query.trim()} : parent.music ?
+    {kind:parent.kind==='artist'?'album':'song',parent:parent.kind,item:parent.item} : parent.kind === 'tvshow'
     ? {kind:'season',showId:parent.item}
     : {kind:'episode',showId:parent.showId,season:parent.season};
   try {
@@ -756,7 +785,7 @@ async function loadItems(id) {
     target.querySelector('[data-do=more]')?.remove();
     const entries = data.items.map((item,i) => {
       const title = item.kind === 'season' ? seasonName(item) : item.title;
-      return row('item-'+(i+start),title,detail(item),item.watched,libraryCover(item.cover || parent?.cover));
+      return row('item-'+(i+start),title,detail(item),item.watched,libraryCover(item.cover || parent?.cover,item.music));
     });
     results.push(...data.items);
     if (!results.length) target.textContent = t('No results');
@@ -782,7 +811,7 @@ function seasonName(item) {
 function previousShelf() {
   const previous = shelf.pop();
   searchId++;
-  selected = null;
+  selected = shelf.at(-1)?.item || null;
   screen = 'library';
   results = previous.results;
   $('dialog header').replaceChildren(...previous.header);
@@ -801,24 +830,26 @@ async function selectItem(item) {
   results = [];
   selected = item;
   const series = item.kind === 'tvshow', season = item.kind === 'season';
-  const playable = !series && !season;
+  const playable = item.music ? item.kind==='song' : !series && !season;
   screen = playable ? 'item' : 'library';
   const title = season ? seasonName(item) : item.title;
   header.innerHTML = button('return','left',labels.back)+'<h2 id="heading">'+
-    safe((episodeNo(item) || season) ? item.show : series ? t('TV shows') : t('Movie'))+
+    safe(item.music?t('Music'):(episodeNo(item) || season) ? item.show : series ? t('TV shows') : t('Movie'))+
     '</h2>'+button('close','close',labels.close);
   const art = item.cover || shelf.at(-2)?.item.cover;
-  body.innerHTML = '<div class="feature">'+libraryCover(art)+'<div><h2>'+safe(title)+'</h2>'+
+  body.innerHTML = '<div class="feature">'+libraryCover(art,item.music)+'<div><h2>'+safe(title)+'</h2>'+
     '<small>'+safe(detail({...item,show:'',resume:0}))+'</small><small class="genres"></small>'+
     progress(item)+'</div></div><p class="synopsis"></p>'+
     (playable ? (player.playing ? '<small>'+t('Replaces ')+safe(player.title)+'</small>' : '')+
       '<div class="play-choices">'+
       (item.resume ? button('resume','play',t('Resume at ')+fmt(item.resume),true) : '')+
       button('open',item.resume ? 'refresh' : 'play',item.resume ? t('Start over') : t('Play'),true)+'</div>'
-      : '<h3>'+(series ? t('Seasons') : t('Episodes'))+'</h3><div id="results">…</div>');
+      : (item.music&&['album','playlist'].includes(item.kind)?'<div class="play-choices">'+button('open','play',t('Play'),true)+'</div>':'')+
+        '<h3>'+(item.music?t(item.kind==='artist'?'Albums':'Songs'):series ? t('Seasons') : t('Episodes'))+'</h3><div id="results">…</div>');
   body.scrollTop = 0;
   if (!playable) loadItems(id);
-  if (season) return;
+  if(item.music&&playable&&!(item.item>0))body.querySelector('.play-choices button').disabled=true;
+  if (season||item.music) return;
   const genres = $('.genres'), synopsis = $('.synopsis'), poster = $('.feature .library-cover');
   try {
     const data = await service('library',{kind:item.kind,item:item.item});
@@ -1062,6 +1093,19 @@ async function action(key) {
   const [type,index] = key.split('-');
   if (type === 'return') return goBack();
   if (type === 'close') return closeSheet();
+  if (player.music && (key==='musicRender'||key==='tracks')) {
+    trackTab='render';
+    return openSheet('tracks');
+  }
+  if (player.music && key==='chapters') return openSheet('queue');
+  if (player.music && ['previous','next','shuffle','repeat','song'].includes(type)) {
+    if(type==='song') closeSheet();
+    await native(type,type==='song'?Number(index):type==='shuffle'?!player.shuffled:
+      type==='repeat'?(player.repeat+1)%3:undefined);
+    nextFullState=0;
+    schedule(120);
+    return;
+  }
   if (['keyboard','spaces','settings','tv','fine','pad','library','tracks','chapters'].includes(key)) {
     if (key === 'tracks') trackTab = player.audio.length ? 'audio' : 'subs';
     if (key === 'settings' && !serviceReady) await syncTV();
@@ -1105,7 +1149,7 @@ async function action(key) {
     input.dispatchEvent(new Event('change',{bubbles:true}));
     return;
   }
-  if (['movie','episode','tvshow'].includes(key)) { kind = key; return search(); }
+  if (['movie','episode','tvshow','music','artist','album','song','genre','recent','playlist'].includes(key)) { kind = key==='music'?'artist':key; return search(); }
   if (key === 'more') {
     const more = $('[data-do=more]');
     more.disabled = true;
@@ -1116,7 +1160,7 @@ async function action(key) {
   if (type === 'recent') return selectItem(recent[index]);
   if (type === 'open' || type === 'resume') {
     const choices = body.querySelectorAll('.play-choices button');
-    if (!selected || screen !== 'item' || !choices.length || choices[0].disabled) return;
+    if (!selected || (screen !== 'item'&&!selected.music) || !choices.length || choices[0].disabled) return;
     choices.forEach(b => b.disabled = true);
     try {
       await service('open',{kind:selected.kind,item:selected.item,resume:type === 'resume'});
@@ -1243,7 +1287,10 @@ async function poll() {
     state = data;
     remoteAppearance(data);
     player = state.player;
-    const key = JSON.stringify([player.playing,player.serial,player.title,player.chapters?.length]);
+    if(screen==='queue'&&(!player.music||player.serial!==old.serial))closeSheet();
+    if(screen==='queue'&&(player.position!==old.position||player.shuffled!==old.shuffled||player.repeat!==old.repeat))
+      rerender();
+    const key = JSON.stringify([player.music,player.playing,player.serial,player.title,player.chapters?.length]);
     if (key !== titleKey) {
       if (['pad','chapters','item'].some(page => screen === page || trail.includes(page)) ||
           (screen === 'tracks' && (!player.playing || player.serial !== old.serial))) closeSheet();
