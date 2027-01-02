@@ -138,7 +138,8 @@ std::string SpeakerDevice(int channels)
       sink.device.empty() || sink.device == "Default")
     return {};
   const auto& map = sink.format.m_channelLayout;
-  if (map.Count() != static_cast<unsigned>(channels))
+  if (map.Count() != static_cast<unsigned>(channels) &&
+      !(channels == 3 && map.Count() == 4 && map.HasChannel(AE_CH_FC)))
     return {};
   if (channels <= 3)
     return map.HasChannel(AE_CH_FL) && map.HasChannel(AE_CH_FR) &&

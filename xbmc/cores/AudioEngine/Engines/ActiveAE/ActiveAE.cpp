@@ -2013,12 +2013,6 @@ void CActiveAE::ApplySettingsToFormat(AEAudioFormat& format,
       format.m_channelLayout = m_internalFormat.m_channelLayout;
     }
 
-#ifdef CB1_HAS_OMNIPHONY
-    if (settings.channels == AE_CH_LAYOUT_2_1 && format.m_channelLayout.Count() == 2 &&
-        !m_streams.empty() && m_streams.front()->m_music &&
-        KODI::AUDIO::OMNIPHONY::Requested() == KODI::AUDIO::OMNIPHONY::SPEAKERS)
-      format.m_channelLayout = AE_CH_LAYOUT_2_1;
-#endif
     if (m_sink.GetDeviceType(m_settings.device) == AE_DEVTYPE_IEC958)
     {
       if (format.m_sampleRate > m_settings.samplerate)
@@ -2038,6 +2032,17 @@ void CActiveAE::ApplySettingsToFormat(AEAudioFormat& format,
                 format.m_sampleRate);
     }
 
+#ifdef CB1_HAS_OMNIPHONY
+    if (settings.channels == AE_CH_LAYOUT_2_1 && !m_streams.empty() &&
+        (Measurement::reserved || (m_streams.front()->m_music &&
+         KODI::AUDIO::OMNIPHONY::Requested() == KODI::AUDIO::OMNIPHONY::SPEAKERS)))
+    {
+      // ALSA can open a padded four-slot stream even on a stereo-only TV.
+      format.m_channelLayout = m_sink.SupportsMusicSubwoofer(settings.device, format.m_sampleRate)
+                                   ? AE_CH_LAYOUT_2_1
+                                   : AE_CH_LAYOUT_2_0;
+    }
+#endif
     // sinks may not support mono
     if (format.m_channelLayout.Count() == 1)
     {
