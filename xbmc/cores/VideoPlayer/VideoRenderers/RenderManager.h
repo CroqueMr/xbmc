@@ -312,6 +312,7 @@ protected:
   double m_latencyTweak = 0.0;
   /// Native display latency in DVD clock units, includes m_latencyTweak.
   std::atomic<double> m_displayLatency = 0.0;
+  double m_frameLatencyAdjustment = 0.0;
   std::atomic_int m_videoDelay = {};
 
   int m_QueueSize = 2;
@@ -363,6 +364,7 @@ protected:
     double m_error;
     int m_errCount;
     double m_syncOffset;
+    bool m_hasOffset{false};
     bool m_enabled;
     bool m_cb1Phase{false};
 #ifdef HAVE_DVBRIDGE

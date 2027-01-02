@@ -142,7 +142,8 @@ bool CRendererVDPAU::Supports(ERENDERFEATURE feature) const
            feature == RENDERFEATURE_PIXEL_RATIO     ||
            feature == RENDERFEATURE_POSTPROCESS     ||
            feature == RENDERFEATURE_ROTATION        ||
-           feature == RENDERFEATURE_NONLINSTRETCH)
+           feature == RENDERFEATURE_NONLINSTRETCH   ||
+           feature == RENDERFEATURE_FRAME_BLENDING)
     return true;
 
   return false;
