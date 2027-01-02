@@ -3131,6 +3131,12 @@ CTVLedEdidRecovery::Owner CWinSystemGbmGLESContext::TVLedEdidOwner(const VideoPi
 
 CTVLedEdidRecovery::Result CWinSystemGbmGLESContext::PollTVLedEdid()
 {
+  // Native HDMI keeps the link it has while the mode settles, see CDRMConnector::GetEDID().
+  if (auto* connector = m_DRM ? m_DRM->GetConnector() : nullptr;
+      connector && connector->GetType() == "DP" &&
+      m_tvLedEdidRecovery.TakeProbe(DVBRIDGE::DiagnosticNowMs()) &&
+      connector->ReprobeIfDisconnected())
+    m_lldvEdidRefresh.Set(0ms);
   if (m_tvLedEdidRecovery.Polling(DVBRIDGE::DiagnosticNowMs()) &&
       m_lldvEdidRefresh.IsTimePast())
   {
@@ -3227,6 +3233,10 @@ bool CWinSystemGbmGLESContext::WaitForCommittedTVLedEdid(const VideoPicture& pic
   CLog::Log(LOGINFO, "CB1 TV-led recovery: {} {}",
             handoff ? "next admission" : wake ? "paused output" : "committed output",
             result == Recovery::Result::Ready ? "resumed" : "unavailable");
+  // The hotplug may have been read in this frame, after the capabilities were.
+  // Without them the picture that waited would find no Dolby Vision output.
+  if (result == Recovery::Result::Ready)
+    RefreshDVOutputCapabilities();
   if (handoff)
     m_tvLedEdidRecovery = {};
   if (result == Recovery::Result::Failed && !handoff &&
@@ -4240,6 +4250,8 @@ bool CWinSystemGbmGLESContext::PrepareHDR10AIQueue(const VideoPicture& picture,
 {
   const auto preferences = DVBRIDGE::FrameOutputSettings(picture.hdrType == StreamHdrType::HDR_TYPE_HDR10PLUS,
       !picture.doviSourceInfo.profile && picture.hdrType == StreamHdrType::HDR_TYPE_HLG);
+  // The TV may be gone for a moment only, as in PrepareDVOutputFrame(). Read what it can do after.
+  if (WaitForCommittedTVLedEdid(picture)) return false;
   const auto caps = GetDVOutputCapabilities(&picture, preferences);
   const auto binding = picture.doviSourceBinding;
   const int mode = static_cast<int>(caps.isHLG ? preferences.HLGMode() :
