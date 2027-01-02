@@ -2268,6 +2268,7 @@ void CRenderManager::PrepareNextRender()
     ++iter;
     // Catch up against the same deadline used to admit this presentation.
     double drainedLead = 0.0;
+    double drainedSlot = 0.0;
 #ifdef HAVE_DVBRIDGE
     // A synchronous page drains the one-ahead queue. Keep the preparation deadline,
     // but do not charge a newly empty slot to lateness or the reported playing PTS.
@@ -2280,10 +2281,16 @@ void CRenderManager::PrepareNextRender()
         !window->HasPendingCB1VideoPresentation())
     {
       if (const auto measured = m_clockSync.m_cb1Latency.EstimateUs())
+      {
         drainedLead = std::clamp(2.0 * frametime - *measured, 0.0, frametime);
+        // The page itself took a refresh. Skipping a picture to win it back leaves
+        // the next one early, and a GUI redrawn over the old picture repeats the cycle.
+        if (window->HasHDR10ConversionGUI() && frameOnScreen < nextFramePts + frametime)
+          drainedSlot = frametime;
+      }
     }
 #endif
-    const double latePts = renderPts - drainedLead;
+    const double latePts = renderPts - drainedLead - drainedSlot;
     // A Kodi render tick can run partway through the current scanout.
     const double scanoutPts = frameOnScreen - std::max(0.0, completionAge.value_or(0.0));
     // The first generated draw must consume the head whose analysis was started.
