@@ -185,7 +185,8 @@ std::string IdleDevice(unsigned channels)
 {
   const auto layout=CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(
       CSettings::SETTING_AUDIOOUTPUT_CHANNELS);
-  if (!((layout==AE_CH_LAYOUT_5_1 && channels==6) || (layout==AE_CH_LAYOUT_7_1 && channels==8)))
+  if (!((layout==AE_CH_LAYOUT_2_0 && channels==2) || (layout==AE_CH_LAYOUT_2_1 && channels==3) ||
+        (layout==AE_CH_LAYOUT_5_1 && channels==6) || (layout==AE_CH_LAYOUT_7_1 && channels==8)))
     return {};
   AE::SinkInfo current;
   auto* engine=CServiceBroker::GetActiveAE();
@@ -212,9 +213,9 @@ bool Ready(const Plan& plan)
 
 bool Revisions(const Plan& plan)
 {
-  const auto tuning=TUNING::Load(plan.base,plan.count);
+  const auto tuning=plan.count <= 3 ? Json::object() : TUNING::Load(plan.base,plan.count);
   const auto room=ROOM::Load(plan.base,plan.count);
-  return TUNING::Flat(tuning,plan.count) && tuning.at("revision")==plan.tuning &&
+  return (plan.count<=3 || (TUNING::Flat(tuning,plan.count) && tuning.at("revision")==plan.tuning)) &&
          room.is_object() && room.contains("revision") && room.at("revision")==plan.existing;
 }
 
@@ -402,8 +403,13 @@ bool Run(const Plan& plan,Json& state,Json& bank)
   AEAudioFormat format;
   format.m_dataFormat=AE_FMT_FLOAT;
   format.m_sampleRate=48000;
-  for (auto c : {AE_CH_FL, AE_CH_FR, AE_CH_FC, AE_CH_LFE, AE_CH_BL, AE_CH_BR})
-    format.m_channelLayout+=c;
+  format.m_channelLayout+=AE_CH_FL;
+  format.m_channelLayout+=AE_CH_FR;
+  if (plan.count==3)
+    format.m_channelLayout+=AE_CH_LFE;
+  else if (plan.count>=6)
+    for (auto c : {AE_CH_FC, AE_CH_LFE, AE_CH_BL, AE_CH_BR})
+      format.m_channelLayout+=c;
   if (plan.count==8)
   {
     format.m_channelLayout+=AE_CH_SL;
@@ -773,15 +779,15 @@ Json Request(const Json& request, const std::string& owner)
     p.volume=engine->GetVolume();
     if (!Ready(p))
       return Failure("check-output");
-    const auto tuning=TUNING::Load(p.base,p.count);
-    if (!TUNING::Flat(tuning,p.count))
+    const auto tuning=p.count<=3 ? Json::object() : TUNING::Load(p.base,p.count);
+    if (p.count>3 && !TUNING::Flat(tuning,p.count))
       return Failure("manual-controls");
     const auto room=ROOM::Load(p.base,p.count);
     ROOM::Bank previous;
     if (!ROOM::Decode(room,p.count,previous))
       return Failure("invalid-or-stale-room");
     p.existing=previous.revision;
-    p.tuning=tuning.at("revision").get<uint64_t>();
+    p.tuning=p.count<=3 ? 0 : tuning.at("revision").get<uint64_t>();
     std::error_code ec;
     p.calibrated=fs::is_regular_file(p.CalibrationFile(),ec);
     task.info={{"phase","armed"},{"channels",p.count},{"device",p.device},

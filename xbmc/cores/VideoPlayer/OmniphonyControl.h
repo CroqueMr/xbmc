@@ -46,7 +46,7 @@ struct Signal
 {
   std::string input, output;
   bool switchable{}, stereoMix{}, passthrough{};
-  int centre{};
+  int centre{}, rate{}, bits{};
 };
 Signal GetSignal(uint64_t serial);
 void QueueGain(int route, const GainSettings& gain);

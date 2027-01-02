@@ -95,6 +95,8 @@ Signal GetSignal(uint64_t serial)
     return {};
   AudioStreamInfo info;
   player->GetAudioStreamInfo(track, info);
+  signal.rate = info.samplerate;
+  signal.bits = info.bitspersample;
   signal.input = AE::SourceTitle(info.source);
   if (signal.input.empty())
     signal.input = info.codecName;
@@ -125,7 +127,9 @@ std::string SpeakerDevice(int channels)
 {
   const auto settings = CServiceBroker::GetSettingsComponent()->GetSettings();
   const auto layout = settings->GetInt(CSettings::SETTING_AUDIOOUTPUT_CHANNELS);
-  if (!((layout == AE_CH_LAYOUT_5_1 && channels == 6) ||
+  if (!((layout == AE_CH_LAYOUT_2_0 && channels == 2) ||
+        (layout == AE_CH_LAYOUT_2_1 && channels == 3) ||
+        (layout == AE_CH_LAYOUT_5_1 && channels == 6) ||
         (layout == AE_CH_LAYOUT_7_1 && channels == 8)))
     return {};
   auto* engine = CServiceBroker::GetActiveAE();
@@ -136,6 +140,9 @@ std::string SpeakerDevice(int channels)
   const auto& map = sink.format.m_channelLayout;
   if (map.Count() != static_cast<unsigned>(channels))
     return {};
+  if (channels <= 3)
+    return map.HasChannel(AE_CH_FL) && map.HasChannel(AE_CH_FR) &&
+           (channels == 2 || map.HasChannel(AE_CH_LFE)) ? sink.device : std::string{};
   for (auto channel : {AE_CH_FL, AE_CH_FR, AE_CH_FC, AE_CH_LFE})
     if (!map.HasChannel(channel))
       return {};

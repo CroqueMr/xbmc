@@ -32,6 +32,7 @@ extern "C" {
 #include <libavutil/avutil.h>
 }
 
+namespace KODI::AUDIO::OMNIPHONY { class MusicDSP; }
 class IAESink;
 class IAEEncoder;
 
@@ -387,6 +388,8 @@ protected:
   AEAudioFormat m_sinkRequestFormat;
   AEAudioFormat m_encoderFormat;
   AEAudioFormat m_internalFormat;
+  std::shared_ptr<KODI::AUDIO::OMNIPHONY::MusicDSP> m_musicDSP;
+  void ConfigureMusic();
   AEAudioFormat m_inputFormat;
   AudioSettings m_settings;
   CEngineStats m_stats;
