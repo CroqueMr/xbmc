@@ -51,9 +51,13 @@ struct Signal
 Signal GetSignal(uint64_t serial);
 void QueueGain(int route, const GainSettings& gain);
 bool PendingGain(uint64_t track, int route, GainSettings& gain);
-int DefaultMode();
+constexpr auto MUSIC_SETTING = "audiooutput.omniphonymusic";
+int DefaultMode(bool music = false);
+uint64_t MusicSerial();
+uint64_t BeginMusic();
+uint64_t MusicTrack(uint64_t serial, int requested, int active, std::string reason);
 std::string SpeakerDevice(int channels);
-bool SaveDefault(int mode);
+bool SaveDefault(int mode, bool music = false);
 bool Choose(int mode, uint64_t serial);
 void Begin(uint64_t serial);
 void End(uint64_t serial);

@@ -132,6 +132,7 @@ private:
   bool m_audioStreamDeferred = false; /* if a pending request has been reported as deferred */
 
   mutable CCriticalSection m_streamsLock; /* lock for the stream list */
+  uint64_t m_musicSerial{};
   StreamList          m_streams;             /* playing streams */
   StreamList          m_finishing;           /* finishing streams */
   int m_jobCounter = 0;

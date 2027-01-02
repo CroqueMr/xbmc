@@ -1661,6 +1661,7 @@ CActiveAEStream* CActiveAE::CreateStream(MsgStreamNew *streamMsg)
   // create buffer pool
   stream->m_inputBuffers = NULL; // create in Configure when we know the sink format
   stream->m_fadingSamples = 0;
+  stream->m_music = (streamMsg->options & AESTREAM_MUSIC) != 0;
   stream->m_started = false;
   stream->m_resampleMode = 0;
   stream->m_syncState = CAESyncInfo::AESyncState::SYNC_OFF;
